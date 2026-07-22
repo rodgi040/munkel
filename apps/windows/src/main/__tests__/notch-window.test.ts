@@ -339,6 +339,7 @@ describe('setNotchPreviewActive (Plan 14 task 6 — wide notch bounds)', () => {
 		let ignoreMouseEvents = true;
 		return {
 			calls,
+			isDestroyed: () => false,
 			getBounds: () => bounds,
 			setBounds: (next: Electron.Rectangle) => {
 				bounds = next;
@@ -446,6 +447,19 @@ describe('setNotchPreviewActive (Plan 14 task 6 — wide notch bounds)', () => {
 	it('is a no-op for a null window', () => {
 		expect(() => setNotchPreviewActive(null, true)).not.toThrow();
 		expect(isNotchPreviewActive()).toBe(false);
+	});
+
+	it('is a no-op when the window is destroyed', () => {
+		const compact = { x: 0, y: 0, width: NOTCH_WIDTH, height: NOTCH_DEFAULT_HEIGHT };
+		const win = {
+			...mockPreviewWindow(compact),
+			isDestroyed: () => true,
+		};
+
+		setNotchPreviewActive(win as unknown as BrowserWindow, true);
+
+		expect(isNotchPreviewActive()).toBe(false);
+		expect(win.calls.length).toBe(0);
 	});
 
 	it('resizeNotchToContent ignores content-size requests while the preview is active', () => {

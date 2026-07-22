@@ -62,7 +62,7 @@ export interface UseNotchLifecycleReturn {
 	openFromPreview: () => void;
 }
 
-export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNotchLifecycleReturn {
+export function useNotchLifecycle(options?: { onNotchHide?: () => void; ownMemberId?: string }): UseNotchLifecycleReturn {
 	const [history, setHistory] = useState<NotchHistoryEntry[]>([]);
 	const [phase, setPhase] = useState<NotchPhase>('retracted');
 	const [hovering, setHovering] = useState(false);
@@ -208,6 +208,16 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 	}, []);
 
 	const onNotchMessage = useCallback((message: NotchMessage) => {
+		const ownMemberId = options?.ownMemberId;
+		const isOwnEcho =
+			(!!ownMemberId && message.senderMemberId === ownMemberId) ||
+			historyRef.current.some(
+				(entry) =>
+					entry.isOwn &&
+					entry.senderMemberId === message.senderMemberId &&
+					entry.text === message.text,
+			);
+		if (isOwnEcho) return;
 		appendHistory(makeHistoryEntry(message));
 		if (leaveHoverTimer.current) {
 			clearTimeout(leaveHoverTimer.current);

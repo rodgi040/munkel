@@ -538,6 +538,13 @@ export default function NotchWidget() {
 		clearPreview();
 	}
 
+	// Any transition into replyOpen closes a running image preview so
+	// `setNotchPreviewActive(win, true)` cannot focus the notch and steal the
+	// reply input's focus.
+	useEffect(() => {
+		if (replyOpen) clearPreview();
+	}, [replyOpen, clearPreview]);
+
 	function handleCopyText(entry: NotchHistoryEntry, e: React.MouseEvent) {
 		e.stopPropagation();
 		copyText(entry, firstLoadedImageBase64(entry, fullImages));
@@ -712,7 +719,11 @@ export default function NotchWidget() {
 										// (Plan 14 / OQ4 macOS-parity); a click still falls
 										// through to `stopPropagation` above, so it never
 										// opens the reply field either.
-										onMouseEnter={() => requestImagePreview(img.id)}
+										// Blocked while a reply is open so the preview's
+										// focus-steal cannot pull focus from the reply input.
+										onMouseEnter={() => {
+											if (!replyOpen) requestImagePreview(img.id);
+										}}
 										onMouseLeave={() => endImagePreview(img.id)}
 									/>
 								))}

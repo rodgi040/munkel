@@ -2319,4 +2319,37 @@ describe('NotchWidget image preview Escape close (Commit 2)', () => {
 			root.unmount();
 		});
 	});
+
+	it('does not start a preview while a reply field is open, so focus stays in the reply input', async () => {
+		const previewActiveCalls: boolean[] = [];
+		electronApi.notchSetPreviewActive = (active: boolean) => {
+			previewActiveCalls.push(active);
+			return Promise.resolve();
+		};
+
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(makeMessage());
+		});
+
+		const replyButton = root.root.findByProps({ 'aria-label': 'Reply' });
+		await act(async () => {
+			replyButton.props.onClick({ stopPropagation: () => {} });
+		});
+
+		const thumb = root.root.findByProps({ className: 'image-preview-thumb' });
+		await act(async () => {
+			thumb.props.onMouseEnter();
+		});
+		await act(async () => {
+			timers.advance(180);
+		});
+
+		expect(findOverlay(root)).toBeUndefined();
+		expect(previewActiveCalls).not.toContain(true);
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
 });
