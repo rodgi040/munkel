@@ -120,7 +120,6 @@ export interface IpcApi {
 	beginNotchReply: () => Promise<void>;
 	endNotchReply: () => Promise<void>;
 	notchSetInteractive: (interactive: boolean) => Promise<void>;
-	notchSetPreviewMode: (preview: boolean) => Promise<void>;
 	notchEmpty: () => Promise<void>;
 	/** Report rendered notch content height so main can shrink/grow the window. */
 	notchResize: (contentHeight: number) => Promise<void>;

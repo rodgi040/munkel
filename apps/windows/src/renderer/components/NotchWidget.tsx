@@ -180,6 +180,20 @@ export default function NotchWidget() {
 	// instant-hand-off / owner-check semantics.
 	const { previewImageID, requestPreview: requestImagePreview, endPreview: endImagePreview, clearPreview } = useImagePreview();
 
+	// Escape closes the image Quick-Look overlay. The window gains focus while
+	// the preview is active (main/notch-window.ts), so the renderer receives
+	// the keydown event. We intentionally do NOT clear on phase decay (e.g.
+	// FULL→PEEK), matching macOS parity: hovering keeps the notch — and the
+	// preview — open until the pointer leaves.
+	useEffect(() => {
+		if (!previewImageID) return;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') clearPreview();
+		};
+		window.addEventListener('keydown', onKeyDown);
+		return () => window.removeEventListener('keydown', onKeyDown);
+	}, [previewImageID, clearPreview]);
+
 	const handleNotchHide = useCallback(() => {
 		setReplyText('');
 		setError(null);

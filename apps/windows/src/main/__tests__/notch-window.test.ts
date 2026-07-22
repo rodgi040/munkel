@@ -335,6 +335,8 @@ describe('setNotchPreviewActive (Plan 14 task 6 — wide notch bounds)', () => {
 		const calls: Array<[string, ...unknown[]]> = [];
 		let resizable = false;
 		let bounds = initialBounds;
+		let focusable = false;
+		let ignoreMouseEvents = true;
 		return {
 			calls,
 			getBounds: () => bounds,
@@ -346,6 +348,19 @@ describe('setNotchPreviewActive (Plan 14 task 6 — wide notch bounds)', () => {
 			setResizable: (value: boolean) => {
 				resizable = value;
 				calls.push(['setResizable', value]);
+			},
+			setFocusable: (value: boolean) => {
+				focusable = value;
+				calls.push(['setFocusable', value]);
+			},
+			isFocusable: () => focusable,
+			setIgnoreMouseEvents: (value: boolean, opts?: { forward: boolean }) => {
+				ignoreMouseEvents = value;
+				calls.push(['setIgnoreMouseEvents', value, opts]);
+			},
+			isIgnoreMouseEvents: () => ignoreMouseEvents,
+			focus: () => {
+				calls.push(['focus']);
 			},
 		};
 	}
@@ -374,6 +389,16 @@ describe('setNotchPreviewActive (Plan 14 task 6 — wide notch bounds)', () => {
 		expect(win.calls).toContainEqual(['setBounds', mockDisplay.workArea]);
 	});
 
+	it('enables input capture (focus + ignoreMouseEvents false) and focuses on activation', () => {
+		const win = mockPreviewWindow({ x: 0, y: 0, width: NOTCH_WIDTH, height: NOTCH_DEFAULT_HEIGHT });
+
+		setNotchPreviewActive(win as unknown as BrowserWindow, true);
+
+		expect(win.calls).toContainEqual(['setIgnoreMouseEvents', false, { forward: true }]);
+		expect(win.calls).toContainEqual(['setFocusable', true]);
+		expect(win.calls).toContainEqual(['focus']);
+	});
+
 	it('restores the exact saved compact bounds on deactivation', () => {
 		const compact = { x: 580, y: 0, width: NOTCH_WIDTH, height: NOTCH_DEFAULT_HEIGHT };
 		const win = mockPreviewWindow(compact);
@@ -383,6 +408,19 @@ describe('setNotchPreviewActive (Plan 14 task 6 — wide notch bounds)', () => {
 
 		expect(isNotchPreviewActive()).toBe(false);
 		expect(win.getBounds()).toEqual(compact);
+	});
+
+	it('makes the window non-focusable again on deactivation', () => {
+		const win = mockPreviewWindow({ x: 0, y: 0, width: NOTCH_WIDTH, height: NOTCH_DEFAULT_HEIGHT });
+
+		setNotchPreviewActive(win as unknown as BrowserWindow, true);
+		expect(win.isFocusable()).toBe(true);
+
+		setNotchPreviewActive(win as unknown as BrowserWindow, false);
+		expect(win.isFocusable()).toBe(false);
+		// Deactivation deliberately does NOT re-enable click-through here;
+		// main.ts owns the final ignoreMouseEvents state via sync.
+		expect(win.calls).not.toContainEqual(['setIgnoreMouseEvents', true, { forward: true }]);
 	});
 
 	it('briefly lifts and restores the non-resizable lock around the bounds change', () => {

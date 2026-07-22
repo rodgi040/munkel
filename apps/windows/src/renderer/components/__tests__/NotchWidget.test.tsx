@@ -2217,3 +2217,106 @@ describe('NotchWidget own reply + sender-name resolution (Commit 1)', () => {
 		});
 	});
 });
+
+describe('NotchWidget image preview Escape close (Commit 2)', () => {
+	let electronApi: ReturnType<typeof createMockElectronApi>;
+	let originalResizeObserver: unknown;
+	let timers: FakeTimers;
+
+	function makeMessage(overrides: Partial<NotchMessage> = {}): NotchMessage {
+		return {
+			sender: 'Alice',
+			senderMemberId: 'alice-id',
+			text: 'Hello from Alice',
+			isDirect: false,
+			group: 'test-circle',
+			groupColor: '#3b82f6',
+			receivedAt: new Date(Date.now()).toISOString(),
+			images: [{ id: 'img-1', thumb: 'THUMB', width: 100, height: 100 }],
+			...overrides,
+		};
+	}
+
+	beforeEach(() => {
+		timers = new FakeTimers();
+		timers.install();
+		electronApi = createMockElectronApi();
+		const windowListeners = new Map<string, EventListenerOrEventListenerObject[]>();
+		const addListener = (type: string, listener: EventListenerOrEventListenerObject) => {
+			windowListeners.set(type, [...(windowListeners.get(type) ?? []), listener]);
+		};
+		const removeListener = (type: string, listener: EventListenerOrEventListenerObject) => {
+			windowListeners.set(type, (windowListeners.get(type) ?? []).filter((l) => l !== listener));
+		};
+		(globalThis as unknown as { window: { electronAPI: typeof electronApi; addEventListener: typeof addListener; removeEventListener: typeof removeListener; dispatchEvent: (e: Event) => boolean; innerWidth: number; innerHeight: number } }).window = {
+			electronAPI: electronApi,
+			addEventListener: addListener as unknown as typeof window.addEventListener,
+			removeEventListener: removeListener as unknown as typeof window.removeEventListener,
+			dispatchEvent: (e: Event) => {
+				for (const listener of windowListeners.get(e.type) ?? []) {
+					if (typeof listener === 'function') listener(e);
+					else listener.handleEvent(e);
+				}
+				return true;
+			},
+			innerWidth: 1920,
+			innerHeight: 1080,
+		};
+		(globalThis as unknown as { navigator: unknown }).navigator = {
+			clipboard: { writeText: (_text: string) => Promise.resolve() },
+		};
+		originalResizeObserver = (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+		delete (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+	});
+
+	afterEach(() => {
+		timers.restore();
+		delete (globalThis as unknown as { window?: unknown }).window;
+		delete (globalThis as unknown as { navigator?: unknown }).navigator;
+		(globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver = originalResizeObserver;
+	});
+
+	async function renderWidget() {
+		let root: ReturnType<typeof create>;
+		await act(async () => {
+			root = create(
+				<AppProvider>
+					<NotchWidget />
+				</AppProvider>,
+			);
+			await Promise.resolve();
+		});
+		return root!;
+	}
+
+	function findOverlay(root: ReturnType<typeof create>) {
+		return root.root.findAll((node) => node.props['data-testid'] === 'image-preview-overlay')[0];
+	}
+
+	it('closes the image preview overlay when Escape is pressed', async () => {
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(makeMessage());
+		});
+
+		const thumb = root.root.findByProps({ className: 'image-preview-thumb' });
+		await act(async () => {
+			thumb.props.onMouseEnter();
+		});
+		await act(async () => {
+			timers.advance(180);
+		});
+
+		expect(findOverlay(root)).toBeDefined();
+
+		await act(async () => {
+			window.dispatchEvent({ type: 'keydown', key: 'Escape' } as Event);
+		});
+
+		expect(findOverlay(root)).toBeUndefined();
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+});
