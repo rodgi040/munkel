@@ -2,6 +2,8 @@
 
 ## Now
 
+**2026-07-22 — Dev-Stand repariert + Notch-Bug-Serie geschlossen.** Halbfertigen `startup-perf`-Merge auf v2-clean fertig aufgelöst (`4e8def9`; dabei pre-existing rote Tests — Test/Impl-Drift der ui-State-Machine — durch Impl-Nachzug grün gemacht). Danach `notch-lifecycle-harden` (`cc5ba84`: closeReply-Re-Arm, 8s-Hover-Ceiling, bottom-anchored Hit-Targets, `resolveNotchResizeHeight`) unter Erhalt der neuen collapsed/preview/open-State-Machine integriert (`c927b16`). Anschließend Branch `notch-history-and-preview-fix` (3 Commits) gemerged (`fb0a289`): Absender-Namen live aus App-State aufgelöst (+ Short-ID-Fallback), eigene Reply via `appendOwnMessage` in Notch-History (+ Echo-Dedup), Image-Quick-Look zuverlässig schließbar (Click-Through-Autorität `syncNotchMouseInteractiveState`, Fokus während Preview, Escape-Listener, Preview während replyOpen blockiert, tote Preview-Mode-Pfade entfernt). Review-Zyklus: BLOCK (Preview-Fokus-Diebstahl bei offener Reply, fehlender isDestroyed-Guard) → gefixt → SHIP. **Teststand: 666 pass / 0 fail, typecheck clean. Nichts gepusht.**
+
 **2026-07-18 — Echo-Opt-in-Fix + Doku-Sync.** User meldete: eigene Broadcasts erscheinen in der eigenen Notch. Debug-Lauf: Hypothese A+D bestätigt (`willEcho:true` / `effectiveEcho:true` beim Boot); Relay-Loopback verworfen (kein Incoming-Self-Frame). Ursache: Plan-13-Dev-Toggle `devEchoBroadcasts` Default `true`. Fix: Default + Migration `state.json` **v2 → `false` (opt-in)**; Toggle bleibt in Dev-Settings. User-verifiziert; Debug-Instrumentierung entfernt. Uncommitted auf `platform/windows/macos-parity-p1`.
 
 **2026-07-17 — Plan 14 (OQ4) umgesetzt: Image Quick-Look Overlay, macOS-Hover-Parity.** Tasks 1–8: `blob-download`, `loadFullImage`, IPC, `useImagePreview` (180ms Debounce), `ImagePreviewOverlay`, `setNotchPreviewActive` (ein Fenster → Display-`workArea`), Full-Res-Copy. **Teststand: 588 pass / 2 skip / 0 fail**. Matrix: **38 DONE / 1 PARTIAL (About) / 0 MISSING / 1 BLOCKED (P2.2/OQ5)**. OQ4 geschlossen.
@@ -41,10 +43,10 @@ Davor: **Iteration 8 abgeschlossen — P3 KOMPLETT: pulse-Verdrahtung, P3.6 Hist
 
 ## Last
 
-2026-07-18 — Echo-Opt-in-Fix user-verifiziert; Projektdoku (HANDOFF/STATE/Plans) synchronisiert. Davor 2026-07-17 Plan 14 umgesetzt. Branch weiterhin uncommitted gegenüber Tip `9de332f`.
+2026-07-22 — Startup-perf-Merge vollendet, lifecycle-harden + notch-history/preview-Fixes in v2-clean integriert; 666 Tests grün. Human-QA (Retract-Matrix, Preview-Escape >5s, Absendernamen/eigene Reply) steht aus; v2-clean ist 80+ Commits ahead of origin (Push-Entscheid offen).
 
 ## Next
 
-1. Restliche visuelle QA Plan 14 (falls noch Punkte offen).
-2. **OQ5** (CLI-Distribution) mit User.
-3. Commit + PR `macos-parity-p1` → `v2-clean` (kein Self-Merge; erst nach User-OK).
+1. Human-QA im Live-Dev (Fake-Injector-Matrix; Bild-Hover >5s → Escape/Mouse-Leave schließt Preview; Absendernamen + eigene Reply in History).
+2. Push/PR-Entscheid für v2-clean + Branch-Aufräumen.
+3. **OQ5** (CLI-Distribution) mit User.

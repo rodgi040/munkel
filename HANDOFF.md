@@ -1,3 +1,40 @@
+# Handoff — munkel (2026-07-22)
+
+> **Aktueller Wiederaufsetz-Punkt (2026-07-22).** Die Abschnitte direkt unten sind maßgeblich.
+> Ältere Session-Logs darunter bleiben historischer Record.
+
+## current_state
+
+- **Branch:** `platform/windows/v2-clean` (Tip: `fb0a289`). Workspace `C:/Users/rodgi/CODING/Test/munkel`.
+- **Unfertiger `startup-perf`-Merge bereinigt** (`4e8def9`), **`notch-lifecycle-harden` integriert** (`c927b16`), **Notch-History- + Preview-Fixes gemerged** (`fb0a289`). Dev-Stand enthält jetzt alle Notch-Fixes.
+- **Teststand:** 666 pass / 0 fail; typecheck clean. **Nichts gepusht** (v2-clean ist 80+ Commits ahead of origin — Push nur auf User-Anweisung).
+
+## completed (diese Session)
+
+1. **Merge-Hygiene:** halbfertigen `startup-perf`-Merge fertig aufgelöst (dev.mjs, main.ts, plans-README; beide Seiten erhalten). Dabei lagen auf v2-clean **bereits rote Tests** (Test/Impl-Drift: ui-State-Machine `collapsed/preview/open` war nur in Tests) → Implementierung nachgezogen, Baseline 649 grün.
+2. **Bug 1 (Notch-History-Fixes fehlten im Dev):** `cc5ba84` von `notch-lifecycle-harden` gemerged; Konflikte so aufgelöst, dass die neue ui-State-Machine UND die Härtungen (closeReply-Re-Arm, 8s-Hover-Ceiling, bottom-anchored Hit-Targets, `resolveNotchResizeHeight`) koexistieren.
+3. **Bug 1b (NOTE.md offen):** Absender-IDs → Live-Auflösung via `memberNameMap` aus App-State + `slice(0,8)`-Fallback; eigene Reply → `appendOwnMessage` in die Notch-History (+ Echo-Dedup gegen devEchoBroadcasts-Doppel).
+4. **Bug 2 (Image-Quick-Look hing im Vollbild):** Root Cause = Click-Through/Fokus-Verlust während Preview, kein Escape. Fix: `syncNotchMouseInteractiveState()` als einzige Click-Through-Autorität (Preview > Lifecycle), `setNotchPreviewActive` setzt `setIgnoreMouseEvents(false)`+`setFocusable(true)`+`focus()` beim Aktivieren, Escape-Listener im Renderer, Preview während replyOpen blockiert, `isDestroyed`-Guard, tote Preview-Mode-Pfade (`enterPreviewMode`/`NOTCH_SET_PREVIEW_MODE`) entfernt. Review: BLOCK (2 Criticals) → gefixt (`9e4165c`) → SHIP.
+
+## remaining (in Reihenfolge)
+
+1. **Human QA im Live-Dev:** (a) Hover→Leave→Retract-Matrix via Fake-Injector, (b) Bild-Hover >5s → Preview schließt per Escape UND Mouse-Leave, (c) Absendernamen + eigene Reply in History sichtbar.
+2. **Push-Entscheid:** v2-clean (+84 Commits lokal) pushen? Branch `platform/windows/notch-history-and-preview-fix` nach Push/PR aufräumen.
+3. **OQ5** (CLI-Distribution) — weiterhin blockierte Produktentscheidung.
+4. Optional: T6 cursor-poll aus Stash, falls QA stuck-reopen noch zeigt.
+
+## decisions (neu)
+
+- **Preview schließt NICHT bei full→peek** (macOS-Parity: Hover hält Notch offen) — Schutz gegen Hängen liegt in Main-Click-Through-Autorität, nicht im Renderer-Zwangsschließen.
+- **Fokus-Steal während Preview bewusst akzeptiert** (`setFocusable(true)`+`focus()`) — einziger Weg für Escape bei `focusable:false`-Fenster; in ipc-contract.md dokumentiert.
+- **Eigene History-Einträge:** `isOwn`-Flag, aus `newest` ausgeschlossen (Phase/Sent-Chip stabil), Dedup gegen Relay-Echo.
+
+## blockers
+
+- Keine harten Blocker. Human-QA steht aus.
+
+---
+
 # Handoff — munkel (2026-07-21)
 
 [Previous handoff content preserved below]
