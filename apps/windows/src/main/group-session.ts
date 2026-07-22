@@ -424,7 +424,7 @@ export class GroupSession {
 					// Resolve the sender label + direct/broadcast flag once —
 					// shared by the chat, profile, and image branches below.
 					const senderRecord = this.members.find((m) => m.memberId === frame.from);
-					const senderLabel = senderRecord?.displayName ?? frame.from;
+					const senderLabel = senderRecord?.displayName ?? frame.from.slice(0, 8);
 					const isDirect = frame.to !== undefined;
 					const colorIndex = this.callbacks.getColorIndex();
 

@@ -736,6 +736,30 @@ describe('useNotchLifecycle', () => {
 		});
 	});
 
+	it('appendOwnMessage prepends a silent own message without resetting phase or reply state', async () => {
+		const { result } = renderHook(useNotchLifecycle);
+
+		await act(async () => {
+			result.current.onNotchMessage(makeMessage({ text: 'incoming' }));
+		});
+		const originalPhase = result.current.phase;
+		const entry = result.current.history[0];
+
+		await act(async () => {
+			result.current.openReply(entry);
+		});
+		expect(result.current.replyOpen).toBe(true);
+
+		await act(async () => {
+			result.current.appendOwnMessage(makeMessage({ text: 'own reply', silent: true }));
+		});
+
+		expect(result.current.history.map((e) => e.text)).toEqual(['own reply', 'incoming']);
+		expect(result.current.phase).toBe(originalPhase);
+		expect(result.current.replyOpen).toBe(true);
+		expect(result.current.history[0]?.silent).toBe(true);
+	});
+
 	describe('unread indicator dot (Plan 12 P3.3)', () => {
 		it('is false while full/peek, and becomes true once the message retracts without interaction', async () => {
 			const { result } = renderHook(useNotchLifecycle);

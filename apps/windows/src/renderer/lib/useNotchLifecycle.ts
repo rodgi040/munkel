@@ -46,6 +46,14 @@ export interface UseNotchLifecycleReturn {
 	openReply: (entry: NotchHistoryEntry) => void;
 	closeReply: () => void;
 	onNotchMessage: (message: NotchMessage) => void;
+	/**
+	 * Append a message sent by this user to the notch history (e.g. a reply
+	 * that was successfully dispatched). Prepends as the newest entry,
+	 * prunes expired history, and deliberately does NOT reset phase or reply
+	 * state — the user's reply context stays open while the sent message
+	 * becomes visible in history.
+	 */
+	appendOwnMessage: (message: NotchMessage) => void;
 	copyText: (entry: NotchHistoryEntry, fullImageBase64?: string) => void;
 	scheduleHoverLeave: () => void;
 	cancelHoverLeave: () => void;
@@ -82,7 +90,7 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 	const historyRef = useRef(history);
 	historyRef.current = history;
 
-	const newest = history[0] ?? null;
+	const newest = history.find((entry) => !entry.isOwn) ?? null;
 	const replyOpen = replyingTo !== null;
 	// A dot only makes sense once the notch has actually retracted with an
 	// unread message sitting behind it — not while it's still visible
@@ -187,13 +195,20 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		setCopiedId(entry.id);
 	}, []);
 
-	const onNotchMessage = useCallback((message: NotchMessage) => {
-		const entry: NotchHistoryEntry = {
+	const makeHistoryEntry = useCallback((message: NotchMessage): NotchHistoryEntry => {
+		return {
 			...message,
 			id: nextNotchId(),
 			receivedAt: message.receivedAt ?? new Date().toISOString(),
 		};
+	}, []);
+
+	const appendHistory = useCallback((entry: NotchHistoryEntry) => {
 		setHistory((current) => pruneNotchHistory([entry, ...current], Date.now(), NOTCH_HISTORY_MS));
+	}, []);
+
+	const onNotchMessage = useCallback((message: NotchMessage) => {
+		appendHistory(makeHistoryEntry(message));
 		if (leaveHoverTimer.current) {
 			clearTimeout(leaveHoverTimer.current);
 			leaveHoverTimer.current = null;
@@ -207,7 +222,11 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		closeReply();
 		// A new message is unread until the user interacts with it again.
 		setInteracted(false);
-	}, [cancelHoverLeave, closeReply]);
+	}, [appendHistory, makeHistoryEntry, cancelHoverLeave, closeReply]);
+
+	const appendOwnMessage = useCallback((message: NotchMessage) => {
+		appendHistory({ ...makeHistoryEntry(message), isOwn: true });
+	}, [appendHistory, makeHistoryEntry]);
 
 	// Phase lifecycle: FULL → PEEK → RETRACTED for each new newest message.
 	// Silent messages skip the FULL preview and start in PEEK.
@@ -356,6 +375,7 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		openReply,
 		closeReply,
 		onNotchMessage,
+		appendOwnMessage,
 		copyText,
 		scheduleHoverLeave,
 		cancelHoverLeave,
