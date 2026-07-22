@@ -204,6 +204,7 @@ export default function NotchWidget() {
 		history,
 		newest,
 		phase,
+		hovering,
 		reopening,
 		replyOpen,
 		replyingTo,
@@ -219,7 +220,7 @@ export default function NotchWidget() {
 	} = lifecycle;
 
 	const widgetClass = newest
-		? reopening
+		? hovering
 			? 'notch-reopened'
 			: replyOpen || phase === 'full'
 				? 'notch-full'
@@ -767,7 +768,7 @@ export default function NotchWidget() {
 			>
 				{history.length > 0 && <div className="notch-hover-target" onMouseEnter={reopenFromHoverTarget} />}
 				<div className="notch-sliver" aria-hidden="true">
-					{phase === 'peek' && !(reopening || replyOpen) && (
+					{phase === 'peek' && !(hovering || replyOpen) && (
 						<svg className="notch-ring" width="20" height="20" viewBox="0 0 20 20" style={ringStyle}>
 							<circle className="track" cx="10" cy="10" r={RING_RADIUS} />
 							<circle className="progress" cx="10" cy="10" r={RING_RADIUS} />
@@ -777,7 +778,7 @@ export default function NotchWidget() {
 					{unread && <span className="notch-unread-dot" data-testid="notch-unread-dot" />}
 				</div>
 
-				{reopening && history.length > 0 ? (
+				{hovering && history.length > 0 ? (
 					<div className="notch-content">
 						<div className="notch-history-list">
 							{history.map((entry) => renderMessageRow(entry, { collapsible: true }))}

@@ -18,6 +18,7 @@ import {
 	uploadBlob,
 	downloadBlob,
 	generateBlobKey,
+	MAX_CHAT_CHARS,
 } from '../core';
 import type { ImageItem } from '../core';
 import { readFile } from 'node:fs/promises';
@@ -153,6 +154,12 @@ export class GroupSession {
 	 * "too long" / sealing failures vs. an opaque relay-disconnect.
 	 */
 	async sendChat(text: string, to?: string): Promise<SendResult> {
+		// UI-side character cap (Plan 12). `encodeChat` also clamps, but we
+		// reject before sealing so callers can show a "too long" inline error
+		// instead of silently truncating a pasted wall of text.
+		if (text.length > MAX_CHAT_CHARS) {
+			return { ok: false, error: `Message too long (max ${MAX_CHAT_CHARS} characters).` };
+		}
 		const result = await this.sendPayload(encodeChat(text), to);
 		if (result.ok && to === undefined && this.callbacks.shouldEchoBroadcasts?.()) {
 			this.callbacks.onNotch(this.buildOwnNotchMessage(text));

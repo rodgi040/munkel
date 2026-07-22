@@ -194,7 +194,7 @@ export function decodePayload(json: string): AppPayload {
     if (parsed.avatarURL !== undefined && typeof parsed.avatarURL !== 'string') {
       throw new PayloadError('avatarURL must be a string when present');
     }
-    const payload: ProfilePayload = { kind: 'profile', displayName: parsed.displayName };
+    const payload: ProfilePayload = { kind: 'profile', displayName: parsed.displayName, status: 'online' };
     if (parsed.avatar !== undefined) payload.avatar = parsed.avatar;
     if (parsed.avatarURL !== undefined) payload.avatarURL = parsed.avatarURL;
     if (parsed.status !== undefined) {

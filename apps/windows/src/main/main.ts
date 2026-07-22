@@ -44,6 +44,14 @@ import { initUpdateService } from './update-service';
 import type { UpdateState, WindowType } from '../shared/types';
 import { IPC_CHANNELS, PUSH_CHANNELS } from '../shared/ipc-channels';
 
+// Plan 12 Phase 0 — startup marks (stderr so they show next to Electron logs).
+const startupT0 = Date.now();
+function startupMark(label: string): void {
+	if (process.env.MUNKEL_STARTUP_MARKS === '0') return;
+	console.error(`[startup] ${label} +${Date.now() - startupT0}ms`);
+}
+startupMark('requires.done');
+
 // Pin the app name BEFORE anything reads userData. Without this, `electron`
 // launched directly in dev falls back to the generic "Electron" name, so dev
 // and packaged builds read DIFFERENT state.json stores (userData mismatch) —
@@ -128,14 +136,51 @@ function makeMenuWindow(): BrowserWindow {
 	});
 }
 
-app.on('second-instance', () => {
+function ensureMenuWindow(): BrowserWindow {
 	if (!menuWindow || menuWindow.isDestroyed()) {
 		menuWindow = makeMenuWindow();
 		// Restore the persisted capture-protection state on the new window
 		// (default-protected regardless, but keep dev flips consistent).
 		reapplyPersistedContentProtection();
 	}
-	showMenuWindow(menuWindow);
+	return menuWindow;
+}
+
+function ensureNotchWindow(): BrowserWindow {
+	if (!notchWindow || notchWindow.isDestroyed()) {
+		notchWindow = createNotchWindow();
+		startupMark('window.notch.created');
+		// Wire hover-copy disarm to the new notch window if the controller
+		// already exists (created in `app.whenReady()`). A recreated notch
+		// must re-attach the main-owned disarm paths.
+		if (hoverCopyController) {
+			disposeHoverCopyDisarm?.();
+			disposeHoverCopyDisarm = wireHoverCopyDisarm(hoverCopyController, notchWindow as unknown as HoverCopyWindowLike);
+		}
+		reapplyPersistedContentProtection();
+	}
+	return notchWindow;
+}
+
+function ensurePaletteWindow(): BrowserWindow {
+	if (!paletteWindow || paletteWindow.isDestroyed()) {
+		paletteWindow = createPaletteWindow();
+		startupMark('window.palette.created');
+		reapplyPersistedContentProtection();
+	}
+	return paletteWindow;
+}
+
+function whenWindowReady(win: BrowserWindow, run: () => void): void {
+	if (win.webContents.isLoading()) {
+		win.webContents.once('did-finish-load', run);
+		return;
+	}
+	run();
+}
+
+app.on('second-instance', () => {
+	showMenuWindow(ensureMenuWindow());
 });
 
 function getWindowType(sender: Electron.WebContents): WindowType {
@@ -147,10 +192,11 @@ function getWindowType(sender: Electron.WebContents): WindowType {
 }
 
 function togglePalette() {
-	if (paletteWindow?.isVisible()) {
-		hidePalette(paletteWindow);
+	const win = ensurePaletteWindow();
+	if (win.isVisible()) {
+		hidePalette(win);
 	} else {
-		showPalette(paletteWindow);
+		whenWindowReady(win, () => showPalette(win));
 	}
 }
 
@@ -163,9 +209,12 @@ function broadcastState(update: ReturnType<AppState['getState']>): void {
 }
 
 function showNotchMessage(message: import('../shared/types').NotchMessage, opts?: { silent?: boolean }): void {
-	updateNotch(notchWindow, message);
-	showNotch(notchWindow);
-	notchWindow?.webContents.send(PUSH_CHANNELS.NOTCH_MESSAGE, { ...message, silent: opts?.silent ?? false });
+	const win = ensureNotchWindow();
+	whenWindowReady(win, () => {
+		updateNotch(win, message);
+		showNotch(win);
+		win.webContents.send(PUSH_CHANNELS.NOTCH_MESSAGE, { ...message, silent: opts?.silent ?? false });
+	});
 }
 
 function relayError(message: string): void {
@@ -185,18 +234,20 @@ function pushUpdateState(state: UpdateState): void {
 }
 
 app.whenReady().then(async () => {
-	menuWindow = makeMenuWindow();
-	notchWindow = createNotchWindow();
-	paletteWindow = createPaletteWindow();
+	startupMark('whenReady');
 
 	if (allowFakeInjector) {
 		fakeNotchInjector = createFakeNotchInjector({ inject: showNotchMessage });
 	}
 
+	// Plan 12 Phase 1.1 — tray first so the app signals life before Chromium windows.
 	try {
 		tray = createTray({
-			toggleMenu: () => toggleMenuWindow(menuWindow),
-			showPalette: () => showPalette(paletteWindow),
+			toggleMenu: () => toggleMenuWindow(ensureMenuWindow()),
+			showPalette: () => {
+				const win = ensurePaletteWindow();
+				whenWindowReady(win, () => showPalette(win));
+			},
 			checkForUpdates: () => updateService?.check(),
 			quit: () => app.quit(),
 			...(fakeNotchInjector
@@ -210,9 +261,14 @@ app.whenReady().then(async () => {
 					}
 				: {}),
 		});
+		startupMark('tray');
 	} catch (err) {
 		console.error('[munkel] failed to create tray icon:', err);
 	}
+
+	// Menu is needed for tray open; create after tray. Notch/Palette stay lazy (1.2).
+	menuWindow = ensureMenuWindow();
+	startupMark('window.menu');
 
 	// Palette-toggle hotkey registration (Plan 12 P3.1) happens below, once
 	// the persisted accelerator is known — see `currentPaletteHotkey`.
@@ -233,10 +289,13 @@ app.whenReady().then(async () => {
 			canArm: () => !!notchWindow?.isVisible() && notchInteractive,
 		},
 	);
-	// BrowserWindow's overloaded `on` signatures don't structurally satisfy
-	// the minimal HoverCopyWindowLike slice, hence the cast; the helper only
-	// uses on('hide') and webContents.on('render-process-gone'|'destroyed').
-	disposeHoverCopyDisarm = wireHoverCopyDisarm(hoverCopyController, notchWindow as unknown as HoverCopyWindowLike);
+	// If the notch was already created (e.g. by a very early tray action), wire
+	// the disarm listeners now. Otherwise `ensureNotchWindow` will wire them
+	// on first creation.
+	if (notchWindow) {
+		disposeHoverCopyDisarm?.();
+		disposeHoverCopyDisarm = wireHoverCopyDisarm(hoverCopyController, notchWindow as unknown as HoverCopyWindowLike);
+	}
 
 	// Phase-0 diagnostics (presence bug, H-D): the actual userData dir the app
 	// reads state.json from. A mismatch vs the inspected file would mean persisted
@@ -323,6 +382,7 @@ app.whenReady().then(async () => {
 			buildControlHandler(appState),
 		);
 		writeControlPipeName(controlPipeName);
+		startupMark('control');
 		console.log(`[munkel] control pipe: ${controlPipeName}`);
 	} catch (err) {
 		// Don't abort startup: another instance may already own the pipe and
@@ -335,8 +395,11 @@ app.whenReady().then(async () => {
 	ipcMain.handle(IPC_CHANNELS.HIDE_WINDOW, (event: IpcMainInvokeEvent) => {
 		BrowserWindow.fromWebContents(event.sender)?.hide();
 	});
-	ipcMain.handle(IPC_CHANNELS.SHOW_PALETTE, () => showPalette(paletteWindow));
-	ipcMain.handle(IPC_CHANNELS.TOGGLE_MENU, () => toggleMenuWindow(menuWindow));
+	ipcMain.handle(IPC_CHANNELS.SHOW_PALETTE, () => {
+		const win = ensurePaletteWindow();
+		whenWindowReady(win, () => showPalette(win));
+	});
+	ipcMain.handle(IPC_CHANNELS.TOGGLE_MENU, () => toggleMenuWindow(ensureMenuWindow()));
 	ipcMain.handle(IPC_CHANNELS.MENU_PICKER_STATE, (_event, open: boolean) => {
 		// Renderer signals when a native picker (recipient <select>) is open so its
 		// focus-stealing popup doesn't blur-dismiss the menu mid-selection.
@@ -528,6 +591,7 @@ app.whenReady().then(async () => {
 	});
 
 	await appState.restoreCircles();
+	startupMark('restoreCircles');
 	appState.broadcast();
 
 	// Dev diagnostic only — gate on the same unspoofable `isDev`
@@ -540,6 +604,7 @@ app.whenReady().then(async () => {
 			console.error('[munkel-smoke] GOLDEN VECTOR MISMATCH');
 		}
 	}
+	startupMark('whenReady.done');
 });
 
 app.on('window-all-closed', () => {
