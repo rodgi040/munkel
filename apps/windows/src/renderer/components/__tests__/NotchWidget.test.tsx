@@ -3,19 +3,42 @@ import React from 'react';
 import { create, act } from 'react-test-renderer';
 import { AppProvider } from '../../store/app-store';
 import NotchWidget from '../NotchWidget';
-import type { NotchMessage } from '../../../shared/types';
+import type { NotchMessage, StateUpdate, IdentityState, CircleState } from '../../../shared/types';
 
 // Minimal electronAPI surface NotchWidget (and the useNotchLifecycle hook it
 // drives) touches. Kept separate from MenuWindow's mock so this file states
 // its own dependency surface explicitly.
-function createMockElectronApi() {
+function createMockElectronApi(initialState?: Partial<StateUpdate>) {
 	let notchMessageCb: ((data: NotchMessage) => void) | null = null;
 	let notchHideCbs: Array<() => void> = [];
 	let copyHoveredCb: (() => void) | null = null;
 	let copyHoveredRemoved = false;
+	let stateUpdateCb: ((update: StateUpdate) => void) | null = null;
+
+	const defaultIdentity: IdentityState = {
+		memberId: 'me',
+		displayName: 'Me',
+		presenceStatus: 'online',
+		effectiveStatus: 'online',
+	};
+	const defaultCircle: CircleState = {
+		code: 'test-circle',
+		groupId: 'test-group-id',
+		isConnected: true,
+		relayUrl: 'wss://test',
+		members: [{ memberId: 'alice-id', displayName: 'Alice', joinedAt: new Date().toISOString() }],
+	};
+	let currentState: StateUpdate = {
+		identity: initialState?.identity ?? defaultIdentity,
+		circles: initialState?.circles ?? [defaultCircle],
+	};
 
 	return {
-		getState: () => Promise.resolve({ identity: null, circles: [] }),
+		getState: () => Promise.resolve(currentState),
+		simulateStateUpdate: (update: StateUpdate) => {
+			currentState = update;
+			stateUpdateCb?.(update);
+		},
 		notchResize: (_contentHeight: number) => Promise.resolve(),
 		notchSetInteractive: (_interactive: boolean) => Promise.resolve(),
 		notchSetHoverCopyActive: (_active: boolean) => Promise.resolve(true),
@@ -48,7 +71,12 @@ function createMockElectronApi() {
 				copyHoveredRemoved = true;
 			};
 		},
-		onStateUpdate: (_cb: unknown) => () => {},
+		onStateUpdate: (cb: (update: StateUpdate) => void) => {
+			stateUpdateCb = cb;
+			return () => {
+				stateUpdateCb = null;
+			};
+		},
 		onGitHubLoginState: (_cb: unknown) => () => {},
 		onUpdateState: (_cb: unknown) => () => {},
 
@@ -1981,6 +2009,344 @@ describe('NotchWidget message ticker wiring (Plan 13 item 7)', () => {
 			(node) => node.type === 'p' && typeof node.props.className === 'string' && node.props.className.includes('message-text'),
 		);
 		expect(collapsedParagraphs.length).toBe(2);
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+});
+
+describe('NotchWidget own reply + sender-name resolution (Commit 1)', () => {
+	let electronApi: ReturnType<typeof createMockElectronApi>;
+	let originalResizeObserver: unknown;
+	let timers: FakeTimers;
+
+	function makeMessage(overrides: Partial<NotchMessage> = {}): NotchMessage {
+		return {
+			sender: 'Alice',
+			senderMemberId: 'alice-id',
+			text: 'Hello from Alice',
+			isDirect: false,
+			group: 'test-circle',
+			groupColor: '#3b82f6',
+			receivedAt: new Date(Date.now()).toISOString(),
+			...overrides,
+		};
+	}
+
+	beforeEach(() => {
+		timers = new FakeTimers();
+		timers.install();
+		electronApi = createMockElectronApi();
+		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = {
+			electronAPI: electronApi,
+		};
+		(globalThis as unknown as { navigator: unknown }).navigator = {
+			clipboard: { writeText: (_text: string) => Promise.resolve() },
+		};
+		originalResizeObserver = (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+		delete (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+	});
+
+	afterEach(() => {
+		timers.restore();
+		delete (globalThis as unknown as { window?: unknown }).window;
+		delete (globalThis as unknown as { navigator?: unknown }).navigator;
+		(globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver = originalResizeObserver;
+	});
+
+	async function renderWidget() {
+		let root: ReturnType<typeof create>;
+		await act(async () => {
+			root = create(
+				<AppProvider>
+					<NotchWidget />
+				</AppProvider>,
+			);
+			await Promise.resolve();
+		});
+		return root!;
+	}
+
+	function widgetNode(root: ReturnType<typeof create>) {
+		return root.root.findByProps({ 'data-testid': 'notch-widget' });
+	}
+
+	async function reopenHistory(root: ReturnType<typeof create>) {
+		await act(async () => {
+			widgetNode(root).props.onMouseEnter();
+		});
+		const hoverTarget = root.root.findByProps({ className: 'notch-hover-target' });
+		await act(async () => {
+			hoverTarget.props.onMouseEnter();
+		});
+	}
+
+	function entryByText(root: ReturnType<typeof create>, text: string) {
+		const candidates = root.root.findAll(
+			(node) =>
+				typeof node.props['data-testid'] === 'string' &&
+				(node.props['data-testid'] as string).startsWith('history-entry-'),
+		);
+		const match = candidates.find((entry) =>
+			entry.findAllByType('p').some((p) => p.props.children === text),
+		);
+		if (!match) throw new Error(`no history entry found for text: ${text}`);
+		return match;
+	}
+
+	function senderSpanOf(entry: ReturnType<typeof entryByText>) {
+		return entry.findByProps({ className: 'sender' });
+	}
+
+	function replyInput(root: ReturnType<typeof create>) {
+		return root.root.findByProps({ className: 'frosted-field' });
+	}
+
+	function sendButton(root: ReturnType<typeof create>) {
+		return root.root.findByProps({ title: 'Send' });
+	}
+
+	it('appends the sent reply to the notch history', async () => {
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(makeMessage({ text: 'original message' }));
+		});
+
+		const replyButton = root.root.findByProps({ 'aria-label': 'Reply' });
+		await act(async () => {
+			replyButton.props.onClick({ stopPropagation: () => {} });
+		});
+		await act(async () => {
+			replyInput(root).props.onChange({ target: { value: 'my reply text' } });
+		});
+		await act(async () => {
+			sendButton(root).props.onClick();
+			await Promise.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		await reopenHistory(root);
+		expect(entryByText(root, 'my reply text')).toBeDefined();
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('resolves the sender display name live from state.circles members', async () => {
+		const memberId = '00000000-1111-2222-3333-444444444444';
+		electronApi = createMockElectronApi({
+			circles: [
+				{
+					code: 'test-circle',
+					groupId: 'test-group-id',
+					isConnected: true,
+					relayUrl: 'wss://test',
+					members: [{ memberId, displayName: undefined, joinedAt: new Date().toISOString() }],
+				},
+			],
+		});
+		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = {
+			electronAPI: electronApi,
+		};
+
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(
+				makeMessage({ sender: memberId, senderMemberId: memberId, text: 'uuid sender' }),
+			);
+		});
+
+		await reopenHistory(root);
+		const entry = entryByText(root, 'uuid sender');
+		expect(senderSpanOf(entry).props.children).toBe(memberId.slice(0, 8));
+
+		await act(async () => {
+			electronApi.simulateStateUpdate({
+				identity: { memberId: 'me', displayName: 'Me', presenceStatus: 'online', effectiveStatus: 'online' },
+				circles: [
+					{
+						code: 'test-circle',
+						groupId: 'test-group-id',
+						isConnected: true,
+						relayUrl: 'wss://test',
+						members: [{ memberId, displayName: 'Resolved Alice', joinedAt: new Date().toISOString() }],
+					},
+				],
+			});
+		});
+
+		expect(senderSpanOf(entryByText(root, 'uuid sender')).props.children).toBe('Resolved Alice');
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('falls back to the short member id when no displayName is known', async () => {
+		const memberId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+		electronApi = createMockElectronApi({
+			circles: [
+				{
+					code: 'test-circle',
+					groupId: 'test-group-id',
+					isConnected: true,
+					relayUrl: 'wss://test',
+					members: [{ memberId, displayName: undefined, joinedAt: new Date().toISOString() }],
+				},
+			],
+		});
+		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = {
+			electronAPI: electronApi,
+		};
+
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(
+				makeMessage({ sender: memberId, senderMemberId: memberId, text: 'unknown sender' }),
+			);
+		});
+
+		await reopenHistory(root);
+		expect(senderSpanOf(entryByText(root, 'unknown sender')).props.children).toBe(memberId.slice(0, 8));
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+});
+
+describe('NotchWidget image preview Escape close (Commit 2)', () => {
+	let electronApi: ReturnType<typeof createMockElectronApi>;
+	let originalResizeObserver: unknown;
+	let timers: FakeTimers;
+
+	function makeMessage(overrides: Partial<NotchMessage> = {}): NotchMessage {
+		return {
+			sender: 'Alice',
+			senderMemberId: 'alice-id',
+			text: 'Hello from Alice',
+			isDirect: false,
+			group: 'test-circle',
+			groupColor: '#3b82f6',
+			receivedAt: new Date(Date.now()).toISOString(),
+			images: [{ id: 'img-1', thumb: 'THUMB', width: 100, height: 100 }],
+			...overrides,
+		};
+	}
+
+	beforeEach(() => {
+		timers = new FakeTimers();
+		timers.install();
+		electronApi = createMockElectronApi();
+		const windowListeners = new Map<string, EventListenerOrEventListenerObject[]>();
+		const addListener = (type: string, listener: EventListenerOrEventListenerObject) => {
+			windowListeners.set(type, [...(windowListeners.get(type) ?? []), listener]);
+		};
+		const removeListener = (type: string, listener: EventListenerOrEventListenerObject) => {
+			windowListeners.set(type, (windowListeners.get(type) ?? []).filter((l) => l !== listener));
+		};
+		(globalThis as unknown as { window: { electronAPI: typeof electronApi; addEventListener: typeof addListener; removeEventListener: typeof removeListener; dispatchEvent: (e: Event) => boolean; innerWidth: number; innerHeight: number } }).window = {
+			electronAPI: electronApi,
+			addEventListener: addListener as unknown as typeof window.addEventListener,
+			removeEventListener: removeListener as unknown as typeof window.removeEventListener,
+			dispatchEvent: (e: Event) => {
+				for (const listener of windowListeners.get(e.type) ?? []) {
+					if (typeof listener === 'function') listener(e);
+					else listener.handleEvent(e);
+				}
+				return true;
+			},
+			innerWidth: 1920,
+			innerHeight: 1080,
+		};
+		(globalThis as unknown as { navigator: unknown }).navigator = {
+			clipboard: { writeText: (_text: string) => Promise.resolve() },
+		};
+		originalResizeObserver = (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+		delete (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+	});
+
+	afterEach(() => {
+		timers.restore();
+		delete (globalThis as unknown as { window?: unknown }).window;
+		delete (globalThis as unknown as { navigator?: unknown }).navigator;
+		(globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver = originalResizeObserver;
+	});
+
+	async function renderWidget() {
+		let root: ReturnType<typeof create>;
+		await act(async () => {
+			root = create(
+				<AppProvider>
+					<NotchWidget />
+				</AppProvider>,
+			);
+			await Promise.resolve();
+		});
+		return root!;
+	}
+
+	function findOverlay(root: ReturnType<typeof create>) {
+		return root.root.findAll((node) => node.props['data-testid'] === 'image-preview-overlay')[0];
+	}
+
+	it('closes the image preview overlay when Escape is pressed', async () => {
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(makeMessage());
+		});
+
+		const thumb = root.root.findByProps({ className: 'image-preview-thumb' });
+		await act(async () => {
+			thumb.props.onMouseEnter();
+		});
+		await act(async () => {
+			timers.advance(180);
+		});
+
+		expect(findOverlay(root)).toBeDefined();
+
+		await act(async () => {
+			window.dispatchEvent({ type: 'keydown', key: 'Escape' } as Event);
+		});
+
+		expect(findOverlay(root)).toBeUndefined();
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('does not start a preview while a reply field is open, so focus stays in the reply input', async () => {
+		const previewActiveCalls: boolean[] = [];
+		electronApi.notchSetPreviewActive = (active: boolean) => {
+			previewActiveCalls.push(active);
+			return Promise.resolve();
+		};
+
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(makeMessage());
+		});
+
+		const replyButton = root.root.findByProps({ 'aria-label': 'Reply' });
+		await act(async () => {
+			replyButton.props.onClick({ stopPropagation: () => {} });
+		});
+
+		const thumb = root.root.findByProps({ className: 'image-preview-thumb' });
+		await act(async () => {
+			thumb.props.onMouseEnter();
+		});
+		await act(async () => {
+			timers.advance(180);
+		});
+
+		expect(findOverlay(root)).toBeUndefined();
+		expect(previewActiveCalls).not.toContain(true);
 
 		await act(async () => {
 			root.unmount();

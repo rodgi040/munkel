@@ -736,6 +736,64 @@ describe('useNotchLifecycle', () => {
 		});
 	});
 
+	it('appendOwnMessage prepends a silent own message without resetting phase or reply state', async () => {
+		const { result } = renderHook(() => useNotchLifecycle({ ownMemberId: 'own-member-id' }));
+
+		await act(async () => {
+			result.current.onNotchMessage(makeMessage({ text: 'incoming' }));
+		});
+		const originalPhase = result.current.phase;
+		const entry = result.current.history[0];
+
+		await act(async () => {
+			result.current.openReply(entry);
+		});
+		expect(result.current.replyOpen).toBe(true);
+
+		await act(async () => {
+			result.current.appendOwnMessage(makeMessage({ text: 'own reply', silent: true }));
+		});
+
+		expect(result.current.history.map((e) => e.text)).toEqual(['own reply', 'incoming']);
+		expect(result.current.phase).toBe(originalPhase);
+		expect(result.current.replyOpen).toBe(true);
+		expect(result.current.history[0]?.silent).toBe(true);
+	});
+
+	it('deduplicates an echo of an own message (devEchoBroadcasts)', async () => {
+		const ownMemberId = 'own-member-id';
+		const { result } = renderHook(() => useNotchLifecycle({ ownMemberId }));
+
+		await act(async () => {
+			result.current.appendOwnMessage(makeMessage({ senderMemberId: ownMemberId, text: 'echo me', silent: true }));
+		});
+		expect(result.current.history.map((e) => e.text)).toEqual(['echo me']);
+
+		// Simulate the dev-echo path re-delivering the same message through
+		// the incoming-message channel.
+		await act(async () => {
+			result.current.onNotchMessage(makeMessage({ senderMemberId: ownMemberId, text: 'echo me' }));
+		});
+
+		expect(result.current.history.map((e) => e.text)).toEqual(['echo me']);
+	});
+
+	it('deduplicates an own echo even when ownMemberId is not provided', async () => {
+		const { result } = renderHook(useNotchLifecycle);
+		const senderMemberId = 'some-member-id';
+
+		await act(async () => {
+			result.current.appendOwnMessage(makeMessage({ senderMemberId, text: 'echo me', silent: true }));
+		});
+		expect(result.current.history.map((e) => e.text)).toEqual(['echo me']);
+
+		await act(async () => {
+			result.current.onNotchMessage(makeMessage({ senderMemberId, text: 'echo me' }));
+		});
+
+		expect(result.current.history.map((e) => e.text)).toEqual(['echo me']);
+	});
+
 	describe('unread indicator dot (Plan 12 P3.3)', () => {
 		it('is false while full/peek, and becomes true once the message retracts without interaction', async () => {
 			const { result } = renderHook(useNotchLifecycle);

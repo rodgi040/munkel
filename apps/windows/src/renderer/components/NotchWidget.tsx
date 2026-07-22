@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Avatar } from './Avatar';
 import { TickerText } from './TickerText';
 import ImagePreviewOverlay from './ImagePreviewOverlay';
@@ -58,7 +58,34 @@ function firstLoadedImageBase64(entry: NotchHistoryEntry, fullImages: Map<string
 }
 
 export default function NotchWidget() {
-	const { sendChat } = useAppStore();
+	const { sendChat, state } = useAppStore();
+
+	// Live sender-name resolution: profile frames may arrive after the first
+	// chat frame, so the displayed label follows the current circle/identity
+	// state rather than the frozen `entry.sender` snapshot. Falls back to the
+	// short member-id prefix when no displayName is known (matches MenuWindow).
+	const memberNameMap = useMemo(() => {
+		const map = new Map<string, string>();
+		if (state.identity?.memberId) {
+			map.set(state.identity.memberId, state.identity.displayName || 'You');
+		}
+		for (const circle of state.circles) {
+			for (const member of circle.members) {
+				if (member.memberId && member.displayName) {
+					map.set(member.memberId, member.displayName);
+				}
+			}
+		}
+		return map;
+	}, [state.identity, state.circles]);
+
+	const resolveSenderName = useCallback(
+		(entry: NotchHistoryEntry): string => {
+			if (!entry.senderMemberId) return entry.sender;
+			return memberNameMap.get(entry.senderMemberId) ?? entry.senderMemberId.slice(0, 8);
+		},
+		[memberNameMap],
+	);
 
 	const [replyText, setReplyText] = useState('');
 	const [replyPrivate, setReplyPrivate] = useState(false);
@@ -153,6 +180,20 @@ export default function NotchWidget() {
 	// instant-hand-off / owner-check semantics.
 	const { previewImageID, requestPreview: requestImagePreview, endPreview: endImagePreview, clearPreview } = useImagePreview();
 
+	// Escape closes the image Quick-Look overlay. The window gains focus while
+	// the preview is active (main/notch-window.ts), so the renderer receives
+	// the keydown event. We intentionally do NOT clear on phase decay (e.g.
+	// FULL→PEEK), matching macOS parity: hovering keeps the notch — and the
+	// preview — open until the pointer leaves.
+	useEffect(() => {
+		if (!previewImageID) return;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') clearPreview();
+		};
+		window.addEventListener('keydown', onKeyDown);
+		return () => window.removeEventListener('keydown', onKeyDown);
+	}, [previewImageID, clearPreview]);
+
 	const handleNotchHide = useCallback(() => {
 		setReplyText('');
 		setError(null);
@@ -190,6 +231,7 @@ export default function NotchWidget() {
 		openReply: openReplyLifecycle,
 		closeReply,
 		onNotchMessage,
+		appendOwnMessage,
 		copyText,
 		scheduleHoverLeave,
 		cancelHoverLeave,
@@ -496,6 +538,13 @@ export default function NotchWidget() {
 		clearPreview();
 	}
 
+	// Any transition into replyOpen closes a running image preview so
+	// `setNotchPreviewActive(win, true)` cannot focus the notch and steal the
+	// reply input's focus.
+	useEffect(() => {
+		if (replyOpen) clearPreview();
+	}, [replyOpen, clearPreview]);
+
 	function handleCopyText(entry: NotchHistoryEntry, e: React.MouseEvent) {
 		e.stopPropagation();
 		copyText(entry, firstLoadedImageBase64(entry, fullImages));
@@ -548,6 +597,18 @@ export default function NotchWidget() {
 				return; // keep text, leave field open
 			}
 			setReplyText('');
+			// Append our own reply to the notch history so the user sees their
+			// sent message alongside prior ones (mirrors macOS `replyWasSent`).
+			appendOwnMessage({
+				sender: state.identity?.displayName ?? 'You',
+				senderMemberId: state.identity?.memberId,
+				text,
+				isDirect: replyPrivate,
+				group: entry.group,
+				groupColor: entry.groupColor,
+				receivedAt: new Date().toISOString(),
+				silent: true,
+			});
 			// Show the "Sent to …" chip in place of the reply field, then close
 			// the reply field once it's had time to be read (macOS parity — see
 			// SENT_CONFIRMATION_MS above). `recipient.to !== undefined` is the
@@ -557,7 +618,7 @@ export default function NotchWidget() {
 			if (sentConfirmationTimerRef.current) clearTimeout(sentConfirmationTimerRef.current);
 			setSentConfirmation({
 				entryId: entry.id,
-				label: recipient.to !== undefined ? `Sent to ${entry.sender}` : 'Sent to all',
+				label: recipient.to !== undefined ? `Sent to ${resolveSenderName(entry)}` : 'Sent to all',
 			});
 			const targetEntryId = entry.id;
 			sentConfirmationTimerRef.current = setTimeout(() => {
@@ -586,18 +647,18 @@ export default function NotchWidget() {
 	/**
 	 * `pulse` is only ever passed `true` from the single/"full-view" render
 	 * branch below (never from the reopened history-list branch), and only
-	 * for the entry that is currently `newest`. Those two branches render
-	 * structurally different JSX (a bare row vs. a `.notch-history-list`
-	 * wrapper), so React unmounts/remounts this row's subtree — including
-	 * `Avatar` — whenever the widget switches between them. Combined with
-	 * `Avatar`'s own mount-only pulse capture (see `Avatar.tsx`), this means
-	 * the ring plays exactly once: on the fresh mount that happens when a
-	 * genuinely new message arrives (`phase` resets to `'full'`, which
-	 * changes this row's `key` in the parent `newest.id` sense). Re-renders
-	 * while `newest` stays visible (e.g. phase decaying to `'peek'` while a
-	 * reply stays open) reuse the same mounted Avatar and do not re-pulse;
-	 * reopening the notch via hover re-mounts the row in the *other* branch,
-	 * which never passes `pulse`, so already-seen history rows never pulse.
+	 * when no reply is open. Those two branches render structurally different
+	 * JSX (a bare row vs. a `.notch-history-list` wrapper), so React
+	 * unmounts/remounts this row's subtree — including `Avatar` — whenever the
+	 * widget switches between them. Combined with `Avatar`'s own mount-only
+	 * pulse capture (see `Avatar.tsx`), this means the ring plays exactly
+	 * once: on the fresh mount that happens when a genuinely new message
+	 * arrives (`phase` resets to `'full'`, which changes this row's `key` in
+	 * the parent `newest.id` sense). Re-renders while the current single-view
+	 * entry stays visible (e.g. phase decaying to `'peek'` while a reply stays
+	 * open) reuse the same mounted Avatar and do not re-pulse; reopening the
+	 * notch via hover re-mounts the row in the *other* branch, which never
+	 * passes `pulse`, so already-seen history rows never pulse.
 	 *
 	 * `collapsible` (Plan 12 P3.6) marks a row as belonging to the reopened
 	 * history list: it defaults to a single ellipsized line and renders a
@@ -625,7 +686,7 @@ export default function NotchWidget() {
 				onMouseLeave={() => setHoveredEntryId((current) => (current === entry.id ? null : current))}
 			>
 				<div className="message-row">
-					<Avatar name={entry.sender} size={40} pulse={options?.pulse ?? false} />
+					<Avatar name={resolveSenderName(entry)} size={40} pulse={options?.pulse ?? false} />
 					<div
 						className="message-body"
 						onPointerDown={(e) => {
@@ -634,7 +695,7 @@ export default function NotchWidget() {
 						onClick={(e) => openReplyFromMessage(entry, e)}
 					>
 						<div className="message-meta">
-							<span className="sender">{entry.sender}</span>
+							<span className="sender">{resolveSenderName(entry)}</span>
 							<span>{entry.isDirect ? '🔒' : '🌐'}</span>
 							<span>·</span>
 							<span className="circle-dot" style={{ background: entry.groupColor }} />
@@ -658,7 +719,11 @@ export default function NotchWidget() {
 										// (Plan 14 / OQ4 macOS-parity); a click still falls
 										// through to `stopPropagation` above, so it never
 										// opens the reply field either.
-										onMouseEnter={() => requestImagePreview(img.id)}
+										// Blocked while a reply is open so the preview's
+										// focus-steal cannot pull focus from the reply input.
+										onMouseEnter={() => {
+											if (!replyOpen) requestImagePreview(img.id);
+										}}
 										onMouseLeave={() => endImagePreview(img.id)}
 									/>
 								))}
@@ -723,7 +788,7 @@ export default function NotchWidget() {
 								<input
 									ref={replyInputRef}
 									className="frosted-field"
-									placeholder={replyPrivate ? `Private to ${entry.sender}…` : 'Reply to all…'}
+									placeholder={replyPrivate ? `Private to ${resolveSenderName(entry)}…` : 'Reply to all…'}
 									value={replyText}
 									maxLength={MAX_MESSAGE_CHARS}
 									onChange={(e) => {
@@ -800,8 +865,13 @@ export default function NotchWidget() {
 							{history.map((entry) => renderMessageRow(entry, { collapsible: true }))}
 						</div>
 					</div>
-				) : newest && (phase === 'full' || replyingTo === newest.id) ? (
-					<div className="notch-content">{renderMessageRow(newest, { pulse: true })}</div>
+				) : newest && (phase === 'full' || replyingTo) ? (
+					<div className="notch-content">
+						{renderMessageRow(
+							(history.find((e) => e.id === replyingTo) ?? newest)!,
+							{ pulse: !replyingTo },
+						)}
+					</div>
 				) : null}
 			</div>
 
