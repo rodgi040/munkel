@@ -22,17 +22,6 @@ export const NOTCH_MIN_HEIGHT = 40;
 export const NOTCH_MAX_HEIGHT = 480;
 const NOTCH_HIDE_DELAY_MS = 250;
 
-/** Clamp a renderer-reported content height to sane window bounds. */
-export function clampNotchHeight(contentHeight: number): number {
-	if (!Number.isFinite(contentHeight) || contentHeight <= 0) return NOTCH_DEFAULT_HEIGHT;
-	return Math.min(NOTCH_MAX_HEIGHT, Math.max(NOTCH_MIN_HEIGHT, Math.ceil(contentHeight)));
-}
-
-/**
- * Resize the notch window vertically to fit its rendered content. Width and
- * position stay fixed (top-center anchor), so the window only ever grows
- * downward — matching macOS "hovering only grows downward" behavior.
- */
 /**
  * Skip resizing when the requested height is within this many pixels of the
  * window's current height. Windows display scaling (125 %/150 %) can round
@@ -55,6 +44,17 @@ export function isNotchPreviewActive(): boolean {
 	return previewActive;
 }
 
+/** Clamp a renderer-reported content height to sane window bounds. */
+export function clampNotchHeight(contentHeight: number): number {
+	if (!Number.isFinite(contentHeight) || contentHeight <= 0) return NOTCH_DEFAULT_HEIGHT;
+	return Math.min(NOTCH_MAX_HEIGHT, Math.max(NOTCH_MIN_HEIGHT, Math.ceil(contentHeight)));
+}
+
+/**
+ * Resize the notch window vertically to fit its rendered content. Width and
+ * position stay fixed (top-center anchor), so the window only ever grows
+ * downward — matching macOS "hovering only grows downward" behavior.
+ */
 export function resizeNotchToContent(win: BrowserWindow | null, contentHeight: number): void {
 	if (!win) return;
 	// While the Quick-Look overlay has widened the window to the display's
@@ -72,6 +72,8 @@ export function resizeNotchToContent(win: BrowserWindow | null, contentHeight: n
 	if (!wasResizable) win.setResizable(true);
 	win.setSize(currentWidth, height);
 	if (!wasResizable) win.setResizable(false);
+	// Re-anchor top-center after height changes (multi-monitor / DPI).
+	positionNotchWindow(win);
 }
 
 /**
@@ -119,22 +121,63 @@ function clearPendingHide(): void {
 	pendingHide = null;
 }
 
+/** Prefer the display under the cursor (multi-monitor); fall back to primary. */
+function resolveNotchDisplay(): Electron.Display {
+	try {
+		const point = screen.getCursorScreenPoint();
+		return screen.getDisplayNearestPoint(point);
+	} catch {
+		return screen.getPrimaryDisplay();
+	}
+}
+
+/** Top-center of the given display in absolute screen coordinates. */
+export function notchPositionForDisplay(
+	display: Electron.Display,
+	width: number = NOTCH_WIDTH,
+): { x: number; y: number } {
+	const { x: dx, y: dy, width: dw } = display.bounds;
+	return {
+		x: Math.round(dx + (dw - width) / 2),
+		y: dy,
+	};
+}
+
+function positionNotchWindow(win: BrowserWindow): Electron.Display {
+	const display = resolveNotchDisplay();
+	// Center from the fixed constant, never from getSize(): reading the width back
+	// picks up DPI rounding that grows each cycle and drifts the window left.
+	const { x, y } = notchPositionForDisplay(display, NOTCH_WIDTH);
+	win.setPosition(x, y);
+	return display;
+}
+
 export function createNotchWindow(): BrowserWindow {
-	const { width } = screen.getPrimaryDisplay().workAreaSize;
+	const display = resolveNotchDisplay();
+	const { x, y } = notchPositionForDisplay(display);
+	const isDev = process.env.NODE_ENV === 'development';
 
 	const win = new BrowserWindow({
 		width: NOTCH_WIDTH,
 		height: NOTCH_DEFAULT_HEIGHT,
+		x,
+		y,
 		show: false,
 		frame: false,
+		// Transparent frameless: only the rounded `.notch-widget` paints; the rest of
+		// the window must be see-through. An opaque dev background (#141418) painted
+		// the whole BrowserWindow rectangle grey → the artifact seen behind the notch.
 		transparent: true,
 		backgroundColor: '#00000000',
 		alwaysOnTop: true,
 		skipTaskbar: true,
 		resizable: false,
 		focusable: false,
-		hasShadow: true,
-		thickFrame: true,
+		// CSS `.notch-widget::before` provides the shadow; a native shadow would draw
+		// a rectangle around the transparent window on Windows.
+		hasShadow: false,
+		// thickFrame + transparent is a known Windows compositing footgun.
+		thickFrame: false,
 		webPreferences: {
 			preload: path.join(__dirname, 'preload.cjs'),
 			contextIsolation: true,
@@ -142,14 +185,20 @@ export function createNotchWindow(): BrowserWindow {
 		},
 	});
 
-	win.setContentProtection(true);
+	// Content protection hides the window from some capture paths; skip in DEV
+	// so we can verify visibility while debugging.
+	if (!isDev) {
+		win.setContentProtection(true);
+	}
+	win.setAlwaysOnTop(true, 'screen-saver');
 
-	const x = Math.round((width - NOTCH_WIDTH) / 2);
-	win.setPosition(x, 0);
+	win.webContents.on('did-fail-load', (_e, code, desc, url) => {
+		console.error('[notch] did-fail-load', { code, desc, url });
+	});
 
 	win.loadURL(getWindowUrl('/notch'));
 	win.on('ready-to-show', () => {
-		win.setPosition(x, 0);
+		positionNotchWindow(win);
 	});
 	return win;
 }
@@ -157,7 +206,20 @@ export function createNotchWindow(): BrowserWindow {
 export function showNotch(win: BrowserWindow | null): void {
 	if (!win) return;
 	clearPendingHide();
-	win.showInactive();
+	positionNotchWindow(win);
+	// Guarantee a visible footprint before the renderer measures content.
+	const [, h] = win.getSize();
+	if (h < 140) {
+		resizeNotchToContent(win, 140);
+	}
+	win.setAlwaysOnTop(true, 'screen-saver');
+	win.moveTop();
+	// show() is more reliable than showInactive on some Windows multi-monitor setups.
+	if (process.env.NODE_ENV === 'development') {
+		win.show();
+	} else {
+		win.showInactive();
+	}
 	win.webContents.send(PUSH_CHANNELS.NOTCH_SHOW);
 }
 

@@ -3,15 +3,20 @@ import type { BrowserWindow } from 'electron';
 import { focusNotchForReply, unfocusNotchAfterReply } from '../notch-focus';
 
 const mockDisplay = {
+	id: 1,
+	bounds: { x: 0, y: 0, width: 1920, height: 1080 },
 	workArea: { x: 0, y: 0, width: 1920, height: 1040 },
-	workAreaSize: { width: 1440 },
+	workAreaSize: { width: 1920, height: 1040 },
+	scaleFactor: 1,
 };
 
 mock.module('electron', () => ({
 	BrowserWindow: class BrowserWindow {},
 	screen: {
 		getPrimaryDisplay: () => mockDisplay,
+		getCursorScreenPoint: () => ({ x: 100, y: 100 }),
 		getDisplayNearestPoint: () => mockDisplay,
+		getAllDisplays: () => [mockDisplay],
 	},
 }));
 
@@ -22,6 +27,7 @@ const {
 	resizeNotchToContent,
 	setNotchPreviewActive,
 	isNotchPreviewActive,
+	notchPositionForDisplay,
 	NOTCH_WIDTH,
 	NOTCH_DEFAULT_HEIGHT,
 	NOTCH_MIN_HEIGHT,
@@ -79,11 +85,20 @@ function mockNotchWindow(): {
 	focus(): void;
 	blur(): void;
 	showInactive(): void;
+	moveTop(): void;
 	hide(): void;
+	setPosition(x: number, y: number): void;
+	setResizable(value: boolean): void;
+	isResizable(): boolean;
+	getSize(): [number, number];
+	getBounds(): { x: number; y: number; width: number; height: number };
+	setAlwaysOnTop(flag: boolean, level?: string): void;
+	isVisible(): boolean;
 	webContents: { send(channel: string): void };
 	calls: string[];
 } {
 	const calls: string[] = [];
+	let resizable = false;
 	return {
 		calls,
 		setFocusable: (value: boolean) => {
@@ -101,9 +116,26 @@ function mockNotchWindow(): {
 		showInactive: () => {
 			calls.push('showInactive');
 		},
+		moveTop: () => {
+			calls.push('moveTop');
+		},
 		hide: () => {
 			calls.push('hide');
 		},
+		setPosition: (x: number, y: number) => {
+			calls.push(`setPosition:${x},${y}`);
+		},
+		setResizable: (value: boolean) => {
+			resizable = value;
+			calls.push(`setResizable:${value}`);
+		},
+		isResizable: () => resizable,
+		getSize: () => [280, 180],
+		getBounds: () => ({ x: 0, y: 0, width: 280, height: 180 }),
+		setAlwaysOnTop: () => {
+			calls.push('setAlwaysOnTop');
+		},
+		isVisible: () => true,
 		webContents: {
 			send: (channel: string) => {
 				calls.push(`send:${channel}`);
@@ -157,6 +189,17 @@ describe('notch-window', () => {
 	});
 });
 
+describe('notchPositionForDisplay', () => {
+	it('centers on the given display bounds including negative offsets', () => {
+		const pos = notchPositionForDisplay(
+			{ bounds: { x: -643, y: -2160, width: 3840, height: 2160 } } as Electron.Display,
+			280,
+		);
+		expect(pos.y).toBe(-2160);
+		expect(pos.x).toBe(Math.round(-643 + (3840 - 280) / 2));
+	});
+});
+
 describe('notch-window sizing (P1.3 / WIN-NOTCH-004)', () => {
 	function mockResizableWindow(initialHeight: number) {
 		const calls: Array<[string, ...unknown[]]> = [];
@@ -173,6 +216,9 @@ describe('notch-window sizing (P1.3 / WIN-NOTCH-004)', () => {
 			setSize: (w: number, h: number) => {
 				size = [w, h];
 				calls.push(['setSize', w, h]);
+			},
+			setPosition: (x: number, y: number) => {
+				calls.push(['setPosition', x, y]);
 			},
 		};
 	}
@@ -223,7 +269,11 @@ describe('notch-window sizing (P1.3 / WIN-NOTCH-004)', () => {
 		const win = mockResizableWindow(NOTCH_DEFAULT_HEIGHT);
 		resizeNotchToContent(win as unknown as BrowserWindow, 320);
 		expect(win.calls[0]).toEqual(['setResizable', true]);
-		expect(win.calls.at(-1)).toEqual(['setResizable', false]);
+		// The lock is restored right after the resize; the final call is the
+		// top-center re-anchor (`setPosition`), so assert order, not "last".
+		const restoreIdx = win.calls.findIndex((c) => c[0] === 'setResizable' && c[1] === false);
+		const sizeIdx = win.calls.findIndex((c) => c[0] === 'setSize');
+		expect(restoreIdx).toBeGreaterThan(sizeIdx);
 		expect(win.isResizable()).toBe(false);
 	});
 
@@ -271,6 +321,12 @@ describe('notch-window sizing (P1.3 / WIN-NOTCH-004)', () => {
 		const win2 = mockResizableWindow(NOTCH_DEFAULT_HEIGHT + 50);
 		resizeNotchToContent(win2 as unknown as BrowserWindow, -100);
 		expect(win2.calls).toContainEqual(['setSize', NOTCH_WIDTH, NOTCH_DEFAULT_HEIGHT]);
+	});
+
+	it('resizeNotchToContent re-anchors top-center after resizing', () => {
+		const win = mockResizableWindow(NOTCH_DEFAULT_HEIGHT);
+		resizeNotchToContent(win as unknown as BrowserWindow, 320);
+		expect(win.calls).toContainEqual(['setPosition', 820, 0]);
 	});
 });
 
@@ -369,6 +425,7 @@ describe('setNotchPreviewActive (Plan 14 task 6 — wide notch bounds)', () => {
 				size = [w, h];
 				calls.push(['setSize', w, h]);
 			},
+			setPosition: (x: number, y: number) => calls.push(['setPosition', x, y]),
 		};
 		resizeNotchToContent(resizeWin as unknown as BrowserWindow, 320);
 

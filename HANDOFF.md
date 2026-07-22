@@ -1,3 +1,50 @@
+# Handoff — munkel (2026-07-21)
+
+[Previous handoff content preserved below]
+
+## current_state
+
+- **Branch:** `platform/windows/notch-lifecycle-harden` (from `debug/notch-single-msg-oversize` WIP + lifecycle harden).
+- **Workspace:** `C:/Users/rodgi/CODING/Test/munkel`.
+- **Focus:** Notch lifecycle harden (Aufgabe 1) — hover-stuck / post-hover retract.
+- **App:** `cd apps/windows && bun run dev` → Tray → **Inject fake notch messages**.
+
+## completed
+
+1. DEV fake-notch injector; single-msg oversize; history size hierarchy; drift/center; transparent artifact — prior debug session, user-confirmed.
+2. **T1 Branch:** `platform/windows/notch-lifecycle-harden` created. Stash `wip: notch-peek-hover-fix before fake-injector` decision: **cherry-pick CSS bottom-anchor only**; defer full `notch-reopen-hover` cursor-poll (stash^3 module) until live QA proves T2–T4 insufficient.
+3. **T2 Hover-stuck:** `closeReply` re-arms suppressed leave; `HOVER_CEILING_MS=8000` clears stuck `hovering` in peek/retracted; tests updated (no longer assert bug).
+4. **T3 Hit-target:** `.notch-peek/.notch-retracted` hover-target + sliver bottom-anchored in `global.css`.
+5. **T4 Geometry:** `resolveNotchResizeHeight` — collapsed footprint 56px when peek/retract && !reopening; resize deps include `reopening`/`replyOpen`; immediate shrink on collapse.
+6. **T5 Dead code:** removed unused `notchPhaseForElapsed` + its test.
+7. Unit: 15 pass (lifecycle + resize-height); `bun run typecheck` green.
+
+## remaining
+
+1. **Human QA (T7):** Fake-injector matrix on real Windows — especially hover→leave→retract and hover→reply→leave→close→retract.
+2. **T6 conditional:** If QA still shows stuck reopen under click-through, land stash `notch-reopen-hover.ts` cursor poll as follow-up.
+3. **Aufgabe 2:** Sender shows numbers/IDs instead of display names.
+4. **Aufgabe 3:** Own sent reply missing from notch history.
+5. Commit / PR to `platform/windows/v2-clean` when user asks.
+
+## decisions
+
+- Keep Windows FULL→PEEK→RETRACT (not macOS teaser).
+- Hover clear: leave re-arm + ceiling first; cursor-poll only if needed.
+- Collapse resize uses collapsed footprint — do **not** keep-mounted + tall window (would reintroduce oversize + force poll).
+- Stash peek-hover: CSS yes; main poll deferred.
+
+## blockers
+
+- Manual live QA still needed for post-hover retract on hardware.
+- Cursor integrated shell sometimes hangs — prefer external terminal for `bun run dev`.
+
+## next_action
+
+Run fake-injector QA for post-hover retract. If green → Aufgabe 2 (sender display names). If still stuck → T6 cursor-poll from stash.
+
+---
+
 # Handoff — munkel (2026-07-18)
 
 > **Aktueller Wiederaufsetz-Punkt (2026-07-18).** Die 6 Abschnitte direkt unten sind maßgeblich.
@@ -8,7 +55,7 @@
 - **Branch:** `platform/windows/macos-parity-p1` (Tip-Base `9de332f` + uncommitted Plan-14 + Echo-Opt-in).
 - **Wo wir stehen (2026-07-18):**
   - **Plan 14 / OQ4 (Image Quick-Look)** code-seitig **DONE** — Hover 1:1 macOS (`ImagePreviewOverlay`, wide notch, `blob-download` + `openRaw`, Full-Res-Copy). Teststand bei Implementierung: **588 pass / 2 skip / 0 fail**, typecheck clean.
-  - **Echo-Opt-in-Fix (2026-07-18):** Dev-Toggle „Echo my broadcasts“ default war `true` → eigene Broadcasts erschienen in der eigenen Notch. Runtime-Beweis: client-side Echo, nicht Relay. Fix: Default/`state.json` v2 → **opt-in `false`** + v1→v2-Migration; User-verifiziert. Feature bleibt in Dev-Settings einschaltbar.
+  - **Echo-Opt-in-Fix (2026-07-18):** Dev-Toggle „Echo my broadcasts" default war `true` → eigene Broadcasts erschienen in der eigenen Notch. Runtime-Beweis: client-side Echo, nicht Relay. Fix: Default/`state.json` v2 → **opt-in `false`** + v1→v2-Migration; User-verifiziert. Feature bleibt in Dev-Settings einschaltbar.
   - **Matrix (Plan 12):** **38 DONE / 1 PARTIAL (About) / 0 MISSING / 1 BLOCKED (P2.2/OQ5)**.
   - **Commit:** `fa37329` gepusht; **PR #43** → `platform/windows/v2-clean` (kein Self-Merge). `fp-notes/` bleibt untracked.
 - **Kritischer Umgebungs-Hinweis:** `ELECTRON_RUN_AS_NODE=1`-Strip in `dev.mjs` bleibt Pflicht.
@@ -40,7 +87,7 @@
 
 ## blockers
 
-- **OQ5:** CLI-Distribution — Produktentscheid ausstehend.
+- **OQ5:** CLI-Distribution — Produktentscheidung ausstehend.
 
 ---
 
@@ -211,7 +258,7 @@ Code-Änderungen auf `platform/windows/macos-parity-p1` nach dem ersten adversar
 #### 2. Error-Hint bei fehlgeschlagenem Name-Save — DONE
 - **Commit:** `2cad9e0`
 - **Dateien:** `apps/windows/src/renderer/components/MenuWindow.tsx`, `apps/windows/src/renderer/components/__tests__/MenuWindow.test.tsx`
-- **Inhalt:** Abgelehntes `updateProfile` zeigt unter dem Display-Name-Input kurzzeitig einen „Saving failed — press Enter to retry"-Hint an. Der Hinweis dismissed automatisch nach ~4 s, sofort bei erneutem Submit oder bei Erfolg. Tests für Anzeige und Dismiss.
+- **Inhalt:** Abgelehntes `updateProfile` zeigt unter dem Display-Name-Input kurzzeitig einen „Saving failed — press Enter to retry"-Hint an. Der Hinweis dismissed automatisch nach ~4 s, sofort bei erneutem Submit oder bei Erfolg.
 
 #### 3. Synchroner inFlight-Ref gegen Enter+Blur-Doppel-Submit — DONE
 - **Commit:** `b2eea7a`
@@ -340,87 +387,6 @@ Code-Änderungen auf `platform/windows/macos-parity-p1` nach dem adversarialen R
 
 # Handoff — munkel (2026-07-05)
 
-[Previous handoff content preserved below]
-
-## current_state
-
-- **Aktueller Branch:** `platform/windows/v2-clean` (Tip: `2ea72ec`).
-- **Working directory:** Das ursprüngliche Verzeichnis `C:/Users/rodgi/OneDrive/Documents/CODING/Test/munkel` ist leer/gesperrt (OneDrive- oder Prozess-Lock nach `bun run pack:installer` im Auto-Update-Task). Die aktuelle Arbeitskopie befindet sich in `C:/Users/rodgi/OneDrive/Documents/CODING/Test/munkel-recovery`.
-- **Session pausiert** auf User-Anweisung (`/fp-pause`).
-
-## completed in dieser Session (offene Tasks 1–3 von 5)
-
-### 1. Circle-Leave-Bestätigungsdialog — DONE, gemerged, getaggt, Branch gelöscht
-- **Branch:** `platform/windows/circle-leave-confirmation`
-- **PR:** #38 → Merge-Commit `803f0fc` in `platform/windows/v2-clean`
-- **Tag:** `feat/windows-circle-leave-confirmation`
-- **Inhalt:** Frosted Mini-Popup vor dem Verlassen eines Circles, Cancel/Escape/Backdrop-Dismissal, Fokus-Trap, ARIA-Attribute, 278 Zeilen neue `MenuWindow`-Tests.
-- **Doku:** `apps/windows/docs/plans/09-circle-leave-confirmation.md`, `apps/windows/docs/plans/README.md`, `apps/windows/README.md`, `docs/README.md` aktualisiert.
-- **Verifikation:** 178 pass / 2 skip / 0 fail; typecheck + build green; CI green.
-
-### 2. Logo-Assets-Pipeline — DONE (placeholder), gemerged, getaggt, Branch gelöscht
-- **Branch:** `platform/windows/logo-assets-integration`
-- **PR:** #39 → Merge-Commit `7787cc0` in `platform/windows/v2-clean`
-- **Tag:** `feat/windows-logo-assets-pipeline`
-- **Inhalt:** Kanonische `apps/windows/assets/logo.svg`, `render-ico` + `render-tray-icon` rendern daraus, neue `tray-icon-24.png`, Tray-Resolution-Chain 32→24→16, deterministic, alles committed.
-- **Wichtig:** Es existieren weiterhin keine offiziellen Brand-Assets; `logo.svg` ist ein klar kommentierter Placeholder. Status in `docs/README.md` daher "Partially done".
-- **Doku:** Plan 10, `apps/windows/README.md`, `docs/README.md`, `apps/windows/docs/plans/README.md` aktualisiert.
-- **Verifikation:** typecheck, tests, build, `pack:dir` + ICO-Ressourcen-Check green; CI green.
-
-### 3. Auto-Update (electron-updater) — DONE, gemerged, getaggt, Branch gelöscht
-- **Branch:** `platform/windows/auto-update`
-- **PR:** #40 → Merge-Commit `92b06f4` in `platform/windows/v2-clean`
-- **Zusätzlicher Fix-Commit auf dem Branch:** `26bb5bb` (Vite-External `electron-updater`, Race-Condition-Guards, Error-Sanitization, Release-Workflow-Independence, mehr Tests)
-- **Tag:** `feat/windows-auto-update`
-- **Inhalt:** `electron-updater` mit GitHub-Releases-Feed (`rodgi040/munkel`), Auto-Check beim Start + alle 24h, manueller "Check for Updates…"-Trigger, Renderer-Status-Pill, Tray-Menü-Eintrag, IPC-Erweiterung, Unit-Tests für Update-Service + MenuWindow, CI-Smoke-Test `pack:installer`, Windows-Release-Job in `release.yml`.
-- **Sicherheit:** `verifyUpdateCodeSignature: false` für unsigned Beta mit TODO, Error-Messages gesäubert, keine sensitiven Pfade/UI.
-- **Doku:** Plan 11, `apps/windows/docs/ipc-contract.md`, `apps/windows/README.md`, `docs/README.md` aktualisiert.
-- **Verifikation:** 195 pass / 2 skip / 0 fail; typecheck + build + `pack:installer` (inkl. `latest.yml`) green; CI green.
-
-## remaining (offene Tasks 4–5)
-
-### 4. NSIS-Installer an `main` übergeben — IN PROGRESS / PAUSIERT
-- **Status:** NSIS-Installer mit Start-Menü-Shortcuts ist bereits in `platform/windows/v2-clean` (PR #25). Der finale PR nach `main` ist noch ein Draft.
-- **AGENTS.md:** `main` darf nur einmal am Ende via manuell reviewed PR erreicht werden.
-- **Nächster Schritt:** Plan-Agent für Handover-Vorbereitung starten, Diff `v2-clean` ↔ `main` analysieren, Draft-PR prüfen/aktualisieren, Handover-Checkliste erstellen. Kein autonomer Merge nach `main`.
-
-### 5. Manuelle QA-Gates dokumentieren — PENDING
-- **Circle Presence 2-Personen-Visueller-Check**
-- **Menü click-away dismiss**
-- **Notch auto-hide/retract**
-- **Nächster Schritt:** Strukturierte QA-Testpläne/Checklisten in der Dokumentation anlegen.
-
-## offene Pull Requests
-
-- Keine eigenen Feature-PRs mehr offen (alle gemerged).
-- Der PR von `platform/windows/v2-clean` nach `main` ist laut `docs/README.md` ein Draft (menschlicher End-PR).
-
-## tags dieser Session
-
-- `feat/windows-circle-leave-confirmation`
-- `feat/windows-logo-assets-pipeline`
-- `feat/windows-auto-update`
-
-## branches dieser Session (remote gelöscht)
-
-- `platform/windows/circle-leave-confirmation`
-- `platform/windows/logo-assets-integration`
-- `platform/windows/auto-update`
-
-## blockers
-
-- **Working-directory-Recovery:** `C:/Users/rodgi/OneDrive/Documents/CODING/Test/munkel` ist leer/gesperrt. Eine Wiederherstellung (Reboot/OneDrive-Resync) oder dauerhafte Nutzung von `munkel-recovery` ist nötig.
-
-## next_action
-
-1. Neues Verzeichnis/Session vorbereiten.
-2. Task 4 (NSIS-Handover) mit Plan-Agent starten.
-3. Task 5 (QA-Gates-Doku) abschließen.
-
----
-
-# Handoff — munkel (2026-07-03)
-
 ## current_state
 
 - **Aktueller Branch:** `platform/windows/v2-clean` (enthält den Single-Instance-Fix via Merge `50998af`).
@@ -445,7 +411,7 @@ Code-Änderungen auf `platform/windows/macos-parity-p1` nach dem adversarialen R
 - `%LOCALAPPDATA%\Programs\@munkelwindows\Munkel.exe` (Build 28.06.) hatte einen **echten NSIS-Uninstaller + Registry-Eintrag „Munkel 0.0.1"** — Provenienz unklar (keine NSIS-Config im Repo, nur `zip`/`dir`). **Vor** dem Deinstallieren `state.json` gesichert (`scratchpad/munkel-store-backup/state.json.bak`). Offizieller Uninstaller silent gelaufen → Ordner/Exe/Start-Menü-Shortcut/Registry weg; **Store `%APPDATA%\munkel` (wm+espresso) blieb intakt** (verifiziert).
 
 ### 3. Dev-Launcher + Windows-Start-Menü-Verknüpfung
-- `apps/windows/scripts/launch-munkel-dev.cmd` (committet in PR #23, `f89ddf8`): portabler Launcher, startet `bun run dev` (mit `where bun`-Fallback auf `%USERPROFILE%\.bun\bin\bun.exe`).
+- `apps/windows/scripts/launch-munkel-dev.cmd` (committet in PR #23, `f89ddf8`): portabler Launcher, startet `bun run dev` (mit `where bun`-Fallback auf `%USERPROFILE%\.bun\bun.exe`).
 - Start-Menü-Verknüpfung `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Munkel.lnk` → Launcher, Icon `assets/icon.ico`, minimierte Konsole. „Munkel" ist über die Windows-Suche startbar → immer der **aktuelle Dev-Stand** (kein Paket-Build). End-to-end getestet (App bootet über den Launcher).
 
 ### 4. Notch Peek/History (PR #22) — implementiert, aber QA offen
@@ -480,3 +446,5 @@ Code-Änderungen auf `platform/windows/macos-parity-p1` nach dem adversarialen R
 ## next_action
 
 Mit dem User klären, welcher offene Bug zuerst: **Empfehlung — Menüfenster-Klick-außerhalb-Bug** (`menu-window.ts`, `blur`→hide-Handler; klein & standalone, unabhängig von PR #22). Alternativ die Notch-„Nachrichten verschwinden nicht"-Sequenz (Voraussetzung für PR-#22-Merge).
+
+---

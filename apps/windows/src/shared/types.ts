@@ -118,6 +118,7 @@ export interface IpcApi {
 	notchSetInteractive: (interactive: boolean) => Promise<void>;
 	notchSetPreviewMode: (preview: boolean) => Promise<void>;
 	notchEmpty: () => Promise<void>;
+	/** Report rendered notch content height so main can shrink/grow the window. */
 	notchResize: (contentHeight: number) => Promise<void>;
 	// Hover-"C" copy (Plan 12 P3.2). The notch window is non-focusable outside
 	// of an active reply, so a bare "C" keypress can only be caught via an

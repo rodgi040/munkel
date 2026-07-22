@@ -7,6 +7,7 @@ import { resolveReplyRecipient } from '../lib/resolve-reply-recipient';
 import { shouldOpenReplyOnMessageClick } from '../lib/should-open-reply-on-message-click';
 import { useNotchLifecycle, type NotchHistoryEntry } from '../lib/useNotchLifecycle';
 import { useImagePreview } from '../lib/useImagePreview';
+import { resolveNotchResizeHeight } from '../lib/notch-resize-height';
 import { MAX_MESSAGE_CHARS, clampMessageText } from '@munkel/shared-wire/message-limits';
 
 const RING_RADIUS = 8;
@@ -22,12 +23,12 @@ const RESIZE_REPORT_DEBOUNCE_MS = 80;
 
 // Minimum spacing between hover-copy activity pings sent to the main process
 // on mousemove. The main process disarms the "C" shortcut after ~15s without
-// a ping (HOVER_COPY_IDLE_MS), so ~1s pings keep it alive during genuine
-// pointer activity while staying cheap on the IPC channel. Pings are sent
-// synchronously from the mousemove handler (no deferred timer), so nothing
-// here can fire after a mouseleave — a "late ping" only exists as an IPC
-// message already in flight, which the main process's post-disarm re-arm
-// cooldown absorbs (see hover-copy-shortcut.ts).
+// a ping, so ~1s pings keep it alive during genuine pointer activity while
+// staying cheap on the IPC channel. Pings are sent synchronously from the
+// mousemove handler (no deferred timer), so nothing here can fire after a
+// mouseleave — a "late ping" only exists as an IPC message already in flight,
+// which the main process's post-disarm re-arm cooldown absorbs (see
+// hover-copy-shortcut.ts).
 const HOVER_COPY_PING_THROTTLE_MS = 1_000;
 
 // Duration the "Sent to …" confirmation chip (Plan 12, mirrors macOS
@@ -122,30 +123,6 @@ export default function NotchWidget() {
 	// idle-disarm timer alive (see hover-copy-shortcut.ts HOVER_COPY_IDLE_MS).
 	const lastHoverCopyPingRef = useRef(0);
 
-	// Report the widget's layout height to the main process so the notch
-	// window shrinks/grows to its content instead of staying a fixed-size
-	// box (WIN-NOTCH-004). offsetHeight is used because it ignores the
-	// slide-up transforms of the peek/retracted states.
-	useEffect(() => {
-		const el = widgetRef.current;
-		if (!el || typeof ResizeObserver === 'undefined') return;
-		let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-		const report = () => void window.electronAPI.notchResize(el.offsetHeight);
-		const debouncedReport = () => {
-			if (debounceTimer) clearTimeout(debounceTimer);
-			debounceTimer = setTimeout(report, RESIZE_REPORT_DEBOUNCE_MS);
-		};
-		const observer = new ResizeObserver(debouncedReport);
-		observer.observe(el);
-		// Report the initial size immediately so the window is sized correctly
-		// before the first observer callback would otherwise fire.
-		report();
-		return () => {
-			observer.disconnect();
-			if (debounceTimer) clearTimeout(debounceTimer);
-		};
-	}, []);
-
 	// History expand/collapse (Plan 12 P3.6). History-list rows (rendered
 	// while reopened via hover — see the `reopening` branch below) default to
 	// a single ellipsized line; a per-row chevron toggles that row's id into
@@ -218,6 +195,45 @@ export default function NotchWidget() {
 		cancelHoverLeave,
 		reopenFromHoverTarget,
 	} = lifecycle;
+
+	// Report the widget's layout height to the main process so the notch
+	// window shrinks/grows to its content instead of staying a fixed-size
+	// box (WIN-NOTCH-004). offsetHeight is used because it ignores the
+	// slide-up transforms of the peek/retracted states. Collapsed peek/retract
+	// uses a fixed footprint so hover-leave cannot leave a tall transparent
+	// window masking retract.
+	useEffect(() => {
+		const el = widgetRef.current;
+		if (!el || typeof ResizeObserver === 'undefined') return;
+		let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+		const report = (immediate = false) => {
+			const height = resolveNotchResizeHeight({
+				offsetHeight: el.offsetHeight,
+				historyLength: history.length,
+				phase,
+				reopening,
+				replyOpen,
+			});
+			const send = () => void window.electronAPI.notchResize(height);
+			if (immediate) {
+				if (debounceTimer) clearTimeout(debounceTimer);
+				send();
+				return;
+			}
+			if (debounceTimer) clearTimeout(debounceTimer);
+			debounceTimer = setTimeout(send, RESIZE_REPORT_DEBOUNCE_MS);
+		};
+		const debouncedReport = () => report(false);
+		const observer = new ResizeObserver(debouncedReport);
+		observer.observe(el);
+		// Report the initial size immediately so the window is sized correctly
+		// before the first observer callback would otherwise fire.
+		report(true);
+		return () => {
+			observer.disconnect();
+			if (debounceTimer) clearTimeout(debounceTimer);
+		};
+	}, [history.length, phase, reopening, replyOpen]);
 
 	const widgetClass = newest
 		? hovering

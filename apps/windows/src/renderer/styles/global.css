@@ -710,11 +710,12 @@ select {
 }
 
 .notch-widget.notch-peek {
-	transform: translateY(calc(-100% + 20px));
+	/* Expose bottom strip (countdown ring / grabber) — was +18px and easy to miss. */
+	transform: translateY(calc(-100% + 36px));
 }
 
 .notch-widget.notch-retracted {
-	transform: translateY(calc(-100% + 12px));
+	transform: translateY(calc(-100% + 18px));
 }
 
 .notch-widget.notch-preview {
@@ -779,6 +780,16 @@ select {
 	cursor: default;
 }
 
+/* Collapsed phases: cover the visible bottom strip so hover can reopen.
+ * The countdown ring / grabber live in that exposed strip, not at top: 0
+ * (which sits above the BrowserWindow viewport and clips). */
+.notch-peek .notch-hover-target,
+.notch-retracted .notch-hover-target {
+	top: auto;
+	bottom: 0;
+	height: 36px;
+}
+
 .notch-full .notch-hover-target,
 .notch-reopened .notch-hover-target,
 .notch-preview .notch-hover-target {
@@ -799,6 +810,12 @@ select {
 	z-index: 3;
 	opacity: 1;
 	transition: opacity 0.2s ease-out, transform 0.3s ease;
+}
+
+.notch-peek .notch-sliver,
+.notch-retracted .notch-sliver {
+	top: auto;
+	bottom: 8px;
 }
 
 .notch-full .notch-sliver,

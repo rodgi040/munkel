@@ -43,6 +43,7 @@ const api: IpcApi = {
 	notchSetInteractive: (interactive) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_SET_INTERACTIVE, interactive),
 	notchSetPreviewMode: (preview) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_SET_PREVIEW_MODE, preview),
 	notchEmpty: () => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_EMPTY),
+	/** Report rendered notch content height so main can shrink/grow the window. */
 	notchResize: (contentHeight) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_RESIZE, contentHeight),
 	notchSetHoverCopyActive: (active) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_SET_HOVER_COPY, active),
 	notchLoadFullImage: (group, r2Key) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_LOAD_FULL_IMAGE, group, r2Key),

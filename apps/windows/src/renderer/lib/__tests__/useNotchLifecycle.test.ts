@@ -325,12 +325,52 @@ describe('useNotchLifecycle', () => {
 		expect(result.current.ui).toBe('collapsed');
 	});
 
-	it('hover-stuck repro: preview does not block empty-hide', async () => {
+	it('hover ceiling: stuck preview clears in peek so empty-hide still fires', async () => {
+		const setInteractiveSpy = spyOn(electronApi, 'notchSetInteractive');
 		const emptySpy = spyOn(electronApi, 'notchEmpty');
 		const { result } = renderHook(useNotchLifecycle);
 
 		await act(async () => {
 			result.current.onNotchMessage(makeMessage());
+		});
+
+		await act(async () => {
+			timers.advance(5_000);
+		});
+		expect(result.current.phase).toBe('peek');
+
+		await act(async () => {
+			result.current.reopenFromHoverTarget();
+		});
+		expect(result.current.ui).toBe('preview');
+		expect(result.current.hovering).toBe(true);
+		expect(setInteractiveSpy).toHaveBeenLastCalledWith(true);
+
+		// Simulate dropped mouseleave: ceiling clears hovering after HOVER_CEILING_MS.
+		await act(async () => {
+			timers.advance(8_000);
+		});
+		expect(result.current.hovering).toBe(false);
+		expect(result.current.ui).toBe('collapsed');
+		expect(setInteractiveSpy).toHaveBeenLastCalledWith(false);
+
+		await act(async () => {
+			timers.advance(47_000);
+		});
+		expect(result.current.history.length).toBe(0);
+
+		await act(async () => {
+			timers.advance(350);
+		});
+		expect(emptySpy).toHaveBeenCalledTimes(1);
+	});
+
+	it('closeReply re-arms a leave that was suppressed while reply was open', async () => {
+		const setInteractiveSpy = spyOn(electronApi, 'notchSetInteractive');
+		const { result } = renderHook(useNotchLifecycle);
+
+		await act(async () => {
+			result.current.onNotchMessage(makeMessage({ text: 'reply me' }));
 		});
 		await act(async () => {
 			timers.advance(5_000);
@@ -339,19 +379,31 @@ describe('useNotchLifecycle', () => {
 			result.current.reopenFromHoverTarget();
 		});
 		expect(result.current.ui).toBe('preview');
+		expect(result.current.hovering).toBe(true);
 
-		// Simulate a missing mouseleave event — preview stays visible but the
-		// history timer keeps running.
+		const entry = result.current.history[0];
 		await act(async () => {
-			timers.advance(55_000);
+			result.current.openReply(entry);
 		});
-		expect(result.current.history.length).toBe(0);
+		expect(result.current.replyOpen).toBe(true);
+
+		// Mouse leaves while reply is open — leave is suppressed.
+		await act(async () => {
+			result.current.scheduleHoverLeave();
+		});
+		expect(result.current.hovering).toBe(true);
 
 		await act(async () => {
-			timers.advance(350);
+			result.current.closeReply();
 		});
-		expect(emptySpy).toHaveBeenCalledTimes(1);
+		expect(result.current.replyOpen).toBe(false);
+		// Leave re-armed: after HOVER_LEAVE_DELAY_MS hovering clears.
+		await act(async () => {
+			timers.advance(150);
+		});
+		expect(result.current.hovering).toBe(false);
 		expect(result.current.ui).toBe('collapsed');
+		expect(setInteractiveSpy).toHaveBeenLastCalledWith(false);
 	});
 
 	it('external reopen opens full view', async () => {

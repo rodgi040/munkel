@@ -211,6 +211,9 @@ function broadcastState(update: ReturnType<AppState['getState']>): void {
 function showNotchMessage(message: import('../shared/types').NotchMessage, opts?: { silent?: boolean }): void {
 	const win = ensureNotchWindow();
 	whenWindowReady(win, () => {
+		// Provisional height so the first paint of a full message is not clipped
+		// inside a peek-sized window (ResizeObserver refines within ~80ms).
+		resizeNotchToContent(win, 120);
 		updateNotch(win, message);
 		showNotch(win);
 		win.webContents.send(PUSH_CHANNELS.NOTCH_MESSAGE, { ...message, silent: opts?.silent ?? false });
