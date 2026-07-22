@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { NOTCH_FULL_MS, NOTCH_HISTORY_MS, NOTCH_RETRACT_AT_MS, type NotchPhase } from './notch-phase';
 import { pruneNotchHistory } from './prune-notch-history';
+import { copyAvifBase64ToClipboardAsPng } from './copy-image-to-clipboard';
 import type { NotchMessage } from '../../shared/types';
 
 export interface NotchHistoryEntry extends NotchMessage {
 	id: string;
 }
-
-export type NotchUiState = 'collapsed' | 'preview' | 'open';
 
 const HOVER_LEAVE_DELAY_MS = 150;
 const EMPTY_HIDE_DELAY_MS = 350;
@@ -24,28 +23,41 @@ export interface UseNotchLifecycleReturn {
 	history: NotchHistoryEntry[];
 	newest: NotchHistoryEntry | null;
 	phase: NotchPhase;
-	ui: NotchUiState;
-	previewing: boolean;
+	hovering: boolean;
 	reopening: boolean;
 	replyOpen: boolean;
 	replyingTo: string | null;
 	copiedId: string | null;
+	/** Unread indicator dot (Plan 12 P3.3): true once the current message has
+	 * retracted without the user ever hovering or opening a reply for it. */
+	unread: boolean;
+	setHovering: (value: boolean) => void;
 	openReply: (entry: NotchHistoryEntry) => void;
 	closeReply: () => void;
 	onNotchMessage: (message: NotchMessage) => void;
-	copyText: (entry: NotchHistoryEntry) => void;
+	copyText: (entry: NotchHistoryEntry, fullImageBase64?: string) => void;
 	scheduleHoverLeave: () => void;
 	cancelHoverLeave: () => void;
 	reopenFromHoverTarget: () => void;
-	openFromPreview: () => void;
 }
 
 export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNotchLifecycleReturn {
 	const [history, setHistory] = useState<NotchHistoryEntry[]>([]);
 	const [phase, setPhase] = useState<NotchPhase>('retracted');
-	const [ui, setUi] = useState<NotchUiState>('collapsed');
+	const [hovering, setHovering] = useState(false);
 	const [replyingTo, setReplyingTo] = useState<string | null>(null);
 	const [copiedId, setCopiedId] = useState<string | null>(null);
+	// Unread indicator dot (Plan 12 P3.3): whether the user has interacted
+	// with the *current* newest message. Reset to false in `onNotchMessage`
+	// whenever a new message arrives. Exactly two paths flip it true:
+	// `reopenFromHoverTarget` (hovering the sliver's hover-target to reopen)
+	// and `openReply` (the reply button or a message-body click; sending a
+	// reply necessarily passes through `openReply` first, so "send" is
+	// covered transitively). Note that a bare `setHovering(true)` — e.g. the
+	// currently-idle `notch-reopen` push fallback — does NOT count as an
+	// interaction. The exposed `unread` flag is derived (see below), not
+	// stored, so it cannot go stale relative to `phase`/`newest`.
+	const [interacted, setInteracted] = useState(false);
 
 	const phaseTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
 	const leaveHoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -54,9 +66,12 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 	historyRef.current = history;
 
 	const newest = history[0] ?? null;
-	const reopening = ui === 'open';
-	const previewing = ui === 'preview';
+	const reopening = hovering;
 	const replyOpen = replyingTo !== null;
+	// A dot only makes sense once the notch has actually retracted with an
+	// unread message sitting behind it — not while it's still visible
+	// (full/peek) or reopened for viewing.
+	const unread = phase === 'retracted' && !!newest && !interacted;
 
 	const cancelHoverLeave = useCallback(() => {
 		if (leaveHoverTimer.current) {
@@ -69,32 +84,44 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		if (replyOpen) return;
 		cancelHoverLeave();
 		leaveHoverTimer.current = setTimeout(() => {
-			setUi((current) => (current === 'open' ? 'open' : 'collapsed'));
+			setHovering(false);
 			leaveHoverTimer.current = null;
 		}, HOVER_LEAVE_DELAY_MS);
 	}, [replyOpen, cancelHoverLeave]);
 
-	const openFromPreview = useCallback(() => {
-		cancelHoverLeave();
-		setUi('open');
-	}, [cancelHoverLeave]);
-
 	const reopenFromHoverTarget = useCallback(() => {
-		if (history.length === 0 || phase === 'full') return;
+		if (history.length === 0) return;
 		cancelHoverLeave();
-		setUi('preview');
-	}, [history.length, phase, cancelHoverLeave]);
+		setHovering(true);
+		setInteracted(true);
+	}, [history.length, cancelHoverLeave]);
 
 	const openReply = useCallback((entry: NotchHistoryEntry) => {
 		setReplyingTo(entry.id);
+		setInteracted(true);
 	}, []);
 
 	const closeReply = useCallback(() => {
 		setReplyingTo(null);
 	}, []);
 
-	const copyText = useCallback((entry: NotchHistoryEntry) => {
-		void navigator.clipboard.writeText(entry.text);
+	/**
+	 * Copy an entry's content (Plan 14 task 7: prefer full-res image). When
+	 * the caller has a loaded full-resolution image for this entry's first
+	 * picture, try to copy THAT to the clipboard (mirroring macOS's
+	 * image-copy path); any failure — unsupported clipboard API, decode
+	 * error — falls back to the existing text-only copy rather than doing
+	 * nothing. Entries without a loaded image (no `fullImageBase64`) copy
+	 * text exactly as before.
+	 */
+	const copyText = useCallback((entry: NotchHistoryEntry, fullImageBase64?: string) => {
+		if (fullImageBase64) {
+			void copyAvifBase64ToClipboardAsPng(fullImageBase64).catch(() => {
+				void navigator.clipboard.writeText(entry.text);
+			});
+		} else {
+			void navigator.clipboard.writeText(entry.text);
+		}
 		setCopiedId(entry.id);
 	}, []);
 
@@ -105,13 +132,14 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 			receivedAt: message.receivedAt ?? new Date().toISOString(),
 		};
 		setHistory((current) => pruneNotchHistory([entry, ...current], Date.now(), NOTCH_HISTORY_MS));
-		setUi('collapsed');
+		setHovering(false);
 		cancelHoverLeave();
 		closeReply();
+		// A new message is unread until the user interacts with it again.
+		setInteracted(false);
 	}, [cancelHoverLeave, closeReply]);
 
 	// Phase lifecycle: FULL → PEEK → RETRACTED for each new newest message.
-	// Silent messages skip the full preview and go straight to peek (ring/sliver).
 	useEffect(() => {
 		phaseTimers.current.forEach(clearTimeout);
 		phaseTimers.current = [];
@@ -121,16 +149,10 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 			return;
 		}
 
-		if (newest.silent) {
-			setPhase('peek');
-			const retractTimer = setTimeout(() => setPhase('retracted'), NOTCH_RETRACT_AT_MS - NOTCH_FULL_MS);
-			phaseTimers.current = [retractTimer];
-		} else {
-			setPhase('full');
-			const fullTimer = setTimeout(() => setPhase('peek'), NOTCH_FULL_MS);
-			const retractTimer = setTimeout(() => setPhase('retracted'), NOTCH_RETRACT_AT_MS);
-			phaseTimers.current = [fullTimer, retractTimer];
-		}
+		setPhase('full');
+		const fullTimer = setTimeout(() => setPhase('peek'), NOTCH_FULL_MS);
+		const retractTimer = setTimeout(() => setPhase('retracted'), NOTCH_RETRACT_AT_MS);
+		phaseTimers.current = [fullTimer, retractTimer];
 
 		return () => {
 			phaseTimers.current.forEach(clearTimeout);
@@ -155,13 +177,13 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 			cancelHoverLeave();
 		});
 		const removeHide = window.electronAPI.onNotchHide(() => {
-			setUi('collapsed');
+			setHovering(false);
 			closeReply();
 			options?.onNotchHide?.();
 		});
 		const removeReopen = window.electronAPI.onNotchReopen(() => {
 			if (historyRef.current.length > 0) {
-				setUi('open');
+				setHovering(true);
 			}
 		});
 		return () => {
@@ -171,23 +193,16 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		};
 	}, [cancelHoverLeave, closeReply, options?.onNotchHide]);
 
-	// Reset UI when history empties so the notch collapses cleanly.
-	useEffect(() => {
-		if (history.length === 0) {
-			setUi('collapsed');
-		}
-	}, [history.length]);
-
 	// Keep the notch window interactive whenever the user needs to interact with it.
 	useEffect(() => {
-		const interactive = !!newest && (phase === 'full' || ui !== 'collapsed' || replyOpen);
+		const interactive = !!newest && (phase === 'full' || reopening || replyOpen);
 		void window.electronAPI.notchSetInteractive(interactive);
-	}, [newest?.id, phase, ui, replyOpen]);
+	}, [newest?.id, phase, reopening, replyOpen]);
 
 	// Hide the notch window once the buffer has been empty briefly.
-	// NOTE: This is intentionally NOT gated on `ui`. On Windows the renderer
+	// NOTE: This is intentionally NOT gated on `!hovering`. On Windows the renderer
 	// may never receive a `mouseleave` after `setIgnoreMouseEvents(true, { forward: true })`,
-	// which would keep the UI stuck and prevent the notch from ever hiding.
+	// which would keep `hovering` stuck and prevent the notch from ever hiding.
 	useEffect(() => {
 		if (history.length > 0) return;
 		const emptyTimer = setTimeout(() => {
@@ -231,12 +246,13 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		history,
 		newest,
 		phase,
-		ui,
-		previewing,
+		hovering,
 		reopening,
 		replyOpen,
 		replyingTo,
 		copiedId,
+		unread,
+		setHovering,
 		openReply,
 		closeReply,
 		onNotchMessage,
@@ -244,6 +260,5 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		scheduleHoverLeave,
 		cancelHoverLeave,
 		reopenFromHoverTarget,
-		openFromPreview,
 	};
 }
