@@ -12,6 +12,7 @@ import {
 	addOwnedClipboardTempPath,
 	cleanupClipboardTempPaths,
 	createClipboardTempDir,
+	discardClipboardTempPath,
 	removeOwnedClipboardTempFilesSync,
 	saveClipboardImageToTemp,
 	sweepClipboardTempFiles,
@@ -95,7 +96,7 @@ export function registerSessionHandlers(
 	const clipboardTempDir = createClipboardTempDir({ tmpdir: () => os.tmpdir(), join: path.join, mkdtemp });
 
 	appImpl.on('will-quit', () => {
-		removeOwnedClipboardTempFilesSync(ownedClipboardTempPaths, clipboardTempDir.current(), {
+		removeOwnedClipboardTempFilesSync(ownedClipboardTempPaths, clipboardTempDir.dirs(), {
 			unlinkSync,
 			rmdirSync,
 			resolve: path.resolve,
@@ -138,7 +139,7 @@ export function registerSessionHandlers(
 		if (result.ok) {
 			await cleanupClipboardTempPaths(paths, ownedClipboardTempPaths, {
 				unlink,
-				rootDir: clipboardTempDir.current,
+				rootDirs: () => clipboardTempDir.dirs(),
 				resolve: path.resolve,
 				sep: path.sep,
 			});
@@ -219,6 +220,22 @@ export function registerSessionHandlers(
 		});
 		if (tempPath) addOwnedClipboardTempPath(ownedClipboardTempPaths, tempPath);
 		return tempPath;
+	});
+
+	ipcMainImpl.handle(IPC_CHANNELS.DISCARD_CLIPBOARD_IMAGE, async (event, filePath: unknown) => {
+		if (!isImagePasteSender(event.sender)) {
+			console.warn('[munkel] rejected discard-clipboard-image from unauthorized sender');
+			return false;
+		}
+		if (typeof filePath !== 'string') {
+			return false;
+		}
+		return discardClipboardTempPath(filePath, ownedClipboardTempPaths, {
+			unlink,
+			rootDirs: () => clipboardTempDir.dirs(),
+			resolve: path.resolve,
+			sep: path.sep,
+		});
 	});
 
 	ipcMainImpl.handle(IPC_CHANNELS.GITHUB_LOGOUT, async (event) => {

@@ -52,10 +52,15 @@ describe('IdentityStore circle code encryption at rest', () => {
 		const raw = fs.readFileSync(file, 'utf8');
 		expect(raw).not.toContain(CODE_A);
 		const onDisk = JSON.parse(raw);
-		expect(onDisk.version).toBe(3);
+		expect(onDisk.version).toBe(4);
+		expect(onDisk.localSalt).toBeUndefined();
+		expect(typeof onDisk.localSaltEnc).toBe('string');
 		expect(typeof onDisk.circles[0].codeEnc).toBe('string');
+		expect(typeof onDisk.circles[0].codeTag).toBe('string');
 		expect(onDisk.circles[0].code).toBeUndefined();
 		const loaded = new IdentityStore(dir, fakeCodec()).load();
+		expect(loaded.localSalt).toHaveLength(32);
+		expect(raw).not.toContain(loaded.localSalt);
 		expect(loaded.circles[0]?.code).toBe(CODE_A);
 		expect(loaded.circles[0]?.relayUrl).toBe('wss://relay.example');
 	});
@@ -79,7 +84,7 @@ describe('IdentityStore circle code encryption at rest', () => {
 		const raw = fs.readFileSync(file, 'utf8');
 		expect(raw).not.toContain(CODE_A);
 		expect(raw).not.toContain(CODE_B);
-		expect(JSON.parse(raw).version).toBe(3);
+		expect(JSON.parse(raw).version).toBe(4);
 		expect(new IdentityStore(dir, fakeCodec()).load().circles.map((c) => c.code)).toEqual([CODE_A, CODE_B]);
 	});
 
@@ -135,6 +140,153 @@ describe('IdentityStore circle code encryption at rest', () => {
 		expect(store.load().circles).toHaveLength(0);
 		store.patch({ displayName: 'X' });
 		expect(new IdentityStore(dir, fakeCodec()).load().circles[0]?.code).toBe(CODE_A);
+	});
+
+	it('migrates v3 state to v4, generates localSalt and codeTag, and strips devEchoBroadcasts', () => {
+		const encA = fakeCodec().encrypt(CODE_A);
+		fs.writeFileSync(
+			file,
+			JSON.stringify({
+				version: 3,
+				memberId: 'm-1',
+				displayName: 'V3',
+				presenceStatus: 'online',
+				devEchoBroadcasts: true,
+				circles: [{ codeEnc: encA, relayUrl: 'wss://r1', joinedAt: '2026-01-01T00:00:00.000Z' }],
+			}),
+		);
+		const loaded = new IdentityStore(dir, fakeCodec()).load();
+		expect(loaded.version).toBe(4);
+		expect(loaded.localSalt).toHaveLength(32);
+		expect(loaded.showOwnNotchMessages).toBe(true);
+		const onDisk = JSON.parse(fs.readFileSync(file, 'utf8'));
+		expect(onDisk.version).toBe(4);
+		expect(onDisk.localSalt).toBeUndefined();
+		expect(typeof onDisk.localSaltEnc).toBe('string');
+		expect(onDisk.devEchoBroadcasts).toBeUndefined();
+		expect(typeof onDisk.circles[0].codeTag).toBe('string');
+	});
+
+	it('deduplicates and removes undecryptable retained entries by codeTag', () => {
+		new IdentityStore(dir, fakeCodec()).addCircle(CODE_A, 'wss://r1');
+		new IdentityStore(dir, fakeCodec()).addCircle(CODE_B, 'wss://r2');
+
+		const restricted = new IdentityStore(dir, fakeCodec({ rejectPrefix: 'bravo' }));
+		expect(restricted.load().circles.map((c) => c.code)).toEqual([CODE_A]);
+
+		restricted.addCircle(CODE_B, 'wss://r2-new');
+		const afterAdd = new IdentityStore(dir, fakeCodec()).load();
+		expect(afterAdd.circles.filter((c) => c.code === CODE_B)).toHaveLength(1);
+		expect(afterAdd.circles.find((c) => c.code === CODE_B)?.relayUrl).toBe('wss://r2-new');
+
+		const restricted2 = new IdentityStore(dir, fakeCodec({ rejectPrefix: 'bravo' }));
+		restricted2.removeCircle(CODE_B);
+		const afterRemove = new IdentityStore(dir, fakeCodec()).load();
+		expect(afterRemove.circles.map((c) => c.code)).toEqual([CODE_A]);
+	});
+
+	it('preserves legacy v3 undecryptable retained entries without codeTag across addCircle and removeCircle', () => {
+		const encA = fakeCodec().encrypt(CODE_A);
+		const encB = fakeCodec().encrypt(CODE_B);
+		fs.writeFileSync(
+			file,
+			JSON.stringify({
+				version: 3,
+				memberId: 'm-1',
+				displayName: 'Legacy',
+				circles: [
+					{ codeEnc: encA, relayUrl: 'wss://r1', joinedAt: '2026-01-01T00:00:00.000Z' },
+					{ codeEnc: encB, relayUrl: 'wss://r2', joinedAt: '2026-01-02T00:00:00.000Z' },
+				],
+			}),
+		);
+
+		const restricted = new IdentityStore(dir, fakeCodec({ rejectPrefix: 'bravo' }));
+		expect(restricted.load().circles.map((c) => c.code)).toEqual([CODE_A]);
+		restricted.removeCircle(CODE_A);
+
+		const restored = new IdentityStore(dir, fakeCodec()).load();
+		expect(restored.circles.map((c) => c.code)).toEqual([CODE_B]);
+	});
+
+	it('writes localSaltEnc and omits plaintext localSalt and raw hex salt from disk when codec is available', () => {
+		const store = new IdentityStore(dir, fakeCodec());
+		const initial = store.load();
+		const raw = fs.readFileSync(file, 'utf8');
+		const onDisk = JSON.parse(raw);
+
+		expect(typeof onDisk.localSaltEnc).toBe('string');
+		expect(onDisk.localSalt).toBeUndefined();
+		expect(raw).not.toContain(initial.localSalt);
+		expect(new IdentityStore(dir, fakeCodec()).load().localSalt).toBe(initial.localSalt);
+	});
+
+	it('migrates an existing v4 file with plaintext localSalt + codeEnc + codeTag to localSaltEnc while preserving codeTags', () => {
+		const plainSalt = '00112233445566778899aabbccddeeff';
+		new IdentityStore(dir, fakeCodec({ available: false })).patch({ displayName: 'Before' });
+		const diskBefore = JSON.parse(fs.readFileSync(file, 'utf8'));
+		diskBefore.localSalt = plainSalt;
+		fs.writeFileSync(file, JSON.stringify(diskBefore));
+
+		const encCodec = fakeCodec();
+		new IdentityStore(dir, {
+			isAvailable: () => false,
+			encrypt: () => null,
+			decrypt: () => null,
+		});
+		const encA = encCodec.encrypt(CODE_A)!;
+		const { createHmac } = require('node:crypto') as typeof import('node:crypto');
+		const codeTag = createHmac('sha256', plainSalt).update(CODE_A).digest('hex');
+		fs.writeFileSync(
+			file,
+			JSON.stringify({
+				version: 4,
+				memberId: 'm-v4',
+				displayName: 'V4 Plain Salt',
+				presenceStatus: 'online',
+				localSalt: plainSalt,
+				circles: [{ codeEnc: encA, codeTag, relayUrl: 'wss://r1', joinedAt: '2026-01-01T00:00:00.000Z' }],
+			}),
+		);
+
+		const loaded = new IdentityStore(dir, fakeCodec()).load();
+		expect(loaded.localSalt).toBe(plainSalt);
+		expect(loaded.circles).toHaveLength(1);
+		expect(loaded.circles[0]?.code).toBe(CODE_A);
+		expect(loaded.circles[0]?.codeTag).toBe(codeTag);
+
+		const rawAfter = fs.readFileSync(file, 'utf8');
+		const onDiskAfter = JSON.parse(rawAfter);
+		expect(onDiskAfter.localSalt).toBeUndefined();
+		expect(typeof onDiskAfter.localSaltEnc).toBe('string');
+		expect(rawAfter).not.toContain(plainSalt);
+		expect(onDiskAfter.circles[0].codeTag).toBe(codeTag);
+	});
+
+	it('falls back to plaintext localSalt when codec is unavailable and preserves existing localSaltEnc across patches', () => {
+		const unavailStore = new IdentityStore(dir, fakeCodec({ available: false }));
+		const plainState = unavailStore.load();
+		const plainDisk = JSON.parse(fs.readFileSync(file, 'utf8'));
+		expect(plainDisk.localSalt).toBe(plainState.localSalt);
+		expect(plainDisk.localSaltEnc).toBeUndefined();
+
+		fs.rmSync(file, { force: true });
+		const encStore = new IdentityStore(dir, fakeCodec());
+		const original = encStore.load();
+		encStore.addCircle(CODE_A, 'wss://r1');
+		const originalEncSalt = JSON.parse(fs.readFileSync(file, 'utf8')).localSaltEnc;
+
+		const offlineStore = new IdentityStore(dir, fakeCodec({ available: false }));
+		offlineStore.patch({ displayName: 'Patched Offline' });
+
+		const afterOfflinePatch = JSON.parse(fs.readFileSync(file, 'utf8'));
+		expect(afterOfflinePatch.localSalt).toBeUndefined();
+		expect(afterOfflinePatch.localSaltEnc).toBe(originalEncSalt);
+
+		const restored = new IdentityStore(dir, fakeCodec()).load();
+		expect(restored.displayName).toBe('Patched Offline');
+		expect(restored.localSalt).toBe(original.localSalt);
+		expect(restored.circles.map((c) => c.code)).toEqual([CODE_A]);
 	});
 });
 

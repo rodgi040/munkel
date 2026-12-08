@@ -35,6 +35,11 @@ export function getPreviewActive(): boolean {
 	return state.previewActive;
 }
 
+export function resetNotchInteractiveState(): void {
+	state.notchInteractive = false;
+	state.previewActive = false;
+}
+
 /**
  * Single authority for the notch window's click-through state. The window is
  * only transparent to mouse hits when NEITHER the user is interacting with it

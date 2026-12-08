@@ -46,6 +46,7 @@ import { generatePipeName, getControlPipePath, writeControlPipeName } from '@mun
 import { broadcastStateUpdate } from './broadcast-state';
 import { isDismissSuppressed, isGitHubLoginActive } from './menu-dismiss';
 import { initUpdateService } from './update-service';
+import { whenWindowReady } from './window-ready';
 import type { NotchMessage, UpdateState } from '../shared/types';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
 
@@ -99,6 +100,8 @@ let updateService: ReturnType<typeof initUpdateService> | null = null;
 let fakeNotchInjector: ReturnType<typeof createFakeNotchInjector> | null = null;
 let hoverCopyController: ReturnType<typeof createHoverCopyController> | null = null;
 let disposeHoverCopyDisarm: (() => void) | null = null;
+let activeAppState: AppState | null = null;
+let activePresenceMonitor: PresenceMonitor | null = null;
 // Interactive flag lives in notch-interactive-state.ts so click-through can
 // be shared with the preview overlay (see syncNotchMouseInteractiveState).
 // Combined with `notchWindow?.isVisible()` this is the "visible + interactive"
@@ -173,6 +176,7 @@ function ensureNotchWindow(): BrowserWindow {
 	if (!notchWindow || notchWindow.isDestroyed()) {
 		notchWindow = createNotchWindow();
 		startupMark('window.notch.created');
+		reapplyPersistedContentProtection();
 	}
 	return notchWindow;
 }
@@ -181,22 +185,9 @@ function ensurePaletteWindow(): BrowserWindow {
 	if (!paletteWindow || paletteWindow.isDestroyed()) {
 		paletteWindow = createPaletteWindow();
 		startupMark('window.palette.created');
+		reapplyPersistedContentProtection();
 	}
 	return paletteWindow;
-}
-
-/**
- * Runs `run` when the window's initial load has completed. When lazily
- * created (Plan 15), a window's first `showX(...)` call can land before the
- * renderer has attached its IPC listeners — deferring the show/update/send
- * to `did-finish-load` avoids a dropped first message.
- */
-function whenWindowReady(win: BrowserWindow, run: () => void): void {
-	if (win.webContents.isLoading()) {
-		win.webContents.once('did-finish-load', run);
-		return;
-	}
-	run();
 }
 
 app.on('second-instance', () => {
@@ -334,6 +325,7 @@ app.whenReady().then(async () => {
 	// circles never load → 0 sessions → 0 relay connections.
 	console.error('[munkel] userData path:', app.getPath('userData'));
 	const identityStore = new IdentityStore(app.getPath('userData'), createSafeStorageCodec(safeStorage));
+	const persisted = identityStore.load();
 	let presenceMonitor: PresenceMonitor;
 	const appState = new AppState(
 		identityStore,
@@ -342,18 +334,18 @@ app.whenReady().then(async () => {
 		relayError,
 		{ isDev },
 	);
+	activeAppState = appState;
 	const githubLoginService = new GitHubLoginService(appState, pushGitHubLoginState);
 	const idleSource = new ElectronIdleTimeSource();
 	presenceMonitor = new PresenceMonitor({
 		idleSource,
-		identityStore,
 		sessionStore: appState,
+		initialStatus: persisted.presenceStatus,
 		onStatusChange: (status) => {
-			// Broadcast a lightweight presence delta to every joined circle.
 			appState.broadcastPresenceStatus(status);
 		},
 	});
-	const persisted = identityStore.load();
+	activePresenceMonitor = presenceMonitor;
 
 	// Apply the persisted opt-in autostart choice (Plan 12 P2.1). Unlike the
 	// macOS release, which auto-registers once on first launch, Windows never
@@ -539,6 +531,10 @@ app.on('before-quit', () => {
 	controlServer = null;
 	updateService?.dispose();
 	updateService = null;
+	activePresenceMonitor?.dispose();
+	activePresenceMonitor = null;
+	activeAppState?.dispose();
+	activeAppState = null;
 	try {
 		fs.unlinkSync(getControlPipePath());
 	} catch {

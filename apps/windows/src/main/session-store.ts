@@ -1,6 +1,6 @@
 import { normalizeCircleCode } from '../core';
 import { IdentityStore } from './identity-store';
-import { GroupSession, type SendResult } from './group-session';
+import { GroupSession, type GroupSessionCallbacks, type SendResult } from './group-session';
 import type { CircleState, IdentityState, NotchMessage, PresenceStatus, StateUpdate } from '../shared/types';
 
 const DEFAULT_RELAY_URL = process.env.MUNKEL_RELAY_URL ?? 'wss://relay.munkel.app';
@@ -57,19 +57,13 @@ type SessionFactory = typeof GroupSession.create;
 
 export class AppState {
 	private readonly sessions = new Map<string, GroupSession>();
-	private readonly joinLocks = new Map<string, Promise<void>>();
-	private readonly leftDuringJoin = new Set<string>();
+	private readonly circleLocks = new Map<string, Promise<void>>();
 	private readonly createSession: SessionFactory;
 	private identity: IdentityState;
 	private profileTimer: ReturnType<typeof setTimeout> | null = null;
-	// Dev-only "echo my own broadcasts" (Plan 13 item 6). Feature mirrors
-	// macOS `AppModel.devEchoBroadcasts`, but Windows persists opt-in
-	// (default `false` since state.json v2). `isDev` is folded in once here —
-	// not re-checked per send — so a *packaged* build launched against a
-	// dev-populated userData/state.json can never echo, even though the
-	// persisted field may say `true`.
 	private readonly isDev: boolean;
-	private devEchoBroadcastsEnabled: boolean;
+	private showOwnNotchMessages: boolean;
+	private disposed = false;
 
 	constructor(
 		private readonly identityStore: IdentityStore,
@@ -90,108 +84,113 @@ export class AppState {
 			effectiveStatus: presenceStatus,
 		};
 		this.isDev = !!options?.isDev;
-		this.devEchoBroadcastsEnabled = this.isDev && persisted.devEchoBroadcasts;
+		this.showOwnNotchMessages = persisted.showOwnNotchMessages ?? true;
 	}
 
-	/** Current effective echo-my-broadcasts value — always `false` outside a dev build. */
+	get localPresenceStatus(): PresenceStatus {
+		return this.identity.presenceStatus;
+	}
+
 	getDevEchoBroadcasts(): boolean {
-		return this.devEchoBroadcastsEnabled;
+		return false;
 	}
 
-	/**
-	 * Dev-only setter. Callers (the `set-dev-echo-broadcasts` IPC handler in
-	 * main.ts) must gate reachability behind `isDev` themselves — this is a
-	 * second, independent guard: even if called while `!this.isDev`, the
-	 * effective value folds `this.isDev` back in and stays `false`.
-	 */
-	setDevEchoBroadcasts(enabled: boolean): void {
+	setDevEchoBroadcasts(_enabled: boolean): void {}
+
+	getShowOwnNotchMessages(): boolean {
+		return this.showOwnNotchMessages;
+	}
+
+	setShowOwnNotchMessages(enabled: boolean): void {
 		const value = !!enabled;
-		this.devEchoBroadcastsEnabled = this.isDev && value;
-		this.identityStore.patch({ devEchoBroadcasts: value });
+		this.identityStore.patch({ showOwnNotchMessages: value });
+		this.showOwnNotchMessages = value;
+	}
+
+	private async withCircleLock<T>(normalized: string, fn: () => Promise<T>): Promise<T> {
+		const prev = this.circleLocks.get(normalized);
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const tail = prev ? prev.then(() => gate, () => gate) : gate;
+		this.circleLocks.set(normalized, tail);
+		if (prev) {
+			await prev.catch(() => {});
+		}
+		try {
+			return await fn();
+		} finally {
+			if (this.circleLocks.get(normalized) === tail) {
+				this.circleLocks.delete(normalized);
+			}
+			release();
+		}
+	}
+
+	private createSessionCallbacks(normalized: string): GroupSessionCallbacks {
+		return {
+			onStateChange: () => this.broadcast(),
+			onNotch: (message) => this.onNotch(message),
+			onError: (message) => this.onRelayError?.(message),
+			getColorIndex: () => this.getState().circles.findIndex((c) => c.code === normalized),
+			shouldEchoBroadcasts: () => this.showOwnNotchMessages,
+		};
+	}
+
+	private async joinCircleLocked(normalized: string, relayUrl?: string): Promise<void> {
+		if (this.disposed || this.sessions.has(normalized)) {
+			return;
+		}
+		const persisted = this.identityStore.load().circles.find((c) => c.code === normalized);
+		const url = validateRelayUrl(relayUrl ?? persisted?.relayUrl ?? DEFAULT_RELAY_URL, this.isDev);
+		console.error(
+			'[session] joinCircle',
+			JSON.stringify({
+				code: maskCircleCode(normalized),
+				relayUrl: url,
+				memberId: `${this.identity.memberId.slice(0, 8)}…`,
+			}),
+		);
+
+		const session = await this.createSession(
+			normalized,
+			url,
+			this.identity.memberId,
+			this.identity,
+			this.createSessionCallbacks(normalized),
+		);
+		if (this.disposed) {
+			session.disconnect();
+			return;
+		}
+		try {
+			this.identityStore.addCircle(normalized, url);
+		} catch (err) {
+			session.disconnect();
+			throw err;
+		}
+		this.sessions.set(normalized, session);
+		session.connect();
+		this.broadcast();
 	}
 
 	async joinCircle(code: string, relayUrl?: string): Promise<void> {
 		const normalized = normalizeCircleCode(code);
-
-		// Serialize join attempts for the same circle so parallel callers
-		// (restoreCircles, setRelayUrl, CLI/Renderer) never create duplicate
-		// sessions or race on the identity-store persist step. If a previous
-		// attempt failed, wait for it to finish and then try ourselves.
-		while (this.joinLocks.has(normalized)) {
-			await this.joinLocks.get(normalized);
-		}
-		if (this.sessions.has(normalized)) {
-			return;
-		}
-
-		let releaseLock: () => void;
-		const lock = new Promise<void>((resolve) => {
-			releaseLock = resolve;
-		});
-		this.joinLocks.set(normalized, lock);
-
-		try {
-			if (this.leftDuringJoin.has(normalized)) {
-				return;
-			}
-
-			const persisted = this.identityStore.load().circles.find((c) => c.code === normalized);
-			const url = validateRelayUrl(relayUrl ?? persisted?.relayUrl ?? DEFAULT_RELAY_URL, this.isDev);
-			console.error(
-				'[session] joinCircle',
-				JSON.stringify({
-					code: maskCircleCode(normalized),
-					relayUrl: url,
-					memberId: `${this.identity.memberId.slice(0, 8)}…`,
-				}),
-			);
-
-			const session = await this.createSession(normalized, url, this.identity.memberId, this.identity, {
-				onStateChange: () => this.broadcast(),
-				onNotch: (message) => this.onNotch(message),
-				onError: (message) => this.onRelayError?.(message),
-				getColorIndex: () => {
-					// Read at call time so the color follows the live joined
-					// order after `leaveCircle` / `setRelayUrl`.
-					return this.getState().circles.findIndex((c) => c.code === normalized);
-				},
-				// Dev-only broadcast echo (Plan 13 item 6) — read at call time (not
-				// captured once) so a toggle flip during a live session takes
-				// effect on the very next send.
-				shouldEchoBroadcasts: () => this.devEchoBroadcastsEnabled,
-			});
-
-			if (this.leftDuringJoin.has(normalized)) {
-				return;
-			}
-
-			this.sessions.set(normalized, session);
-			this.identityStore.addCircle(normalized, url);
-			session.connect();
-			this.broadcast();
-		} finally {
-			this.joinLocks.delete(normalized);
-			releaseLock!();
-		}
+		return this.withCircleLock(normalized, () => this.joinCircleLocked(normalized, relayUrl));
 	}
 
 	async leaveCircle(code: string): Promise<void> {
 		const normalized = normalizeCircleCode(code);
-		this.leftDuringJoin.add(normalized);
-
-		const existingLock = this.joinLocks.get(normalized);
-		if (existingLock) {
-			await existingLock;
-		}
-
-		const session = this.sessions.get(normalized);
-		if (session) {
-			session.disconnect();
-			this.sessions.delete(normalized);
-		}
-		this.identityStore.removeCircle(normalized);
-		this.leftDuringJoin.delete(normalized);
-		this.broadcast();
+		await this.withCircleLock(normalized, async () => {
+			const session = this.sessions.get(normalized);
+			if (session) {
+				session.disconnect();
+				this.sessions.delete(normalized);
+			}
+			this.identityStore.removeCircle(normalized);
+			this.broadcast();
+		});
 	}
 
 	async sendChat(code: string, text: string, to?: string): Promise<SendResult> {
@@ -230,11 +229,6 @@ export class AppState {
 		}
 	}
 
-	/**
-	 * Fetch an incoming album image's full resolution for the notch Quick-Look
-	 * overlay (Plan 14). Looks the session up by normalized code so a stale
-	 * or already-left circle resolves `null` instead of throwing.
-	 */
 	async loadFullImage(code: string, r2Key: string): Promise<Uint8Array | null> {
 		const normalized = normalizeCircleCode(code);
 		const session = this.sessions.get(normalized);
@@ -243,12 +237,13 @@ export class AppState {
 	}
 
 	updateIdentity(next: IdentityUpdate): void {
-		this.identity = { ...this.identity, ...next };
 		this.identityStore.patch(next);
+		this.identity = { ...this.identity, ...next };
 		for (const session of this.sessions.values()) {
 			session.updateIdentity(this.identity);
 		}
 		this.broadcast();
+		if (this.disposed) return;
 		if (this.profileTimer) clearTimeout(this.profileTimer);
 		this.profileTimer = setTimeout(() => {
 			this.profileTimer = null;
@@ -258,8 +253,8 @@ export class AppState {
 
 	setPresenceStatus(status: PresenceStatus): void {
 		if (this.identity.presenceStatus === status) return;
-		this.identity = { ...this.identity, presenceStatus: status };
 		this.identityStore.patch({ presenceStatus: status });
+		this.identity = { ...this.identity, presenceStatus: status };
 		this.broadcast();
 	}
 
@@ -284,25 +279,42 @@ export class AppState {
 			clearTimeout(this.profileTimer);
 			this.profileTimer = null;
 		}
+		if (this.disposed) return;
 		void this.broadcastProfiles();
 	}
 
 	async setRelayUrl(code: string, relayUrl: string): Promise<void> {
 		const normalized = normalizeCircleCode(code);
 		const validatedUrl = validateRelayUrl(relayUrl, this.isDev);
-
-		const existingLock = this.joinLocks.get(normalized);
-		if (existingLock) {
-			await existingLock;
-		}
-
-		const hadSession = this.sessions.get(normalized);
-		if (hadSession) {
-			hadSession.disconnect();
-			this.sessions.delete(normalized);
-		}
-		this.identityStore.addCircle(normalized, validatedUrl);
-		await this.joinCircle(normalized, validatedUrl);
+		await this.withCircleLock(normalized, async () => {
+			if (this.disposed) return;
+			const oldSession = this.sessions.get(normalized);
+			if (!oldSession) {
+				await this.joinCircleLocked(normalized, validatedUrl);
+				return;
+			}
+			const newSession = await this.createSession(
+				normalized,
+				validatedUrl,
+				this.identity.memberId,
+				this.identity,
+				this.createSessionCallbacks(normalized),
+			);
+			if (this.disposed) {
+				newSession.disconnect();
+				return;
+			}
+			newSession.connect();
+			try {
+				this.identityStore.addCircle(normalized, validatedUrl);
+			} catch (err) {
+				newSession.disconnect();
+				throw err;
+			}
+			this.sessions.set(normalized, newSession);
+			oldSession.disconnect();
+			this.broadcast();
+		});
 	}
 
 	getState(): StateUpdate {
@@ -314,9 +326,6 @@ export class AppState {
 
 	async restoreCircles(): Promise<void> {
 		const circles = this.identityStore.load().circles;
-		// Phase-0 diagnostics (presence bug): prove whether the persisted circles
-		// were actually loaded (H-D). "0 external connections" is explained by
-		// "0 circles loaded" just as much as by a connect failure.
 		console.error(
 			'[session] restoreCircles',
 			JSON.stringify({
@@ -351,6 +360,18 @@ export class AppState {
 
 	broadcast(): void {
 		this.onBroadcast(this.getState());
+	}
+
+	dispose(): void {
+		this.disposed = true;
+		if (this.profileTimer) {
+			clearTimeout(this.profileTimer);
+			this.profileTimer = null;
+		}
+		for (const session of this.sessions.values()) {
+			session.disconnect();
+		}
+		this.sessions.clear();
 	}
 
 	private broadcastProfiles(): void {

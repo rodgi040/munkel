@@ -65,7 +65,10 @@ async function ensureAvifReady(): Promise<void> {
 			encodeAvifInit = encodeMod.default;
 			await encodeMod.init();
 			await decodeMod.init();
-		})();
+		})().catch((err) => {
+			avifReady = null;
+			throw err;
+		});
 	}
 	return avifReady;
 }
@@ -171,50 +174,53 @@ export const imageCodec = {
 		if (!isSourceSafe(source)) return null;
 		const bitmap = await decodeToBitmap(source);
 		if (!bitmap) return null;
-		await ensureAvifReady();
-		for (const pixels of FULL_PIXELS_STEPS(MAX_FULL_PIXELS)) {
-			const imageData = await drawInto(bitmap, pixels);
-			if (!imageData) continue;
-			for (const quality of FULL_QUALITY_STEPS) {
-				const avif = await encodeAvifOnce(imageData, quality);
-				if (avif && avif.byteLength <= MAX_FULL_BYTES) {
-					return {
-						data: avif,
-						mime: 'image/avif',
-						width: imageData.width,
-						height: imageData.height,
-					};
+		try {
+			await ensureAvifReady();
+			for (const pixels of FULL_PIXELS_STEPS(MAX_FULL_PIXELS)) {
+				const imageData = await drawInto(bitmap, pixels);
+				if (!imageData) continue;
+				for (const quality of FULL_QUALITY_STEPS) {
+					const avif = await encodeAvifOnce(imageData, quality);
+					if (avif && avif.byteLength <= MAX_FULL_BYTES) {
+						return {
+							data: avif,
+							mime: 'image/avif',
+							width: imageData.width,
+							height: imageData.height,
+						};
+					}
 				}
 			}
+			return null;
+		} finally {
+			bitmap.close();
 		}
-		return null;
 	},
 
-	/**
-	 * Make an inline AVIF thumbnail for the relay pointer. `budgetBytes` is
-	 * `perThumbBudget(imageCount)` — keeps the sealed pointer well under the
-	 * relay's 48 KiB payload cap even at the 8-image max.
-	 */
 	async makeThumbnail(source: Uint8Array, budgetBytes: number): Promise<PreparedThumb | null> {
 		if (!isSourceSafe(source)) return null;
 		const bitmap = await decodeToBitmap(source);
 		if (!bitmap) return null;
-		await ensureAvifReady();
-		for (const pixels of THUMB_PIXELS_STEPS(MAX_THUMB_PIXELS)) {
-			const imageData = await drawInto(bitmap, pixels);
-			if (!imageData) continue;
-			for (const quality of THUMB_QUALITY_STEPS) {
-				const avif = await encodeAvifOnce(imageData, quality);
-				if (avif && avif.byteLength <= budgetBytes) {
-					return {
-						data: avif,
-						width: imageData.width,
-						height: imageData.height,
-					};
+		try {
+			await ensureAvifReady();
+			for (const pixels of THUMB_PIXELS_STEPS(MAX_THUMB_PIXELS)) {
+				const imageData = await drawInto(bitmap, pixels);
+				if (!imageData) continue;
+				for (const quality of THUMB_QUALITY_STEPS) {
+					const avif = await encodeAvifOnce(imageData, quality);
+					if (avif && avif.byteLength <= budgetBytes) {
+						return {
+							data: avif,
+							width: imageData.width,
+							height: imageData.height,
+						};
+					}
 				}
 			}
+			return null;
+		} finally {
+			bitmap.close();
 		}
-		return null;
 	},
 
 	/**

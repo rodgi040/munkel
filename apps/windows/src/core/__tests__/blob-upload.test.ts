@@ -1,10 +1,11 @@
-import { describe, it, expect } from 'bun:test';
+import { afterEach, describe, it, expect } from 'bun:test';
 import { MAX_BLOB_BYTES } from '@munkel/shared-wire/wire-constants';
 import {
 	blobBaseUrl,
 	generateBlobKey,
 	uploadBlob,
 } from '../blob-upload';
+import { FakeTimers } from '../../test-support/fake-timers';
 
 describe('blobBaseUrl', () => {
 	it('strips /ws path and swaps ws → http', () => {
@@ -137,5 +138,77 @@ describe('uploadBlob', () => {
 			expect(result.error).toBe('Invalid r2Key');
 		}
 		expect(called).toBe(false);
+	});
+
+	describe('uploadBlob timeout & abort', () => {
+		let timers: FakeTimers | null = null;
+
+		afterEach(() => {
+			timers?.restore();
+			timers = null;
+		});
+
+		it('times out via AbortController when fetch stalls past timeoutMs', async () => {
+			timers = new FakeTimers();
+			timers.install();
+			let capturedSignal: AbortSignal | undefined;
+			const fetchImpl = mockFetch((_url, init) => {
+				capturedSignal = init.signal ?? undefined;
+				return new Promise<Response>((_resolve, reject) => {
+					init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+				});
+			});
+
+			const pending = uploadBlob('ws://relay/ws', 'gid', VALID_KEY, new Uint8Array([1]), fetchImpl, 500);
+			expect(capturedSignal?.aborted).toBe(false);
+
+			timers.advance(500);
+			const result = await pending;
+			expect(capturedSignal?.aborted).toBe(true);
+			expect(result.ok).toBe(false);
+			expect(result.error).toBe('Blob upload timed out');
+		});
+
+		it('aborts cleanly when external signal is already aborted or aborts mid-flight', async () => {
+			const preAborted = new AbortController();
+			preAborted.abort();
+			let called = false;
+			const noopFetch = mockFetch(async () => {
+				called = true;
+				return mockResponse(204);
+			});
+			const resPre = await uploadBlob(
+				'ws://relay/ws',
+				'gid',
+				VALID_KEY,
+				new Uint8Array([1]),
+				noopFetch,
+				500,
+				preAborted.signal,
+			);
+			expect(resPre).toEqual({ ok: false, error: 'Blob upload aborted' });
+			expect(called).toBe(false);
+
+			const controller = new AbortController();
+			const stalledFetch = mockFetch(
+				() => new Promise<Response>(() => {}),
+			);
+			const pending = uploadBlob(
+				'ws://relay/ws',
+				'gid',
+				VALID_KEY,
+				new Uint8Array([1]),
+				stalledFetch,
+				5000,
+				controller.signal,
+			);
+			controller.abort();
+			expect(await pending).toEqual({ ok: false, error: 'Blob upload aborted' });
+		});
+
+		it('rejects non-positive timeoutMs', async () => {
+			const res = await uploadBlob('ws://relay/ws', 'gid', VALID_KEY, new Uint8Array([1]), fetch, 0);
+			expect(res).toEqual({ ok: false, error: 'Invalid timeoutMs' });
+		});
 	});
 });

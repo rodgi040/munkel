@@ -8,6 +8,7 @@ import {
 	addOwnedClipboardTempPath,
 	cleanupClipboardTempPaths,
 	createClipboardTempDir,
+	discardClipboardTempPath,
 	isClipboardTempPath,
 	removeOwnedClipboardTempFilesSync,
 	saveClipboardImageToTemp,
@@ -692,5 +693,177 @@ describe('addOwnedClipboardTempPath (Iteration-7 review INFO: bounded owned-path
 		expect(deleted).toEqual([pathN(1)]);
 		expect(owned.has(pathN(1))).toBe(false);
 		expect(owned.has(pathN(2))).toBe(true);
+	});
+});
+
+describe('ClipboardTempDir.reset(expectedDir) concurrency & multi-dir cleanup', () => {
+	it('does not wipe a newer directory when stale reset(expectedDir) runs after recovery', async () => {
+		let count = 0;
+		const tempDir = createClipboardTempDir({
+			tmpdir: () => '/tmp',
+			join: (...parts) => parts.join('/'),
+			mkdtemp: async (prefix) => `${prefix}${++count}`,
+		});
+
+		const dirA = await tempDir.ensure();
+		expect(dirA).toBe(`/tmp/${CLIPBOARD_TEMP_DIR_PREFIX}1`);
+
+		tempDir.reset(dirA);
+		const dirB = await tempDir.ensure();
+		expect(dirB).toBe(`/tmp/${CLIPBOARD_TEMP_DIR_PREFIX}2`);
+
+		tempDir.reset(dirA);
+		expect(tempDir.current()).toBe(dirB);
+		expect([...tempDir.dirs()]).toEqual([dirA, dirB]);
+	});
+
+	it('stale ENOENT retry from call A does not clobber call B newer directory', async () => {
+		let count = 0;
+		const tempDir = createClipboardTempDir({
+			tmpdir: () => '/tmp',
+			join: (...parts) => parts.join('/'),
+			mkdtemp: async (prefix) => `${prefix}${++count}`,
+		});
+
+		let releaseFirstWrite!: (err: Error) => void;
+		const firstWriteBlocked = new Promise<void>((_, reject) => {
+			releaseFirstWrite = reject;
+		});
+		let notifyFirstWriteStarted!: () => void;
+		const firstWriteStarted = new Promise<void>((resolve) => {
+			notifyFirstWriteStarted = resolve;
+		});
+		let callCount = 0;
+
+		const runCallA = saveClipboardImageToTemp(mockImage(), {
+			ensureDir: tempDir.ensure,
+			resetDir: tempDir.reset,
+			join: (...parts) => parts.join('/'),
+			uniqueSuffix: () => 'a',
+			writeFile: async () => {
+				callCount += 1;
+				if (callCount === 1) {
+					notifyFirstWriteStarted();
+					await firstWriteBlocked;
+				}
+			},
+		});
+
+		await firstWriteStarted;
+		const dirA = tempDir.current();
+		expect(dirA).toBe(`/tmp/${CLIPBOARD_TEMP_DIR_PREFIX}1`);
+
+		tempDir.reset(dirA!);
+		const dirB = await tempDir.ensure();
+		expect(dirB).toBe(`/tmp/${CLIPBOARD_TEMP_DIR_PREFIX}2`);
+
+		releaseFirstWrite(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+		const savedPath = await runCallA;
+		expect(savedPath).toBe(`${dirB}/${CLIPBOARD_TEMP_PREFIX}a.png`);
+		expect(tempDir.current()).toBe(dirB);
+	});
+
+	it('removeOwnedClipboardTempFilesSync cleans owned files across multiple privateDirs', () => {
+		const dirA = '/tmp/munkel-clipboard-dir-A';
+		const dirB = '/tmp/munkel-clipboard-dir-B';
+		const fileA = `${dirA}/${CLIPBOARD_TEMP_PREFIX}1.png`;
+		const fileB = `${dirB}/${CLIPBOARD_TEMP_PREFIX}2.png`;
+		const owned = new Set([fileA, fileB]);
+		const deleted: string[] = [];
+		const removedDirs: string[] = [];
+
+		removeOwnedClipboardTempFilesSync(owned, new Set([dirA, dirB]), {
+			unlinkSync: (p) => deleted.push(p),
+			rmdirSync: (d) => removedDirs.push(d),
+			resolve: (...parts) => parts.join('/'),
+			sep: '/',
+		});
+
+		expect(deleted).toEqual([fileA, fileB]);
+		expect(removedDirs).toEqual([dirA, dirB]);
+		expect(owned.size).toBe(0);
+	});
+
+	it('clipboardTempDir.dirs() supplies all created directories directly to cleanupClipboardTempPaths', async () => {
+		let count = 0;
+		const tempDir = createClipboardTempDir({
+			tmpdir: () => '/tmp',
+			join: (...parts) => parts.join('/'),
+			mkdtemp: async (prefix) => `${prefix}${++count}`,
+		});
+
+		const firstFile = await saveClipboardImageToTemp(mockImage(), {
+			ensureDir: tempDir.ensure,
+			resetDir: tempDir.reset,
+			join: (...parts) => parts.join('/'),
+			uniqueSuffix: () => '1',
+			writeFile: async () => {},
+		});
+		tempDir.reset();
+		const secondFile = await saveClipboardImageToTemp(mockImage(), {
+			ensureDir: tempDir.ensure,
+			resetDir: tempDir.reset,
+			join: (...parts) => parts.join('/'),
+			uniqueSuffix: () => '2',
+			writeFile: async () => {},
+		});
+
+		const owned = new Set([firstFile!, secondFile!]);
+		const deleted: string[] = [];
+		await cleanupClipboardTempPaths([firstFile!, secondFile!], owned, {
+			unlink: async (p) => {
+				deleted.push(p);
+			},
+			rootDirs: () => tempDir.dirs(),
+			resolve: (...parts) => parts.join('/'),
+			sep: '/',
+		});
+
+		expect(deleted).toEqual([firstFile!, secondFile!]);
+		expect(owned.size).toBe(0);
+	});
+});
+
+describe('discardClipboardTempPath', () => {
+	it('deletes an owned file inside an allowed privateDir and removes ownership', async () => {
+		const target = `${PRIVATE_DIR}/${CLIPBOARD_TEMP_PREFIX}discard.png`;
+		const owned = new Set([target]);
+		const unlinked: string[] = [];
+
+		const ok = await discardClipboardTempPath(target, owned, {
+			unlink: async (p) => {
+				unlinked.push(p);
+			},
+			rootDirs: () => [PRIVATE_DIR],
+			resolve: (...parts) => parts.join('/'),
+			sep: '/',
+		});
+
+		expect(ok).toBe(true);
+		expect(unlinked).toEqual([target]);
+		expect(owned.has(target)).toBe(false);
+	});
+
+	it('rejects unowned, foreign, non-string, and ENOENT paths safely', async () => {
+		const owned = new Set([`${PRIVATE_DIR}/${CLIPBOARD_TEMP_PREFIX}1.png`]);
+		const unlinked: string[] = [];
+		const deps = {
+			unlink: async (p: string) => {
+				if (p.endsWith('1.png')) {
+					throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+				}
+				unlinked.push(p);
+			},
+			rootDirs: () => [PRIVATE_DIR],
+			resolve: (...parts: string[]) => parts.join('/'),
+			sep: '/',
+		};
+
+		expect(await discardClipboardTempPath('', owned, deps)).toBe(false);
+		expect(await discardClipboardTempPath(`${PRIVATE_DIR}/${CLIPBOARD_TEMP_PREFIX}foreign.png`, owned, deps)).toBe(false);
+		expect(await discardClipboardTempPath('/tmp/other/munkel-clipboard-1.png', owned, deps)).toBe(false);
+		expect(await discardClipboardTempPath(`${PRIVATE_DIR}/${CLIPBOARD_TEMP_PREFIX}1.png`, owned, deps)).toBe(false);
+		expect(owned.size).toBe(0);
+		expect(unlinked).toEqual([]);
 	});
 });

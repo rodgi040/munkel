@@ -66,6 +66,54 @@ export interface GroupSessionCallbacks {
  * -dependent) image codec pipeline that produces `items` in the first place.
  */
 export const RECEIVED_IMAGES_LRU_CAP = 32;
+const MAX_PROFILE_DISPLAY_NAME_CHARS = 64;
+const MAX_PROFILE_AVATAR_CHARS = 256 * 1024;
+
+function clampDisplayName(raw: string): string {
+	const clamped = clampMessageText(raw);
+	if (clamped.length <= MAX_PROFILE_DISPLAY_NAME_CHARS) return clamped;
+	if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+		const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+		let result = '';
+		let count = 0;
+		for (const { segment } of segmenter.segment(clamped)) {
+			if (count >= MAX_PROFILE_DISPLAY_NAME_CHARS) break;
+			result += segment;
+			count += 1;
+		}
+		return result;
+	}
+	let end = MAX_PROFILE_DISPLAY_NAME_CHARS;
+	const code = clamped.charCodeAt(end - 1);
+	if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+	return clamped.slice(0, end);
+}
+
+function sanitizeAvatar(raw: string | undefined): string | undefined {
+	if (raw === undefined || raw.length === 0 || raw.length > MAX_PROFILE_AVATAR_CHARS) {
+		return undefined;
+	}
+	return raw;
+}
+
+function sanitizeAvatarUrl(raw: string | undefined): string | undefined {
+	if (raw === undefined) return undefined;
+	try {
+		const parsed = new URL(raw);
+		const hostname = parsed.hostname.toLowerCase();
+		if (
+			parsed.protocol !== 'https:' ||
+			(hostname !== 'avatars.githubusercontent.com' && !hostname.endsWith('.githubusercontent.com')) ||
+			parsed.username ||
+			parsed.password
+		) {
+			return undefined;
+		}
+		return parsed.toString();
+	} catch {
+		return undefined;
+	}
+}
 
 export function buildEchoImages(items: ImageItem[]): IncomingImage[] {
 	return items.map((it) => ({ id: it.r2Key, thumb: it.thumb, width: it.width, height: it.height }));
@@ -167,7 +215,7 @@ export class GroupSession {
 		const payload = encodeChat(text);
 		const result = await this.sendPayload(payload, to);
 		if (result.ok && this.callbacks.shouldEchoBroadcasts?.()) {
-			this.callbacks.onNotch(this.buildOwnNotchMessage(text, payload.sentAt, undefined, to));
+			this.callbacks.onNotch(this.buildOwnNotchMessage(payload.text, payload.sentAt, undefined, to));
 			return to === undefined ? result : { ...result, echoed: true };
 		}
 		return result;
@@ -229,7 +277,7 @@ export class GroupSession {
 
 			if (this.callbacks.shouldEchoBroadcasts?.()) {
 				const images = buildEchoImages(items);
-				const text = caption || `Sent ${images.length} image${images.length === 1 ? '' : 's'}`;
+				const text = payload.caption || `Sent ${images.length} image${images.length === 1 ? '' : 's'}`;
 				this.callbacks.onNotch(this.buildOwnNotchMessage(text, payload.sentAt, images, to));
 				if (to !== undefined) {
 					return skipped.length > 0 ? { ok: true, skipped, echoed: true } : { ok: true, echoed: true };
@@ -431,20 +479,19 @@ export class GroupSession {
 							sentAt: decoded.sentAt,
 						});
 					} else if (decoded.kind === 'profile') {
+						const displayName = clampDisplayName(decoded.displayName);
+						const avatarURL = sanitizeAvatarUrl(decoded.avatarURL);
+						const avatar = sanitizeAvatar(decoded.avatar);
 						const index = this.members.findIndex((m) => m.memberId === frame.from);
 						if (index >= 0) {
-							this.members[index].displayName = decoded.displayName;
-							if (decoded.avatarURL !== undefined) {
-								this.members[index].avatarURL = decoded.avatarURL;
+							this.members[index].displayName = displayName;
+							if (avatarURL !== undefined) {
+								this.members[index].avatarURL = avatarURL;
 								delete this.members[index].avatar;
-							} else if (decoded.avatar !== undefined) {
-								this.members[index].avatar = decoded.avatar;
+							} else if (avatar !== undefined) {
+								this.members[index].avatar = avatar;
 								delete this.members[index].avatarURL;
 							} else {
-								// Sender explicitly cleared their avatar (relay
-								// sends `{kind:'profile', displayName}` with no
-								// `avatar` key). macOS already honors this; the
-								// Windows side used to keep the stale avatar.
 								delete this.members[index].avatar;
 								delete this.members[index].avatarURL;
 							}
@@ -454,17 +501,17 @@ export class GroupSession {
 						} else {
 							const member: Member = {
 								memberId: frame.from,
-								displayName: decoded.displayName,
+								displayName,
 								joinedAt: new Date().toISOString(),
 							};
 							if (decoded.status !== undefined) {
 								member.status = decoded.status;
 							}
 
-							if (decoded.avatarURL !== undefined) {
-								member.avatarURL = decoded.avatarURL;
-							} else if (decoded.avatar !== undefined) {
-								member.avatar = decoded.avatar;
+							if (avatarURL !== undefined) {
+								member.avatarURL = avatarURL;
+							} else if (avatar !== undefined) {
+								member.avatar = avatar;
 							}
 							this.members.push(member);
 						}

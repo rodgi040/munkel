@@ -1,11 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { PresenceMonitor, type IdleTimeSource } from '../presence-monitor';
-import { IdentityStore } from '../identity-store';
 import type { AppState } from '../session-store';
-import type { PresenceStatus, StateUpdate } from '../../shared/types';
+import type { PresenceStatus } from '../../shared/types';
 
 class FakeIdleTimeSource implements IdleTimeSource {
 	private idleMs = 0;
@@ -85,27 +81,29 @@ function fakeAppState(): AppState & {
 }
 
 describe('PresenceMonitor', () => {
-	let tempDir: string;
-	let identityStore: IdentityStore;
 	let idleSource: FakeIdleTimeSource;
 	let sessionStore: ReturnType<typeof fakeAppState>;
 	let monitor: PresenceMonitor | null = null;
 
-	beforeEach(async () => {
-		tempDir = await mkdtemp(join(tmpdir(), 'munkel-presence-monitor-'));
-		identityStore = new IdentityStore(tempDir);
+	beforeEach(() => {
 		idleSource = new FakeIdleTimeSource();
 		sessionStore = fakeAppState();
 	});
 
-	afterEach(async () => {
+	afterEach(() => {
 		monitor?.dispose();
 		monitor = null;
-		await rm(tempDir, { recursive: true, force: true });
 	});
 
-	function createMonitor(onStatusChange?: (status: PresenceStatus) => void): PresenceMonitor {
-		monitor = new PresenceMonitor({ idleSource, identityStore, sessionStore, onStatusChange });
+	function createMonitor(
+		options?: { initialStatus?: PresenceStatus; onStatusChange?: (status: PresenceStatus) => void },
+	): PresenceMonitor {
+		monitor = new PresenceMonitor({
+			idleSource,
+			sessionStore,
+			initialStatus: options?.initialStatus,
+			onStatusChange: options?.onStatusChange,
+		});
 		return monitor;
 	}
 
@@ -116,15 +114,13 @@ describe('PresenceMonitor', () => {
 	});
 
 	it('loads persisted local status', () => {
-		identityStore.patch({ presenceStatus: 'dnd' });
-		createMonitor();
+		createMonitor({ initialStatus: 'dnd' });
 		expect(monitor!.localStatus).toBe('dnd');
 		expect(monitor!.effectiveStatus).toBe('dnd');
 	});
 
 	it('does not promote dnd to away when idle', () => {
-		identityStore.patch({ presenceStatus: 'dnd' });
-		createMonitor();
+		createMonitor({ initialStatus: 'dnd' });
 		idleSource.setIdleTimeMs(10 * 60 * 1000);
 		monitor!.pollIdle();
 		expect(monitor!.effectiveStatus).toBe('dnd');
@@ -132,7 +128,7 @@ describe('PresenceMonitor', () => {
 
 	it('promotes online to away after 5 minutes idle', () => {
 		const changes: PresenceStatus[] = [];
-		createMonitor((status) => changes.push(status));
+		createMonitor({ onStatusChange: (status) => changes.push(status) });
 		idleSource.setIdleTimeMs(5 * 60 * 1000);
 		monitor!.pollIdle();
 		expect(monitor!.effectiveStatus).toBe('away');
@@ -158,7 +154,7 @@ describe('PresenceMonitor', () => {
 		expect(monitor!.localStatus).toBe('away');
 		expect(monitor!.isAutoAway).toBe(false);
 		expect(monitor!.effectiveStatus).toBe('away');
-		expect(identityStore.load().presenceStatus).toBe('away');
+		expect(sessionStore.localPresenceStatus).toBe('away');
 	});
 
 	it('forces away immediately on lock', () => {
@@ -199,5 +195,18 @@ describe('PresenceMonitor', () => {
 		const initialLength = sessionStore.broadcasts.length;
 		monitor!.pollIdle();
 		expect(sessionStore.broadcasts.length).toBe(initialLength);
+	});
+
+	it('keeps localStatus and effectiveStatus unchanged if setPresenceStatus throws', () => {
+		const changes: PresenceStatus[] = [];
+		createMonitor({ onStatusChange: (status) => changes.push(status) });
+		sessionStore.setPresenceStatus = () => {
+			throw new Error('disk write failed');
+		};
+
+		expect(() => monitor!.chooseStatus('dnd')).toThrow('disk write failed');
+		expect(monitor!.localStatus).toBe('online');
+		expect(monitor!.effectiveStatus).toBe('online');
+		expect(changes).toEqual([]);
 	});
 });

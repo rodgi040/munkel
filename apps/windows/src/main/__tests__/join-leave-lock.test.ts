@@ -24,15 +24,20 @@ function trackingIdentityStore(overrides?: Partial<PersistedState>): {
 	const added: string[] = [];
 	const removed: string[] = [];
 	const state: PersistedState = {
-		version: 1,
+		version: 4,
 		memberId: 'stub-member',
 		displayName: 'Stub User',
+		presenceStatus: 'online',
 		circles: [],
+		localSalt: '00112233445566778899aabbccddeeff',
 		launchAtLogin: false,
 		autoUpdateCheck: true,
 		paletteHotkey: 'Ctrl+Shift+M',
 		allowInScreenshots: false,
-		devEchoBroadcasts: false,
+		showOwnNotchMessages: true,
+		preferredDisplayId: null,
+		lastPaletteChannel: null,
+		lastPaletteMember: null,
 		...overrides,
 	};
 	return {
@@ -93,7 +98,7 @@ describe('AppState join/leave lock (#86)', () => {
 
 	it('leave during in-flight create does not resurrect session or persistence', async () => {
 		const createGate = defer<void>();
-		const { store, state, added } = trackingIdentityStore();
+		const { store, state, added, removed } = trackingIdentityStore();
 		let createStarted = false;
 
 		appState = new AppState(store, () => {}, () => {}, undefined, {
@@ -117,7 +122,8 @@ describe('AppState join/leave lock (#86)', () => {
 
 		expect(appState.getState().circles).toEqual([]);
 		expect(state.circles).toEqual([]);
-		expect(added).toEqual([]);
+		expect(added).toEqual([normalized]);
+		expect(removed).toEqual([normalized]);
 	});
 
 	it('setRelayUrl then leave while rejoin create is in flight stays left', async () => {
@@ -151,5 +157,50 @@ describe('AppState join/leave lock (#86)', () => {
 
 		expect(appState.getState().circles).toEqual([]);
 		expect(state.circles).toEqual([]);
+	});
+
+	it('serializes multi-waiter join -> leave -> join through withCircleLock in FIFO order', async () => {
+		const firstGate = defer<void>();
+		const secondGate = defer<void>();
+		const order: string[] = [];
+		const { store, state } = trackingIdentityStore();
+		let creates = 0;
+
+		appState = new AppState(store, () => {}, () => {}, undefined, {
+			createSession: async (code) => {
+				creates += 1;
+				const idx = creates;
+				order.push(`create-start-${idx}`);
+				if (idx === 1) await firstGate.promise;
+				if (idx === 2) await secondGate.promise;
+				order.push(`create-done-${idx}`);
+				return stubSession(code);
+			},
+		});
+
+		const p1 = appState.joinCircle(CODE, RELAY_URL).then(() => order.push('join1-done'));
+		const p2 = appState.leaveCircle(CODE).then(() => order.push('leave-done'));
+		const p3 = appState.joinCircle(CODE, RELAY_URL).then(() => order.push('join2-done'));
+
+		await Promise.resolve();
+		expect(creates).toBe(1);
+
+		firstGate.resolve(undefined);
+		await p1;
+		await p2;
+		secondGate.resolve(undefined);
+		await p3;
+
+		expect(order).toEqual([
+			'create-start-1',
+			'create-done-1',
+			'join1-done',
+			'leave-done',
+			'create-start-2',
+			'create-done-2',
+			'join2-done',
+		]);
+		expect(appState.getState().circles).toHaveLength(1);
+		expect(state.circles).toHaveLength(1);
 	});
 });

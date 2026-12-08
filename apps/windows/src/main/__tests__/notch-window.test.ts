@@ -1,15 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { BrowserWindow } from 'electron';
 import { focusNotchForReply, unfocusNotchAfterReply } from '../notch-focus';
+import { getNotchInteractive, getPreviewActive, setNotchInteractive, setPreviewActive } from '../notch-interactive-state';
 
 const mockDisplay = {
 	workArea: { x: 0, y: 0, width: 1920, height: 1040 },
-	workAreaSize: { width: 1440 },
+	workAreaSize: { width: 1440, height: 1040 },
 };
+
+class MockBrowserWindow {
+	webContents = {
+		setWindowOpenHandler: () => {},
+		on: () => {},
+		send: () => {},
+	};
+	setContentProtection() {}
+	setPosition() {}
+	loadURL() {}
+	on() {}
+}
 
 mock.module('electron', () => ({
 	app: { on: () => {} },
-	BrowserWindow: class BrowserWindow {},
+	BrowserWindow: MockBrowserWindow,
 	clipboard: { readImage: () => ({ isEmpty: () => true }) },
 	dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
 	ipcMain: { handle: () => {} },
@@ -20,6 +33,7 @@ mock.module('electron', () => ({
 }));
 
 const {
+	createNotchWindow,
 	requestNotchHide,
 	showNotch,
 	clampNotchHeight,
@@ -408,5 +422,26 @@ describe('setNotchPreviewActive (Plan 14 task 6 — wide notch bounds)', () => {
 
 		expect(calls.length).toBe(0);
 		expect(resizeWin.getSize()).toEqual([NOTCH_WIDTH, NOTCH_DEFAULT_HEIGHT]);
+	});
+
+	it('createNotchWindow resets previewActive, compactBounds, and notchInteractive state', () => {
+		const compact = { x: 580, y: 0, width: NOTCH_WIDTH, height: NOTCH_DEFAULT_HEIGHT };
+		const previewWin = mockPreviewWindow(compact);
+		setNotchPreviewActive(previewWin as unknown as BrowserWindow, true);
+		setNotchInteractive(true);
+		setPreviewActive(true);
+		expect(isNotchPreviewActive()).toBe(true);
+		expect(getNotchInteractive()).toBe(true);
+		expect(getPreviewActive()).toBe(true);
+
+		const created = createNotchWindow();
+		expect(created).toBeDefined();
+		expect(isNotchPreviewActive()).toBe(false);
+		expect(getNotchInteractive()).toBe(false);
+		expect(getPreviewActive()).toBe(false);
+
+		const secondWin = mockPreviewWindow({ x: 100, y: 0, width: NOTCH_WIDTH, height: NOTCH_DEFAULT_HEIGHT });
+		setNotchPreviewActive(secondWin as unknown as BrowserWindow, false);
+		expect(secondWin.calls).toHaveLength(0);
 	});
 });

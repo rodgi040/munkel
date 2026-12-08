@@ -1,52 +1,32 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { normalizeCircleCode } from '../core';
 import type { PresenceStatus } from '../shared/types';
 import { DEFAULT_PALETTE_HOTKEY, isValidAccelerator } from '../shared/accelerator';
 
+export interface PersistedCircle {
+	code: string;
+	relayUrl: string;
+	joinedAt: string;
+	codeTag?: string;
+}
+
 export interface PersistedState {
-	version: 1 | 2 | 3;
+	version: 1 | 2 | 3 | 4;
 	memberId: string;
 	displayName: string;
 	avatar?: string;
 	githubLogin?: string;
 	presenceStatus: PresenceStatus;
-	circles: Array<{ code: string; relayUrl: string; joinedAt: string }>;
-	// Opt-in autostart preference (Plan 12 P2.1). Unlike the macOS release,
-	// which auto-registers once on first launch, Windows always defaults to
-	// `false` and only ever mirrors the user's explicit toggle choice.
+	circles: PersistedCircle[];
+	localSalt: string;
 	launchAtLogin: boolean;
-	// Auto-update "Check Automatically" preference (Plan 12 P3.7), mirroring
-	// macOS `UpdaterController.automaticallyChecksForUpdates`. Defaults to
-	// `true` — today's behavior of checking on launch + every 24h. Disabling
-	// only stops the automatic checks; the menu's manual "Check for
-	// Updates…" button always works regardless.
 	autoUpdateCheck: boolean;
-	// Rebindable global palette-toggle hotkey (Plan 12 P3.1), replacing the
-	// old hardcoded `Ctrl+Shift+M` in `shortcuts.ts`. Read at startup by
-	// `main.ts` and updated at runtime via the settings-popover recorder;
-	// `palette-hotkey.ts#rebindPaletteHotkey` only ever persists a value
-	// that was successfully registered with the OS (rollback-on-failure), so
-	// this field should always reflect what's actually bound — barring an
-	// external file edit, which `migrate` below guards against.
 	paletteHotkey: string;
-	// Dev-only "Allow in screenshots" toggle (Plan 13 item 5), mirroring
-	// macOS `CaptureScreenshotPreference`. Defaults `false` — every window
-	// stays excluded from screen capture until a developer opts in. The
-	// SET IPC handler only ever accepts a change from a dev build
-	// (`main.ts`'s `isDev`), so a packaged release never persists `true`
-	// here via its own UI; `session-store.ts`/`main.ts` additionally never
-	// *apply* a persisted `true` outside a dev build, guarding against a
-	// packaged build launched against a dev-populated userData folder.
 	allowInScreenshots: boolean;
-	// Dev-only "Echo my broadcasts" toggle (Plan 13 item 6), mirroring macOS
-	// Dev-only "echo my broadcasts to me" (Plan 13 item 6). Mirrors macOS
-	// `AppModel.devEchoBroadcasts` as a *feature*, but Windows defaults to
-	// **opt-in (`false`)** — the previous v1 default of `true` surprised every
-	// `bun run dev` user by showing their own sends in the notch. Same
-	// dev-only enforcement posture as `allowInScreenshots` above — see
-	// `AppState`'s constructor in `session-store.ts` for where the persisted
-	// value is folded together with the runtime `isDev` flag.
-	devEchoBroadcasts: boolean;
+	showOwnNotchMessages: boolean;
+	preferredDisplayId: number | null;
 	lastPaletteChannel: string | null;
 	lastPaletteMember: string | null;
 }
@@ -59,18 +39,36 @@ export interface CircleCodeCodec {
 
 type RawCircle = Record<string, unknown>;
 
+function generateLocalSalt(): string {
+	return randomBytes(16).toString('hex');
+}
+
+function computeCodeTag(localSalt: string, code: string): string {
+	return createHmac('sha256', localSalt).update(normalizeCircleCode(code)).digest('hex');
+}
+
+function tryNormalizeCircleCode(code: string): string | null {
+	try {
+		return normalizeCircleCode(code);
+	} catch {
+		return null;
+	}
+}
+
 function defaultState(): PersistedState {
 	return {
-		version: 3,
+		version: 4,
 		memberId: crypto.randomUUID().toLowerCase(),
 		displayName: '',
 		presenceStatus: 'online',
 		circles: [],
+		localSalt: generateLocalSalt(),
 		launchAtLogin: false,
 		autoUpdateCheck: true,
 		paletteHotkey: DEFAULT_PALETTE_HOTKEY,
 		allowInScreenshots: false,
-		devEchoBroadcasts: false,
+		showOwnNotchMessages: true,
+		preferredDisplayId: null,
 		lastPaletteChannel: null,
 		lastPaletteMember: null,
 	};
@@ -85,6 +83,8 @@ export class IdentityStore {
 
 	private retained: RawCircle[] = [];
 	private knownEncrypted = new Map<string, string>();
+	private retainedLocalSaltEnc: string | null = null;
+	private knownLocalSalt: { plain: string; enc: string } | null = null;
 
 	constructor(
 		userDataPath: string,
@@ -93,11 +93,48 @@ export class IdentityStore {
 		this.filePath = path.join(userDataPath, 'state.json');
 	}
 
-	private decodeCircles(raw: unknown[]): { circles: PersistedState['circles']; retained: RawCircle[]; hasPlain: boolean } {
-		const circles: PersistedState['circles'] = [];
+	private nextCorruptBackupPath(): string {
+		const base = `${this.filePath}.corrupt`;
+		if (!fs.existsSync(base)) {
+			return base;
+		}
+		const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+		const dated = `${base}-${stamp}`;
+		if (!fs.existsSync(dated)) {
+			return dated;
+		}
+		let index = 1;
+		while (fs.existsSync(`${dated}-${index}`)) {
+			index += 1;
+		}
+		return `${dated}-${index}`;
+	}
+
+	private sweepStaleTempFiles(): void {
+		const dir = path.dirname(this.filePath);
+		const base = path.basename(this.filePath);
+		const prefix = `${base}.`;
+		try {
+			for (const entry of fs.readdirSync(dir)) {
+				if (!entry.startsWith(prefix) || !entry.endsWith('.tmp')) continue;
+				try {
+					fs.rmSync(path.join(dir, entry), { force: true });
+				} catch {
+				}
+			}
+		} catch {
+		}
+	}
+
+	private decodeCircles(
+		raw: unknown[],
+		localSalt: string,
+	): { circles: PersistedCircle[]; retained: RawCircle[]; hasPlain: boolean; missingCodeTag: boolean } {
+		const circles: PersistedCircle[] = [];
 		const retained: RawCircle[] = [];
 		const known = new Map<string, string>();
 		let hasPlain = false;
+		let missingCodeTag = false;
 		for (const item of raw) {
 			if (!item || typeof item !== 'object') continue;
 			const entry = item as RawCircle;
@@ -111,24 +148,38 @@ export class IdentityStore {
 					code = null;
 				}
 				if (code) {
-					circles.push({ code, relayUrl, joinedAt });
+					const normalized = tryNormalizeCircleCode(code);
+					if (!normalized) continue;
+					const codeTag = computeCodeTag(localSalt, normalized);
+					if (entry.codeTag !== codeTag) {
+						missingCodeTag = true;
+					}
+					circles.push({ code, relayUrl, joinedAt, codeTag });
 					known.set(code, entry.codeEnc);
 				} else {
 					retained.push(entry);
 				}
 			} else if (typeof entry.code === 'string' && entry.code.length > 0) {
+				const normalized = tryNormalizeCircleCode(entry.code);
+				if (!normalized) continue;
 				hasPlain = true;
-				circles.push({ code: entry.code, relayUrl, joinedAt });
+				const codeTag = computeCodeTag(localSalt, normalized);
+				if (entry.codeTag !== codeTag) {
+					missingCodeTag = true;
+				}
+				circles.push({ code: entry.code, relayUrl, joinedAt, codeTag });
 			}
 		}
 		this.knownEncrypted = known;
-		return { circles, retained, hasPlain };
+		return { circles, retained, hasPlain, missingCodeTag };
 	}
 
-	private encodeCircles(circles: PersistedState['circles']): RawCircle[] {
+	private encodeCircles(circles: PersistedCircle[], localSalt: string): RawCircle[] {
 		const out: RawCircle[] = [];
 		let plainCount = 0;
 		for (const circle of circles) {
+			const normalized = tryNormalizeCircleCode(circle.code);
+			const codeTag = normalized ? computeCodeTag(localSalt, normalized) : circle.codeTag;
 			let codeEnc: string | null = null;
 			try {
 				codeEnc = this.codec && this.codec.isAvailable() ? this.codec.encrypt(circle.code) : null;
@@ -139,10 +190,14 @@ export class IdentityStore {
 				codeEnc = this.knownEncrypted.get(circle.code) ?? null;
 			}
 			if (codeEnc) {
-				out.push({ codeEnc, relayUrl: circle.relayUrl, joinedAt: circle.joinedAt });
+				const record: RawCircle = { codeEnc, relayUrl: circle.relayUrl, joinedAt: circle.joinedAt };
+				if (codeTag) record.codeTag = codeTag;
+				out.push(record);
 			} else {
 				plainCount += 1;
-				out.push({ code: circle.code, relayUrl: circle.relayUrl, joinedAt: circle.joinedAt });
+				const record: RawCircle = { code: circle.code, relayUrl: circle.relayUrl, joinedAt: circle.joinedAt };
+				if (codeTag) record.codeTag = codeTag;
+				out.push(record);
 			}
 		}
 		if (plainCount > 0) {
@@ -152,58 +207,165 @@ export class IdentityStore {
 	}
 
 	load(): PersistedState {
+		this.sweepStaleTempFiles();
 		if (!fs.existsSync(this.filePath)) {
-			// Phase-0 diagnostics (presence bug, H-D): a silent default here means
-			// persisted circles are lost — a direct explanation for "not online".
 			console.error('[identity] state file missing — creating default', JSON.stringify({ path: this.filePath }));
 			const state = defaultState();
 			this.save(state);
 			return state;
 		}
 
+		const raw = fs.readFileSync(this.filePath, 'utf8');
+		let parsed: unknown;
 		try {
-			const raw = fs.readFileSync(this.filePath, 'utf8');
-			const parsed = JSON.parse(raw) as unknown;
-			const migrated = this.migrate(parsed);
-			const decoded = this.decodeCircles(migrated.circles as unknown[]);
-			migrated.circles = decoded.circles;
-			this.retained = decoded.retained;
-			if (decoded.retained.length > 0) {
-				console.warn(
-					'[identity] circle codes could not be decrypted — skipped',
-					JSON.stringify({ count: decoded.retained.length }),
-				);
+			parsed = JSON.parse(raw) as unknown;
+			if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+				throw new SyntaxError('State root must be a JSON object');
 			}
-			// Persist v1→v2 (and other) migrations so the echo opt-in reset
-			// sticks across restarts instead of re-applying from a stale file.
-			const prevVersion =
-				parsed && typeof parsed === 'object' && typeof (parsed as { version?: unknown }).version === 'number'
-					? (parsed as { version: number }).version
-					: 0;
-			if (migrated.version !== prevVersion || (decoded.hasPlain && this.codec?.isAvailable())) {
-				this.save(migrated);
-			}
-			return migrated;
 		} catch (err) {
+			if (!(err instanceof SyntaxError)) {
+				throw err;
+			}
 			console.error(
 				'[identity] state unreadable — resetting to default',
-				JSON.stringify({ path: this.filePath, error: err instanceof Error ? err.message : String(err) }),
+				JSON.stringify({ path: this.filePath, error: err.message }),
 			);
+			const backupPath = this.nextCorruptBackupPath();
+			try {
+				fs.renameSync(this.filePath, backupPath);
+			} catch {
+				try {
+					fs.copyFileSync(this.filePath, backupPath);
+				} catch {
+				}
+			}
+			this.retained = [];
+			this.knownEncrypted = new Map();
+			this.retainedLocalSaltEnc = null;
+			this.knownLocalSalt = null;
 			const state = defaultState();
-			this.save(state);
+			try {
+				this.save(state);
+			} catch (saveErr) {
+				console.error(
+					'[identity] recovery save failed',
+					JSON.stringify({ path: this.filePath, error: saveErr instanceof Error ? saveErr.message : String(saveErr) }),
+				);
+			}
 			return state;
 		}
+
+		const parsedObj = parsed as Record<string, unknown>;
+		const migrated = this.migrate(parsed);
+		let hadLocalSalt = false;
+		let hadPlainLocalSalt = false;
+		const hasLocalSaltEnc = typeof parsedObj.localSaltEnc === 'string' && parsedObj.localSaltEnc.length > 0;
+		if (hasLocalSaltEnc) {
+			hadLocalSalt = true;
+			const rawEnc = parsedObj.localSaltEnc as string;
+			let decrypted: string | null = null;
+			try {
+				decrypted = this.codec?.isAvailable() ? this.codec.decrypt(rawEnc) : null;
+			} catch {
+				decrypted = null;
+			}
+			if (typeof decrypted === 'string' && decrypted.length > 0) {
+				migrated.localSalt = decrypted;
+				this.knownLocalSalt = { plain: decrypted, enc: rawEnc };
+				this.retainedLocalSaltEnc = null;
+			} else {
+				this.retainedLocalSaltEnc = rawEnc;
+				this.knownLocalSalt = null;
+				migrated.localSalt = generateLocalSalt();
+			}
+			if (typeof parsedObj.localSalt === 'string' && parsedObj.localSalt.length > 0) {
+				hadPlainLocalSalt = true;
+			}
+		} else if (typeof parsedObj.localSalt === 'string' && parsedObj.localSalt.length > 0) {
+			migrated.localSalt = parsedObj.localSalt;
+			this.retainedLocalSaltEnc = null;
+			this.knownLocalSalt = null;
+			hadLocalSalt = true;
+			hadPlainLocalSalt = true;
+		} else {
+			this.retainedLocalSaltEnc = null;
+			this.knownLocalSalt = null;
+		}
+
+		const decoded = this.decodeCircles(migrated.circles as unknown[], migrated.localSalt);
+		migrated.circles = decoded.circles;
+		this.retained = decoded.retained;
+		if (decoded.retained.length > 0) {
+			console.warn(
+				'[identity] circle codes could not be decrypted — skipped',
+				JSON.stringify({ count: decoded.retained.length }),
+			);
+		}
+		const prevVersion = typeof parsedObj.version === 'number' ? parsedObj.version : 0;
+		const hadLegacyDevEcho = 'devEchoBroadcasts' in parsedObj;
+		if (
+			prevVersion < 4 ||
+			!hadLocalSalt ||
+			(hadPlainLocalSalt && this.codec?.isAvailable()) ||
+			hadLegacyDevEcho ||
+			decoded.missingCodeTag ||
+			(decoded.hasPlain && this.codec?.isAvailable())
+		) {
+			try {
+				this.save(migrated);
+			} catch (err) {
+				console.error(
+					'[identity] migration save failed — keeping in-memory state',
+					JSON.stringify({ path: this.filePath, error: err instanceof Error ? err.message : String(err) }),
+				);
+			}
+		}
+		return migrated;
 	}
 
 	save(state: PersistedState): void {
 		fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-		const onDisk = { ...state, version: 3, circles: this.encodeCircles(state.circles) };
+		const localSalt = typeof state.localSalt === 'string' && state.localSalt.length > 0
+			? state.localSalt
+			: generateLocalSalt();
+		const sanitized = { ...state } as Record<string, unknown>;
+		delete sanitized.devEchoBroadcasts;
+		delete sanitized.localSaltEnc;
+		let localSaltEnc: string | null = this.retainedLocalSaltEnc;
+		if (!localSaltEnc && this.codec?.isAvailable()) {
+			try {
+				localSaltEnc = this.codec.encrypt(localSalt);
+			} catch {
+				localSaltEnc = null;
+			}
+		}
+		if (!localSaltEnc && this.knownLocalSalt?.plain === localSalt) {
+			localSaltEnc = this.knownLocalSalt.enc;
+		}
+		const onDisk: Record<string, unknown> = {
+			...sanitized,
+			version: 4,
+			circles: this.encodeCircles(state.circles, localSalt),
+		};
+		if (localSaltEnc) {
+			onDisk.localSaltEnc = localSaltEnc;
+			delete onDisk.localSalt;
+			if (!this.retainedLocalSaltEnc) {
+				this.knownLocalSalt = { plain: localSalt, enc: localSaltEnc };
+			}
+		} else {
+			onDisk.localSalt = localSalt;
+			delete onDisk.localSaltEnc;
+		}
 		const tmpPath = `${this.filePath}.${process.pid}.tmp`;
 		try {
 			fs.writeFileSync(tmpPath, JSON.stringify(onDisk, null, 2), { mode: 0o600 });
 			fs.renameSync(tmpPath, this.filePath);
 		} catch (err) {
-			fs.rmSync(tmpPath, { force: true });
+			try {
+				fs.rmSync(tmpPath, { force: true });
+			} catch {
+			}
 			throw err;
 		}
 	}
@@ -220,7 +382,8 @@ export class IdentityStore {
 				| 'autoUpdateCheck'
 				| 'paletteHotkey'
 				| 'allowInScreenshots'
-				| 'devEchoBroadcasts'
+				| 'showOwnNotchMessages'
+				| 'preferredDisplayId'
 				| 'lastPaletteChannel'
 				| 'lastPaletteMember'
 			>
@@ -233,22 +396,34 @@ export class IdentityStore {
 
 	addCircle(code: string, relayUrl: string): void {
 		const state = this.load();
-		const exists = state.circles.find((c) => c.code === code);
+		const normalized = normalizeCircleCode(code);
+		const codeTag = computeCodeTag(state.localSalt, normalized);
+		const exists = state.circles.find(
+			(c) => c.code === code || tryNormalizeCircleCode(c.code) === normalized || c.codeTag === codeTag,
+		);
 		if (exists) {
 			exists.relayUrl = relayUrl;
+			exists.codeTag = codeTag;
 		} else {
 			state.circles.push({
 				code,
 				relayUrl,
 				joinedAt: new Date().toISOString(),
+				codeTag,
 			});
 		}
+		this.retained = this.retained.filter((entry) => entry.codeTag !== codeTag);
 		this.save(state);
 	}
 
 	removeCircle(code: string): void {
 		const state = this.load();
-		state.circles = state.circles.filter((c) => c.code !== code);
+		const normalized = normalizeCircleCode(code);
+		const codeTag = computeCodeTag(state.localSalt, normalized);
+		state.circles = state.circles.filter(
+			(c) => c.code !== code && tryNormalizeCircleCode(c.code) !== normalized && c.codeTag !== codeTag,
+		);
+		this.retained = this.retained.filter((entry) => entry.codeTag !== codeTag);
 		this.save(state);
 	}
 
@@ -265,7 +440,10 @@ export class IdentityStore {
 			return defaultState();
 		}
 
-		const draft = { ...defaultState(), ...(parsed as Record<string, unknown>) };
+		const raw = parsed as Record<string, unknown>;
+		const draft = { ...defaultState(), ...raw } as Record<string, unknown>;
+		delete draft.devEchoBroadcasts;
+		delete draft.localSaltEnc;
 
 		if (typeof draft.memberId !== 'string' || draft.memberId.length === 0) {
 			draft.memberId = crypto.randomUUID().toLowerCase();
@@ -279,6 +457,9 @@ export class IdentityStore {
 		if (!Array.isArray(draft.circles)) {
 			draft.circles = [];
 		}
+		if (typeof draft.localSalt !== 'string' || draft.localSalt.length === 0) {
+			draft.localSalt = generateLocalSalt();
+		}
 		if (typeof draft.launchAtLogin !== 'boolean') {
 			draft.launchAtLogin = false;
 		}
@@ -288,8 +469,14 @@ export class IdentityStore {
 		if (typeof draft.allowInScreenshots !== 'boolean') {
 			draft.allowInScreenshots = false;
 		}
-		if (typeof draft.devEchoBroadcasts !== 'boolean') {
-			draft.devEchoBroadcasts = false;
+		if (typeof draft.showOwnNotchMessages !== 'boolean') {
+			draft.showOwnNotchMessages = true;
+		}
+		if (
+			draft.preferredDisplayId !== null &&
+			(typeof draft.preferredDisplayId !== 'number' || !Number.isFinite(draft.preferredDisplayId))
+		) {
+			draft.preferredDisplayId = null;
 		}
 		if (typeof draft.lastPaletteChannel !== 'string' || draft.lastPaletteChannel.length === 0) {
 			draft.lastPaletteChannel = null;
@@ -297,23 +484,11 @@ export class IdentityStore {
 		if (typeof draft.lastPaletteMember !== 'string' || draft.lastPaletteMember.length === 0) {
 			draft.lastPaletteMember = null;
 		}
-		// v1 → v2: the v1 default was `devEchoBroadcasts: true`, which made
-		// every unpackaged dev session echo own broadcasts into the notch
-		// without an explicit opt-in. Reset once on upgrade; users who want
-		// the solo-test echo can re-enable it in Settings.
-		const prevVersion = typeof (parsed as { version?: unknown }).version === 'number'
-			? (parsed as { version: number }).version
-			: 0;
-		if (prevVersion < 2) {
-			draft.devEchoBroadcasts = false;
-		}
-		draft.version = 3;
-		// Guard against a hand-edited or corrupted state.json shipping an
-		// unregistrable accelerator string straight into globalShortcut.register.
+		draft.version = 4;
 		if (!isValidAccelerator(draft.paletteHotkey)) {
 			draft.paletteHotkey = DEFAULT_PALETTE_HOTKEY;
 		}
 
-		return draft as PersistedState;
+		return draft as unknown as PersistedState;
 	}
 }

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -289,7 +289,7 @@ describe('IdentityStore allowInScreenshots (Plan 13 item 5)', () => {
 	});
 });
 
-describe('IdentityStore devEchoBroadcasts (Plan 13 item 6)', () => {
+describe('IdentityStore showOwnNotchMessages & v4 fields', () => {
 	let dir: string;
 
 	beforeEach(() => {
@@ -300,47 +300,43 @@ describe('IdentityStore devEchoBroadcasts (Plan 13 item 6)', () => {
 		fs.rmSync(dir, { recursive: true, force: true });
 	});
 
-	it('defaults devEchoBroadcasts to false for a freshly created store (opt-in)', () => {
-		const store = new IdentityStore(dir);
-		expect(store.load().devEchoBroadcasts).toBe(false);
-		expect(store.load().version).toBe(3);
-	});
-
-	it('persists devEchoBroadcasts=false via patch and reflects it on the next load', () => {
-		const store = new IdentityStore(dir);
-		store.patch({ devEchoBroadcasts: false });
-
-		expect(store.load().devEchoBroadcasts).toBe(false);
-	});
-
-	it('persists devEchoBroadcasts=true via patch after previously being false', () => {
-		const store = new IdentityStore(dir);
-		store.patch({ devEchoBroadcasts: false });
-		store.patch({ devEchoBroadcasts: true });
-
-		expect(store.load().devEchoBroadcasts).toBe(true);
-	});
-
-	it('migrates a legacy state.json (no devEchoBroadcasts field) to default false', () => {
-		const filePath = path.join(dir, 'state.json');
-		fs.writeFileSync(
-			filePath,
-			JSON.stringify({
-				version: 1,
-				memberId: 'legacy-member',
-				displayName: 'Legacy',
-				circles: [],
-			}),
-		);
-
+	it('defaults showOwnNotchMessages to true, preferredDisplayId to null, and version to 4', () => {
 		const store = new IdentityStore(dir);
 		const state = store.load();
-		expect(state.devEchoBroadcasts).toBe(false);
-		expect(state.version).toBe(3);
-		expect(state.memberId).toBe('legacy-member');
+		expect(state.showOwnNotchMessages).toBe(true);
+		expect(state.preferredDisplayId).toBeNull();
+		expect(state.localSalt).toHaveLength(32);
+		expect(state.version).toBe(4);
 	});
 
-	it('v1→v2 migration resets a persisted echo-true (old default) to false once', () => {
+	it('persists showOwnNotchMessages=false via patch and reflects it on the next load', () => {
+		const store = new IdentityStore(dir);
+		store.patch({ showOwnNotchMessages: false });
+
+		expect(store.load().showOwnNotchMessages).toBe(false);
+	});
+
+	it('persists showOwnNotchMessages=true via patch after previously being false', () => {
+		const store = new IdentityStore(dir);
+		store.patch({ showOwnNotchMessages: false });
+		store.patch({ showOwnNotchMessages: true });
+
+		expect(store.load().showOwnNotchMessages).toBe(true);
+	});
+
+	it('persists preferredDisplayId via patch and resets invalid values to null', () => {
+		const store = new IdentityStore(dir);
+		store.patch({ preferredDisplayId: 42 });
+		expect(store.load().preferredDisplayId).toBe(42);
+
+		const filePath = path.join(dir, 'state.json');
+		const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+		raw.preferredDisplayId = 'not-a-number';
+		fs.writeFileSync(filePath, JSON.stringify(raw));
+		expect(new IdentityStore(dir).load().preferredDisplayId).toBeNull();
+	});
+
+	it('migrates legacy state.json to v4, sets localSalt, and strips devEchoBroadcasts', () => {
 		const filePath = path.join(dir, 'state.json');
 		fs.writeFileSync(
 			filePath,
@@ -355,8 +351,153 @@ describe('IdentityStore devEchoBroadcasts (Plan 13 item 6)', () => {
 
 		const store = new IdentityStore(dir);
 		const state = store.load();
-		expect(state.devEchoBroadcasts).toBe(false);
-		expect(state.version).toBe(3);
+		expect(state.showOwnNotchMessages).toBe(true);
+		expect(state.version).toBe(4);
+		expect(state.localSalt).toHaveLength(32);
+		expect(state.memberId).toBe('legacy-member');
+		const onDisk = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+		expect(onDisk.version).toBe(4);
+		expect(onDisk.devEchoBroadcasts).toBeUndefined();
+	});
+});
+
+describe('IdentityStore recovery & temp sweep', () => {
+	let dir: string;
+
+	beforeEach(() => {
+		dir = fs.mkdtempSync(path.join(os.tmpdir(), 'munkel-identity-store-'));
+	});
+
+	afterEach(() => {
+		fs.rmSync(dir, { recursive: true, force: true });
+	});
+
+	it('backs up unreadable state.json to state.json.corrupt before resetting to default', () => {
+		const filePath = path.join(dir, 'state.json');
+		fs.writeFileSync(filePath, '{corrupt json!!!');
+
+		const state = new IdentityStore(dir).load();
+		expect(state.version).toBe(4);
+		expect(state.circles).toEqual([]);
+		expect(fs.readFileSync(`${filePath}.corrupt`, 'utf8')).toBe('{corrupt json!!!');
+		expect(JSON.parse(fs.readFileSync(filePath, 'utf8')).version).toBe(4);
+	});
+
+	it('preserves existing state.json.corrupt and writes a timestamped backup on subsequent corruptions', () => {
+		const filePath = path.join(dir, 'state.json');
+		fs.writeFileSync(filePath, '{corrupt-1');
+		new IdentityStore(dir).load();
+		expect(fs.readFileSync(`${filePath}.corrupt`, 'utf8')).toBe('{corrupt-1');
+
+		fs.writeFileSync(filePath, '{corrupt-2');
+		new IdentityStore(dir).load();
+
+		expect(fs.readFileSync(`${filePath}.corrupt`, 'utf8')).toBe('{corrupt-1');
+		const extraBackups = fs
+			.readdirSync(dir)
+			.filter((name) => name.startsWith('state.json.corrupt-'));
+		expect(extraBackups).toHaveLength(1);
+		expect(fs.readFileSync(path.join(dir, extraBackups[0]!), 'utf8')).toBe('{corrupt-2');
+	});
+
+	it('keeps memberId and circles in memory when migration save throws EPERM without creating .corrupt', () => {
+		const filePath = path.join(dir, 'state.json');
+		fs.writeFileSync(
+			filePath,
+			JSON.stringify({
+				version: 3,
+				memberId: 'keep-member-v3',
+				displayName: 'V3 User',
+				circles: [{ code: 'blue-table-42', relayUrl: 'wss://relay.example', joinedAt: '2026-01-01T00:00:00.000Z' }],
+			}),
+		);
+
+		const originalRename = fs.renameSync;
+		let failOnce = true;
+		const renameSpy = spyOn(fs, 'renameSync').mockImplementation(((from: fs.PathLike, to: fs.PathLike) => {
+			if (failOnce) {
+				failOnce = false;
+				throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+			}
+			return originalRename(from, to);
+		}) as typeof fs.renameSync);
+		const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
+
+		try {
+			const state = new IdentityStore(dir).load();
+			expect(state.memberId).toBe('keep-member-v3');
+			expect(state.circles).toHaveLength(1);
+			expect(state.circles[0]?.code).toBe('blue-table-42');
+			expect(fs.existsSync(`${filePath}.corrupt`)).toBe(false);
+		} finally {
+			renameSpy.mockRestore();
+			errorSpy.mockRestore();
+		}
+	});
+
+	it('propagates transient readFileSync I/O errors instead of wiping state.json to .corrupt', () => {
+		const filePath = path.join(dir, 'state.json');
+		const originalContent = JSON.stringify({
+			version: 4,
+			memberId: 'keep-on-eperm',
+			displayName: 'Safe',
+			circles: [],
+			localSalt: '00112233445566778899aabbccddeeff',
+		});
+		fs.writeFileSync(filePath, originalContent);
+
+		const readSpy = spyOn(fs, 'readFileSync').mockImplementation(() => {
+			throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+		});
+		try {
+			expect(() => new IdentityStore(dir).load()).toThrow(/EPERM/);
+		} finally {
+			readSpy.mockRestore();
+		}
+
+		expect(fs.existsSync(`${filePath}.corrupt`)).toBe(false);
+		expect(fs.readFileSync(filePath, 'utf8')).toBe(originalContent);
+	});
+
+	it('treats non-object JSON roots (arrays, primitives) as corrupt and recovers cleanly', () => {
+		const filePath = path.join(dir, 'state.json');
+		fs.writeFileSync(filePath, '[]');
+
+		const state = new IdentityStore(dir).load();
+		expect(state.version).toBe(4);
+		expect(state.circles).toEqual([]);
+		expect(fs.readFileSync(`${filePath}.corrupt`, 'utf8')).toBe('[]');
+	});
+
+	it('does not mask original save error when temp cleanup fails', () => {
+		const store = new IdentityStore(dir);
+		store.load();
+		const renameSpy = spyOn(fs, 'renameSync').mockImplementation(() => {
+			throw new Error('ENOSPC: no space left');
+		});
+		const rmSpy = spyOn(fs, 'rmSync').mockImplementation(() => {
+			throw new Error('cleanup EBUSY');
+		});
+		try {
+			expect(() => store.patch({ displayName: 'Fail' })).toThrow('ENOSPC: no space left');
+		} finally {
+			renameSpy.mockRestore();
+			rmSpy.mockRestore();
+		}
+	});
+
+	it('sweeps stale state.json.*.tmp files on load without disturbing state.json', () => {
+		const store = new IdentityStore(dir);
+		const initial = store.load();
+		const staleTmp = path.join(dir, 'state.json.99999.tmp');
+		const unrelated = path.join(dir, 'other.tmp');
+		fs.writeFileSync(staleTmp, 'partial');
+		fs.writeFileSync(unrelated, 'keep');
+
+		const reloaded = new IdentityStore(dir).load();
+		expect(reloaded.memberId).toBe(initial.memberId);
+		expect(fs.existsSync(staleTmp)).toBe(false);
+		expect(fs.existsSync(unrelated)).toBe(true);
 	});
 });
 
