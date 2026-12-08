@@ -102,16 +102,13 @@ export function getControlPipePath(): string {
   return join(controlConfigDir(), 'control.pipe');
 }
 
-/**
- * Read the current control pipe name from the file written by the running app.
- * Falls back to the legacy predictable name when the file is missing.
- */
-export function readControlPipeName(): string {
+export function readControlPipeName(): string | null {
   const path = getControlPipePath();
   try {
-    return readFileSync(path, 'utf8').trim() || buildPipeName();
+    const value = readFileSync(path, 'utf8').trim();
+    return value.length > 0 ? value : null;
   } catch {
-    return buildPipeName();
+    return null;
   }
 }
 

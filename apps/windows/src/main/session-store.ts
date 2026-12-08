@@ -3,11 +3,31 @@ import { IdentityStore } from './identity-store';
 import { GroupSession, type SendResult } from './group-session';
 import type { CircleState, IdentityState, NotchMessage, PresenceStatus, StateUpdate } from '../shared/types';
 
-// Relay endpoint. Defaults to PRODUCTION in all builds so fresh joins (incl.
-// dev) reach real peers. Point at a local `wrangler dev` relay by setting
-// MUNKEL_RELAY_URL=ws://127.0.0.1:8787. The old dev-only localhost default
-// silently pinned dev circles to a dead relay → never online (presence bug H-A).
 const DEFAULT_RELAY_URL = process.env.MUNKEL_RELAY_URL ?? 'wss://relay.munkel.app';
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+export function validateRelayUrl(rawUrl: string, isDev: boolean): string {
+	let parsed: URL;
+	try {
+		parsed = new URL(rawUrl);
+	} catch {
+		throw new Error('Invalid relay URL');
+	}
+	if (parsed.username || parsed.password) {
+		throw new Error('Relay URL must not include credentials');
+	}
+	if (parsed.protocol === 'wss:') {
+		return rawUrl;
+	}
+	if (parsed.protocol === 'ws:' && isDev && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+		return rawUrl;
+	}
+	throw new Error(
+		isDev
+			? 'Relay URL must use wss:// (or ws:// on localhost/127.0.0.1/[::1] in dev)'
+			: 'Relay URL must use wss://',
+	);
+}
 
 function maskCircleCode(code: string): string {
 	return `${code.slice(0, 4)}…`;
@@ -104,10 +124,7 @@ export class AppState {
 			}
 
 			const persisted = this.identityStore.load().circles.find((c) => c.code === normalized);
-			const url = relayUrl ?? persisted?.relayUrl ?? DEFAULT_RELAY_URL;
-			// Phase-0 diagnostics (presence bug): make the chosen relay URL + member
-			// visible so we can tell a dead-localhost dev join (H-A) from a real
-			// connect failure, and confirm which memberId this client actually uses.
+			const url = validateRelayUrl(relayUrl ?? persisted?.relayUrl ?? DEFAULT_RELAY_URL, this.isDev);
 			console.error(
 				'[session] joinCircle',
 				JSON.stringify({
@@ -260,10 +277,8 @@ export class AppState {
 
 	async setRelayUrl(code: string, relayUrl: string): Promise<void> {
 		const normalized = normalizeCircleCode(code);
+		const validatedUrl = validateRelayUrl(relayUrl, this.isDev);
 
-		// Wait for any in-flight join for this circle to finish before we tear
-		// it down. Without this, joinCircle could see the old session, recreate
-		// it, or race with the deletion below.
 		const existingLock = this.joinLocks.get(normalized);
 		if (existingLock) {
 			await existingLock;
@@ -274,8 +289,8 @@ export class AppState {
 			hadSession.disconnect();
 			this.sessions.delete(normalized);
 		}
-		this.identityStore.addCircle(normalized, relayUrl);
-		await this.joinCircle(normalized, relayUrl);
+		this.identityStore.addCircle(normalized, validatedUrl);
+		await this.joinCircle(normalized, validatedUrl);
 	}
 
 	getState(): StateUpdate {
@@ -298,11 +313,7 @@ export class AppState {
 			}),
 		);
 		for (const circle of circles) {
-			// Heal circles persisted against a dead localhost dev relay (H-A):
-			// repoint them at the current default so they can actually connect.
-			// joinCircle persists the corrected URL. No-op when the default is
-			// itself localhost (intentional local-relay dev via MUNKEL_RELAY_URL).
-			const relayUrl = /(?:127\.0\.0\.1|localhost)/.test(circle.relayUrl)
+			const relayUrl = /(?:127\.0\.0\.1|localhost|\[::1\])/i.test(circle.relayUrl)
 				? DEFAULT_RELAY_URL
 				: circle.relayUrl;
 			if (relayUrl !== circle.relayUrl) {
@@ -312,6 +323,7 @@ export class AppState {
 				);
 			}
 			try {
+				validateRelayUrl(relayUrl, this.isDev);
 				await this.joinCircle(circle.code, relayUrl);
 			} catch (err) {
 				console.error(

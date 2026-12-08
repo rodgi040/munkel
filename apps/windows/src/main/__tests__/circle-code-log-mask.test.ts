@@ -9,7 +9,7 @@ const RESTORE_ONE = 'secret-restore-circle-one-abc';
 const RESTORE_TWO = 'secret-restore-circle-two-def';
 const FAIL_CODE = 'secret-restore-failure-ghi';
 const LOCALHOST_CODE = 'secret-localhost-repair-jkl';
-const RELAY_URL = 'ws://relay.invalid/ws';
+const RELAY_URL = 'wss://relay.invalid/ws';
 const LOCALHOST_RELAY = 'ws://127.0.0.1:8787/ws';
 
 function masked(code: string): string {

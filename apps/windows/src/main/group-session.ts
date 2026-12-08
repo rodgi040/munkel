@@ -22,6 +22,7 @@ import type { SendResult } from '../shared/send-result';
 import { getCircleColor } from '../shared/group-color';
 import { memberLabel } from '../shared/member-label';
 import { clampMessageText } from '@munkel/shared-wire/message-limits';
+import { BLOB_KEY_REGEX } from '@munkel/shared-wire/wire-constants';
 import type { CircleState, IncomingImage, Member, NotchMessage, PresenceStatus } from '../shared/types';
 import type { ChatPayload, ClientMessage, PresencePayload, ProfilePayload, ServerMessage } from '../core';
 
@@ -130,11 +131,10 @@ export class GroupSession {
 		this.identity = identity;
 	}
 
-	/**
-	 * Download a sealed blob from R2 and decrypt it with this circle's
-	 * `messageKey`. The caller only sees plaintext bytes; the key stays private.
-	 */
 	async fetchFullImage(r2Key: string): Promise<Uint8Array> {
+		if (!BLOB_KEY_REGEX.test(r2Key)) {
+			throw new Error('Invalid r2Key');
+		}
 		const result = await downloadBlob(this.relayUrl, this.groupId, r2Key);
 		if (!result.ok || !result.body) {
 			throw new Error(result.error ?? 'Download failed');
@@ -243,16 +243,10 @@ export class GroupSession {
 		}
 	}
 
-	/**
-	 * Fetch and decrypt an incoming album image's full resolution (Plan 14 /
-	 * OQ4 Quick-Look overlay), mirroring macOS `GroupSession.swift`'s
-	 * `loadFull(r2Key)`: `downloadBlob` the sealed bytes from R2, then
-	 * `openRaw` with this session's `messageKey`. Never throws to the
-	 * renderer — any failure (network, 404/expired blob, decrypt mismatch)
-	 * resolves `null` so the notch UI can fall back to its warning glyph
-	 * instead of the app crashing on a stale/foreign r2Key.
-	 */
 	async loadFullImage(r2Key: string): Promise<Uint8Array | null> {
+		if (!BLOB_KEY_REGEX.test(r2Key)) {
+			return null;
+		}
 		try {
 			const result = await downloadBlob(this.relayUrl, this.groupId, r2Key);
 			if (!result.ok || !result.body) return null;

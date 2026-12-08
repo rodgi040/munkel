@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -16,9 +17,13 @@ import { MAX_MESSAGE_CHARS } from "@munkel/shared-wire/message-limits"
 const cliPath = fileURLToPath(new URL("../src/munkel.ts", import.meta.url))
 
 let stopFakeApp: (() => void) | undefined
-afterEach(() => {
+const tempDirs: string[] = []
+afterEach(async () => {
   stopFakeApp?.()
   stopFakeApp = undefined
+  for (const dir of tempDirs.splice(0)) {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 function fakeApp(respond: (request: unknown) => unknown) {
@@ -547,3 +552,140 @@ test("image over MUNKEL_PIPE accepts -c as caption shorthand", async () => {
     { action: "send", to: "sebil", imagePaths: [imageFile], text: "hello world" },
   ])
 })
+
+test("image --caption clamps text over MAX_MESSAGE_CHARS instead of rejecting", async () => {
+  const app = await fakePipeApp(() => ({ ok: true })).pending
+  const dir = await mkdtemp(join(tmpdir(), "munkel-cli-clamp-"))
+  tempDirs.push(dir)
+  const imageFile = join(dir, "shot.png")
+  await Bun.write(imageFile, new Uint8Array([0x89, 0x50, 0x4e, 0x47]))
+
+  const overlongCaption = "😀".repeat(MAX_MESSAGE_CHARS + 5)
+  const result = await runMunkelPipe(
+    ["image", "sebil", imageFile, "--caption", overlongCaption],
+    app.pipePath,
+  )
+
+  expect(result.exitCode).toBe(0)
+  expect(result.stdout).toContain("munkeled ✓")
+  const sent = app.requests[0] as { text?: string }
+  expect(sent.text).toBe("😀".repeat(MAX_MESSAGE_CHARS))
+})
+
+test("waitForTransport probes pipe server brought up by launchApp", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "munkel-cli-probe-"))
+  tempDirs.push(dir)
+  const pipePath =
+    process.platform === "win32"
+      ? `\\\\.\\pipe\\munkel-cli-probe-${process.pid}-${Math.random().toString(36).slice(2)}`
+      : join(dir, "control.sock")
+  const launcherPath = join(dir, "launcher.ts")
+  const fakeAppPath = join(dir, "fake-app.ts")
+  const transportUrl = new URL("../../../packages/shared-wire/src/transport.ts", import.meta.url).href
+
+  await Bun.write(
+    fakeAppPath,
+    [
+      `import { createControlServer } from ${JSON.stringify(transportUrl)}`,
+      "let server",
+      "server = await createControlServer(process.argv[2], async () => {",
+      "  setImmediate(() => { void server.close().then(() => process.exit(0)) })",
+      "  return { ok: true, groups: [] }",
+      "})",
+      "setTimeout(() => process.exit(0), 5000).unref()",
+    ].join("\n"),
+  )
+  await Bun.write(
+    launcherPath,
+    [
+      "const child = Bun.spawn({",
+      "  cmd: ['bun', process.argv[2], process.argv[3]],",
+      "  stdout: 'ignore',",
+      "  stderr: 'ignore',",
+      "  detached: true,",
+      "})",
+      "child.unref()",
+    ].join("\n"),
+  )
+
+  const env = { ...process.env }
+  delete env.MUNKEL_SOCKET
+  env.MUNKEL_PIPE = pipePath
+  env.MUNKEL_LAUNCH_CMD = `bun ${launcherPath} ${fakeAppPath} ${pipePath}`
+
+  const proc = Bun.spawn(["bun", cliPath, "channels"], {
+    env,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ])
+
+  expect(exitCode).toBe(0)
+  expect(stderr).toContain("starting the Munkel app")
+  expect(stdout).toContain("No channels yet")
+})
+
+test.if(process.platform === "win32")(
+  "re-reads readControlPipeName dynamically across launchApp cold start when MUNKEL_PIPE is unset",
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "munkel-cli-coldstart-"))
+    tempDirs.push(dir)
+    const pipePath = `\\\\.\\pipe\\munkel-cli-coldstart-${process.pid}-${Math.random().toString(36).slice(2)}`
+    const launcherPath = join(dir, "launcher.ts")
+    const fakeAppPath = join(dir, "fake-app.ts")
+    const transportUrl = new URL("../../../packages/shared-wire/src/transport.ts", import.meta.url).href
+    const controlUrl = new URL("../../../packages/shared-wire/src/control.ts", import.meta.url).href
+
+    await Bun.write(
+      fakeAppPath,
+      [
+        `import { createControlServer } from ${JSON.stringify(transportUrl)}`,
+        `import { writeControlPipeName } from ${JSON.stringify(controlUrl)}`,
+        "let server",
+        "server = await createControlServer(process.argv[2], async () => {",
+        "  setImmediate(() => { void server.close().then(() => process.exit(0)) })",
+        "  return { ok: true, groups: [{ code: 'blue-table-42', connected: true, members: ['Alex'] }] }",
+        "})",
+        "writeControlPipeName(process.argv[2])",
+        "setTimeout(() => process.exit(0), 5000).unref()",
+      ].join("\n"),
+    )
+    await Bun.write(
+      launcherPath,
+      [
+        "const child = Bun.spawn({",
+        "  cmd: ['bun', process.argv[2], process.argv[3]],",
+        "  stdout: 'ignore',",
+        "  stderr: 'ignore',",
+        "  detached: true,",
+        "})",
+        "child.unref()",
+      ].join("\n"),
+    )
+
+    const env = { ...process.env }
+    delete env.MUNKEL_SOCKET
+    delete env.MUNKEL_PIPE
+    env.LOCALAPPDATA = dir
+    env.MUNKEL_LAUNCH_CMD = `bun ${launcherPath} ${fakeAppPath} ${pipePath}`
+
+    const proc = Bun.spawn(["bun", cliPath, "channels"], {
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ])
+
+    expect(exitCode).toBe(0)
+    expect(stderr).toContain("starting the Munkel app")
+    expect(stdout).toContain("blue-table-42")
+  },
+)

@@ -4,6 +4,7 @@ import type { ClientMessage, ServerMessage } from '../core';
 
 const PING_INTERVAL_MS = 30_000;
 const PONG_TIMEOUT_MS = PING_INTERVAL_MS * 2;
+const MAX_INBOUND_FRAME_BYTES = 64 * 1024;
 
 /**
  * Reconnecting WebSocket client for one group relay.
@@ -33,11 +34,11 @@ export class RelayClient extends EventEmitter {
 		options?: { createWebSocket?: (url: string) => WebSocket },
 	) {
 		super();
-		const base = relayUrl.replace(/\/$/, '');
+		const base = relayUrl.replace(/\/+$/, '').replace(/\/ws$/, '');
 		this.groupId = groupId;
 		this.url = `${base}/ws?group=${groupId}&member=${memberId}`;
 		this.logUrl = `${base}/ws?group=${groupId}&member=${memberId.slice(0, 8)}…`;
-		this.createWebSocket = options?.createWebSocket ?? ((url) => new WebSocket(url));
+		this.createWebSocket = options?.createWebSocket ?? ((url) => new WebSocket(url, { maxPayload: MAX_INBOUND_FRAME_BYTES }));
 	}
 
 	/**
@@ -200,6 +201,21 @@ export class RelayClient extends EventEmitter {
 	}
 
 	private handleMessage(data: WebSocket.Data): void {
+		let byteLength: number;
+		if (typeof data === 'string') {
+			byteLength = Buffer.byteLength(data, 'utf8');
+		} else if (Buffer.isBuffer(data)) {
+			byteLength = data.byteLength;
+		} else if (Array.isArray(data)) {
+			byteLength = data.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+		} else {
+			byteLength = data.byteLength;
+		}
+		if (byteLength > MAX_INBOUND_FRAME_BYTES) {
+			this.log('frame-too-large', { byteLength });
+			this.emit('error', new Error(`Inbound frame exceeds ${MAX_INBOUND_FRAME_BYTES} byte limit`));
+			return;
+		}
 		let text: string;
 		if (typeof data === 'string') {
 			text = data;

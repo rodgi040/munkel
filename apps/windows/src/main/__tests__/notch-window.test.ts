@@ -8,7 +8,11 @@ const mockDisplay = {
 };
 
 mock.module('electron', () => ({
+	app: { on: () => {} },
 	BrowserWindow: class BrowserWindow {},
+	clipboard: { readImage: () => ({ isEmpty: () => true }) },
+	dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
+	ipcMain: { handle: () => {} },
 	screen: {
 		getPrimaryDisplay: () => mockDisplay,
 		getDisplayNearestPoint: () => mockDisplay,

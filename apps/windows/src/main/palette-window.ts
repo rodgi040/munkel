@@ -2,6 +2,7 @@ import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getWindowUrl } from './window-url';
+import { hardenWindowNavigation } from './window-security';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -37,7 +38,9 @@ export function createPaletteWindow(): BrowserWindow {
 	const y = Math.round((height - PALETTE_HEIGHT) / 2);
 	win.setPosition(x, y);
 
-	win.loadURL(getWindowUrl('/palette'));
+	const windowUrl = getWindowUrl('/palette');
+	hardenWindowNavigation(win, windowUrl);
+	win.loadURL(windowUrl);
 	return win;
 }
 

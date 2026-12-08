@@ -1,7 +1,8 @@
 import { describe, expect, it, afterEach } from 'bun:test';
-import { AppState } from '../session-store';
+import { AppState, validateRelayUrl } from '../session-store';
 import type { IdentityStore, PersistedState } from '../identity-store';
-import { deriveGroupKeys, sealRaw } from '../../core';
+import { deriveGroupKeys, normalizeCircleCode, sealRaw } from '../../core';
+import type { GroupSession } from '../group-session';
 
 /**
  * Minimal in-memory stand-in for `IdentityStore`, so these tests exercise
@@ -160,14 +161,14 @@ describe('AppState.loadFullImage (Plan 14 task 2)', () => {
 		joinedCode = code;
 		appStateToClean = appState;
 
-		await appState.joinCircle(code, 'ws://relay.invalid/ws');
+		await appState.joinCircle(code, 'wss://relay.invalid/ws');
 
 		const { messageKey } = await deriveGroupKeys(code);
 		const plaintext = new Uint8Array([10, 20, 30]);
 		const sealed = await sealRaw(plaintext, messageKey);
 		globalThis.fetch = (async () => new Response(sealed, { status: 200 })) as typeof fetch;
 
-		const result = await appState.loadFullImage(code, 'r2-key-1');
+		const result = await appState.loadFullImage(code, 'r2-key-1-valid-16');
 
 		expect(result).toEqual(plaintext);
 	});
@@ -179,14 +180,14 @@ describe('AppState.loadFullImage (Plan 14 task 2)', () => {
 		joinedCode = code;
 		appStateToClean = appState;
 
-		await appState.joinCircle(code, 'ws://relay.invalid/ws');
+		await appState.joinCircle(code, 'wss://relay.invalid/ws');
 
 		const { messageKey } = await deriveGroupKeys(code);
 		const plaintext = new Uint8Array([1]);
 		const sealed = await sealRaw(plaintext, messageKey);
 		globalThis.fetch = (async () => new Response(sealed, { status: 200 })) as typeof fetch;
 
-		const result = await appState.loadFullImage(`  ${code.toUpperCase()}\n`, 'r2-key-1');
+		const result = await appState.loadFullImage(`  ${code.toUpperCase()}\n`, 'r2-key-1-valid-16');
 
 		expect(result).toEqual(plaintext);
 	});
@@ -196,9 +197,76 @@ describe('AppState.loadFullImage (Plan 14 task 2)', () => {
 		const appState = new AppState(store, noop, noop);
 		const code = 'preview-delegate-left';
 
-		await appState.joinCircle(code, 'ws://relay.invalid/ws');
+		await appState.joinCircle(code, 'wss://relay.invalid/ws');
 		await appState.leaveCircle(code);
 
 		expect(await appState.loadFullImage(code, 'any-key')).toBeNull();
+	});
+});
+
+describe('validateRelayUrl', () => {
+	it('allows wss:// in both packaged and dev builds', () => {
+		expect(validateRelayUrl('wss://relay.munkel.app/ws', false)).toBe('wss://relay.munkel.app/ws');
+		expect(validateRelayUrl('wss://relay.munkel.app/ws', true)).toBe('wss://relay.munkel.app/ws');
+	});
+
+	it('allows ws:// only on loopback hosts when isDev is true', () => {
+		expect(validateRelayUrl('ws://127.0.0.1:8787', true)).toBe('ws://127.0.0.1:8787');
+		expect(validateRelayUrl('ws://localhost:8787/ws', true)).toBe('ws://localhost:8787/ws');
+		expect(validateRelayUrl('ws://[::1]:8787/ws', true)).toBe('ws://[::1]:8787/ws');
+		expect(() => validateRelayUrl('ws://127.0.0.1:8787', false)).toThrow(/wss:\/\//);
+		expect(() => validateRelayUrl('ws://relay.example.com/ws', true)).toThrow(/wss:\/\//);
+	});
+
+	it('rejects credentials, http/https, and invalid URLs', () => {
+		expect(() => validateRelayUrl('wss://user:pass@relay.munkel.app', false)).toThrow(/credentials/);
+		expect(() => validateRelayUrl('https://relay.munkel.app', false)).toThrow(/wss:\/\//);
+		expect(() => validateRelayUrl('http://127.0.0.1:8787', true)).toThrow(/wss:\/\//);
+		expect(() => validateRelayUrl('not-a-url', true)).toThrow(/Invalid relay URL/);
+	});
+});
+
+describe('AppState.restoreCircles localhost repair', () => {
+	let appState: AppState | null = null;
+
+	afterEach(async () => {
+		if (appState) {
+			for (const circle of appState.getState().circles) {
+				await appState.leaveCircle(circle.code);
+			}
+		}
+		appState = null;
+	});
+
+	it('repairs persisted localhost relay URLs to DEFAULT_RELAY_URL before validation in packaged mode', async () => {
+		const createdUrls: string[] = [];
+		const { store } = stubIdentityStore({
+			circles: [
+				{ code: 'repair-before-validate', relayUrl: 'ws://127.0.0.1:8787/ws', joinedAt: '2026-01-01T00:00:00.000Z' },
+			],
+		});
+		appState = new AppState(store, noop, noop, undefined, {
+			isDev: false,
+			createSession: async (code, relayUrl) => {
+				createdUrls.push(relayUrl);
+				return {
+					code: normalizeCircleCode(code),
+					connect: noop,
+					disconnect: noop,
+					toState: () => ({
+						code: normalizeCircleCode(code),
+						groupId: 'g-1',
+						isConnected: false,
+						members: [],
+						relayUrl,
+					}),
+				} as unknown as GroupSession;
+			},
+		});
+
+		await appState.restoreCircles();
+
+		expect(createdUrls).toHaveLength(1);
+		expect(createdUrls[0].startsWith('wss://')).toBe(true);
 	});
 });

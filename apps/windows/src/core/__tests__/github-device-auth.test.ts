@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 
 import {
 	getGitHubClientID,
@@ -6,6 +6,7 @@ import {
 	GitHubDeviceAuth,
 	type GitHubDeviceCodeGrant,
 } from '../github-device-auth';
+import { FakeTimers } from '../../test-support/fake-timers';
 
 const BASE_TIME = new Date(0);
 
@@ -310,5 +311,78 @@ describe('GitHubDeviceAuth', () => {
 			},
 		);
 		expectCommonGitHubRequest(script.requests);
+	});
+
+	it('fetchAvatar rejects non-allowlisted hosts, non-https protocols, and credentials', async () => {
+		const script = new FetchScript([]);
+		const auth = createAuth(script);
+
+		for (const badUrl of [
+			'http://avatars.githubusercontent.com/u/1',
+			'https://evil.example.com/u/1',
+			'https://avatars.githubusercontent.com.evil.com/u/1',
+			'https://user:pass@avatars.githubusercontent.com/u/1',
+			'not-a-url',
+		]) {
+			await expectGitHubError(auth.fetchAvatar(badUrl, 128), { code: 'malformed' });
+		}
+		expect(script.requests).toHaveLength(0);
+	});
+
+	it('fetchAvatar rejects responses exceeding 2 MiB via content-length or body size', async () => {
+		const script = new FetchScript([
+			{
+				status: 200,
+				body: new Uint8Array([1]),
+				headers: { 'Content-Length': String(2 * 1024 * 1024 + 1) },
+			},
+			{
+				status: 200,
+				body: new Uint8Array(2 * 1024 * 1024 + 1),
+			},
+		]);
+		const auth = createAuth(script);
+
+		await expectGitHubError(
+			auth.fetchAvatar('https://avatars.githubusercontent.com/u/1', 128),
+			{ code: 'malformed' },
+		);
+		await expectGitHubError(
+			auth.fetchAvatar('https://avatars.githubusercontent.com/u/2', 128),
+			{ code: 'malformed' },
+		);
+	});
+
+	describe('fetchAvatar timeout', () => {
+		let timers: FakeTimers | null = null;
+
+		afterEach(() => {
+			timers?.restore();
+			timers = null;
+		});
+
+		it('aborts the request when the 10s timeout fires', async () => {
+			timers = new FakeTimers();
+			timers.install();
+			let capturedSignal: AbortSignal | undefined;
+			const auth = new GitHubDeviceAuth({
+				fetch: ((_input: string | URL | Request, init?: RequestInit) => {
+					capturedSignal = init?.signal ?? undefined;
+					return new Promise<Response>((_resolve, reject) => {
+						init?.signal?.addEventListener('abort', () => {
+							reject(new Error('aborted'));
+						});
+					});
+				}) as typeof fetch,
+			});
+
+			const pending = auth.fetchAvatar('https://avatars.githubusercontent.com/u/1', 128);
+			expect(capturedSignal).toBeDefined();
+			expect(capturedSignal!.aborted).toBe(false);
+
+			timers.advance(10_000);
+			expect(capturedSignal!.aborted).toBe(true);
+			await expect(pending).rejects.toThrow('aborted');
+		});
 	});
 });

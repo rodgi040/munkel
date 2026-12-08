@@ -29,26 +29,31 @@ async function deriveBits(material: CryptoKey, info: string, bits: number): Prom
   return new Uint8Array(derived);
 }
 
-/**
- * Derive the group identity and AES-256 message key from a human-readable
- * circle code. The returned `messageKey` can be passed to {@link seal} and
- * {@link open}.
- */
 export async function deriveGroupKeys(code: string): Promise<{ groupId: string; messageKey: CryptoKey }> {
   const normalized = normalizeCircleCode(code);
   const material = await importCodeMaterial(normalized);
 
   const groupIdBytes = await deriveBits(material, 'group-id', 128);
-  const groupId = [...groupIdBytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  let groupId: string;
+  try {
+    groupId = [...groupIdBytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } finally {
+    groupIdBytes.fill(0);
+  }
 
   const messageKeyBytes = await deriveBits(material, 'message-key', 256);
-  const messageKey = await crypto.subtle.importKey(
-    'raw',
-    messageKeyBytes.buffer as ArrayBuffer,
-    'AES-GCM',
-    false,
-    ['encrypt', 'decrypt'],
-  );
+  let messageKey: CryptoKey;
+  try {
+    messageKey = await crypto.subtle.importKey(
+      'raw',
+      messageKeyBytes.buffer as ArrayBuffer,
+      'AES-GCM',
+      false,
+      ['encrypt', 'decrypt'],
+    );
+  } finally {
+    messageKeyBytes.fill(0);
+  }
 
   return { groupId, messageKey };
 }

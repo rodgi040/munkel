@@ -24,18 +24,12 @@ function sanitizePath(path: string): string {
   return path.trim();
 }
 
+export const MAX_CONTROL_LINE_BYTES = 64 * 1024;
+
 export interface ControlServer {
   close(): Promise<void>;
 }
 
-/**
- * Create a named-pipe (or Unix-domain-socket, when the path is a normal file
- * path) server for the Munkel control protocol.
- *
- * Each connection expects exactly one line of JSON (a {@link ControlRequest})
- * and receives one line of JSON (a {@link ControlResponse}) before the
- * server closes the connection.
- */
 export function createControlServer(
   pipeName: string,
   handler: (request: ControlRequest) => Promise<ControlResponse>,
@@ -43,15 +37,46 @@ export function createControlServer(
   return new Promise((resolve, reject) => {
     const server = net.createServer((socket) => {
       let buffer = '';
+      let handled = false;
       socket.setEncoding('utf8');
 
+      const rejectOversized = () => {
+        handled = true;
+        buffer = '';
+        socket.pause();
+        const errResp: ControlResponse = {
+          ok: false,
+          error: `Control request exceeds ${MAX_CONTROL_LINE_BYTES} byte limit`,
+        };
+        if (socket.writable && !socket.destroyed) {
+          socket.write(`${JSON.stringify(errResp)}\n`, () => {
+            socket.destroy();
+          });
+        } else {
+          socket.destroy();
+        }
+      };
+
       socket.on('data', async (chunk: string) => {
+        if (handled) return;
         buffer += chunk;
         const newlineIndex = buffer.indexOf('\n');
-        if (newlineIndex === -1) return;
+        if (newlineIndex === -1) {
+          if (Buffer.byteLength(buffer, 'utf8') > MAX_CONTROL_LINE_BYTES) {
+            rejectOversized();
+          }
+          return;
+        }
 
-        const line = buffer.slice(0, newlineIndex).trim();
-        buffer = buffer.slice(newlineIndex + 1);
+        const rawLine = buffer.slice(0, newlineIndex);
+        if (Buffer.byteLength(rawLine, 'utf8') > MAX_CONTROL_LINE_BYTES) {
+          rejectOversized();
+          return;
+        }
+
+        handled = true;
+        buffer = '';
+        const line = rawLine.trim();
 
         let response: ControlResponse;
         try {
@@ -64,9 +89,11 @@ export function createControlServer(
           };
         }
 
-        socket.write(`${JSON.stringify(response)}\n`, () => {
-          socket.end();
-        });
+        if (!socket.destroyed) {
+          socket.write(`${JSON.stringify(response)}\n`, () => {
+            socket.end();
+          });
+        }
       });
 
       socket.on('error', () => {
@@ -95,36 +122,57 @@ export interface ControlClient {
   close(): Promise<void>;
 }
 
-/**
- * Connect to a Munkel control server over a Windows named pipe (or a
- * Unix-domain socket, when the path is a normal file path — used by the
- * CLI tests).
- *
- * The control protocol is one request/response per connection, so every
- * call to `request` opens a fresh connection and closes it after the
- * response line arrives.
- */
 export function createControlClient(pipeName: string): Promise<ControlClient> {
   const path = sanitizePath(pipeName);
+  const activeSockets = new Set<net.Socket>();
+  let closed = false;
 
   function request(req: ControlRequest): Promise<ControlResponse> {
+    if (closed) {
+      return Promise.reject(new TransportError('Control client is closed'));
+    }
     return new Promise((resolveRequest, rejectRequest) => {
       let settled = false;
       let buffer = '';
 
       const socket = net.createConnection(path, () => {
+        if (closed) {
+          socket.destroy();
+          return;
+        }
         socket.setEncoding('utf8');
         socket.write(`${JSON.stringify(req)}\n`);
       });
+      activeSockets.add(socket);
 
-      socket.on('data', (chunk: string) => {
-        buffer += chunk;
-        const newlineIndex = buffer.indexOf('\n');
-        if (newlineIndex === -1) return;
+      const fail = (err: TransportError) => {
         if (settled) return;
         settled = true;
+        activeSockets.delete(socket);
+        socket.destroy();
+        rejectRequest(err);
+      };
 
-        const line = buffer.slice(0, newlineIndex).trim();
+      socket.on('data', (chunk: string) => {
+        if (settled) return;
+        buffer += chunk;
+        const newlineIndex = buffer.indexOf('\n');
+        if (newlineIndex === -1) {
+          if (Buffer.byteLength(buffer, 'utf8') > MAX_CONTROL_LINE_BYTES) {
+            fail(new TransportError(`Control response exceeds ${MAX_CONTROL_LINE_BYTES} byte limit`));
+          }
+          return;
+        }
+
+        const rawLine = buffer.slice(0, newlineIndex);
+        if (Buffer.byteLength(rawLine, 'utf8') > MAX_CONTROL_LINE_BYTES) {
+          fail(new TransportError(`Control response exceeds ${MAX_CONTROL_LINE_BYTES} byte limit`));
+          return;
+        }
+
+        settled = true;
+        activeSockets.delete(socket);
+        const line = rawLine.trim();
         socket.end();
         try {
           resolveRequest(JSON.parse(line) as ControlResponse);
@@ -134,12 +182,11 @@ export function createControlClient(pipeName: string): Promise<ControlClient> {
       });
 
       socket.on('error', (err) => {
-        if (settled) return;
-        settled = true;
-        rejectRequest(new TransportError(`Control request failed on ${pipeName}`, err));
+        fail(new TransportError(`Control request failed on ${pipeName}`, err));
       });
 
       socket.on('close', () => {
+        activeSockets.delete(socket);
         if (settled) return;
         settled = true;
         rejectRequest(new TransportError('Connection closed before response'));
@@ -150,7 +197,36 @@ export function createControlClient(pipeName: string): Promise<ControlClient> {
   return Promise.resolve({
     request,
     close() {
+      closed = true;
+      for (const socket of activeSockets) {
+        socket.destroy();
+      }
+      activeSockets.clear();
       return Promise.resolve();
     },
+  });
+}
+
+export function probeControlPipe(pipeName: string, timeoutMs = 500): Promise<boolean> {
+  const path = sanitizePath(pipeName);
+  if (!path) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let settled = false;
+    const socket = net.createConnection(path);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    timer.unref?.();
+
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(ok);
+    };
+
+    socket.setTimeout(timeoutMs, () => finish(false));
+    socket.once('connect', () => finish(true));
+    socket.once('error', () => finish(false));
+    socket.once('close', () => finish(false));
   });
 }

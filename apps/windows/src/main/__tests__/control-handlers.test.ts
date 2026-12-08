@@ -327,6 +327,7 @@ describe('control-handlers', () => {
 		it('routes imagePaths to sendImages with the caption as text', async () => {
 			let captured: { group: string; paths: string[]; caption: string; to?: string } | null = null;
 			const state = fakeState({
+				circles: [circle('blue-table-42', [{ memberId: 'a1', displayName: 'Alice' }])],
 				sendImages: async (group, paths, caption, to) => {
 					captured = { group, paths, caption, to };
 					return { ok: true };
@@ -344,23 +345,111 @@ describe('control-handlers', () => {
 			expect(captured!.group).toBe('blue-table-42');
 			expect(captured!.paths).toHaveLength(2);
 			expect(captured!.caption).toBe('look at this');
-			expect(captured!.to).toBe('Alice');
+			expect(captured!.to).toBe('a1');
 		});
 
-		it('rejects an image send without a circle code', async () => {
-			const state = fakeState({});
+		it('rejects an image send without a circle code or recipient', async () => {
+			const state = fakeState({
+				circles: [circle('blue-table-42', [{ memberId: 'a1', displayName: 'Alice' }])],
+			});
 			const response = await call(state, {
 				action: 'send',
 				text: 'caption',
 				imagePaths: [await makeFile('a.png')],
 			});
 			expect(response.ok).toBe(false);
-			expect(response.error).toMatch(/Image sends need a circle/);
+			expect(response.error).toMatch(/Broadcast needs a circle/);
+		});
+
+		it('resolves a unique recipient across circles when image has no group', async () => {
+			let captured: { group: string; paths: string[]; caption: string; to?: string } | null = null;
+			const state = fakeState({
+				circles: [
+					circle('blue-table-42', [{ memberId: 'a1', displayName: 'Alice' }]),
+					circle('kaffee', [{ memberId: 'b2', displayName: 'Bob' }]),
+				],
+				sendImages: async (group, paths, caption, to) => {
+					captured = { group, paths, caption, to };
+					return { ok: true };
+				},
+			});
+			const file = await makeFile('a.png');
+			const response = await call(state, {
+				action: 'send',
+				to: 'Alice',
+				text: 'shot',
+				imagePaths: [file],
+			});
+			expect(response).toEqual({ ok: true });
+			expect(captured).toEqual({
+				group: 'blue-table-42',
+				paths: [file],
+				caption: 'shot',
+				to: 'a1',
+			});
+		});
+
+		it('accepts a unique circle-code prefix for image sends', async () => {
+			let captured: { group: string; paths: string[]; caption: string; to?: string } | null = null;
+			const state = fakeState({
+				circles: [circle('blue-table-42', [{ memberId: 'a1', displayName: 'Alice' }])],
+				sendImages: async (group, paths, caption, to) => {
+					captured = { group, paths, caption, to };
+					return { ok: true };
+				},
+			});
+			const file = await makeFile('a.png');
+			const response = await call(state, {
+				action: 'send',
+				group: 'blue-table',
+				to: 'Alice',
+				imagePaths: [file],
+			});
+			expect(response).toEqual({ ok: true });
+			expect(captured).toEqual({
+				group: 'blue-table-42',
+				paths: [file],
+				caption: '',
+				to: 'a1',
+			});
+		});
+
+		it('maps "all" to broadcast (to === undefined) on circle-scoped image sends', async () => {
+			let captured: { group: string; to?: string } | null = null;
+			const state = fakeState({
+				circles: [circle('blue-table-42', [{ memberId: 'a1', displayName: 'Alice' }])],
+				sendImages: async (group, _paths, _caption, to) => {
+					captured = { group, to };
+					return { ok: true };
+				},
+			});
+			const response = await call(state, {
+				action: 'send',
+				group: 'blue-table-42',
+				to: 'all',
+				imagePaths: [await makeFile('a.png')],
+			});
+			expect(response).toEqual({ ok: true });
+			expect(captured).toEqual({ group: 'blue-table-42', to: undefined });
+		});
+
+		it('rejects "all" broadcast on image send without a circle', async () => {
+			const state = fakeState({
+				circles: [circle('blue-table-42', [{ memberId: 'a1', displayName: 'Alice' }])],
+			});
+			const response = await call(state, {
+				action: 'send',
+				to: 'all',
+				imagePaths: [await makeFile('a.png')],
+			});
+			expect(response.ok).toBe(false);
+			expect(response.error).toMatch(/Broadcast needs a circle/);
 		});
 
 		it('defers missing image files to sendImages', async () => {
 			const missingPath = join(tempDir, 'does-not-exist.png');
 			const state = fakeState({
+				circles: [circle('blue-table-42')],
 				sendImages: async (_group, paths) => {
 					expect(paths).toEqual([missingPath]);
 					return {
@@ -398,6 +487,7 @@ describe('control-handlers', () => {
 		it('defers oversized image files to sendImages using MAX_SOURCE_BYTES', async () => {
 			const bigPath = await makeFile('huge.png', 51 * 1024 * 1024);
 			const state = fakeState({
+				circles: [circle('blue-table-42')],
 				sendImages: async (_group, paths) => {
 					expect(paths).toEqual([bigPath]);
 					return {
@@ -428,6 +518,7 @@ describe('control-handlers', () => {
 			const goodPath = await makeFile('good.png');
 			const badPath = await makeFile('bad.png');
 			const state = fakeState({
+				circles: [circle('blue-table-42')],
 				sendImages: async () => ({
 					ok: true,
 					skipped: [{ path: badPath, reason: `Could not encode ${badPath}` }],
@@ -463,6 +554,7 @@ describe('control-handlers', () => {
 
 		it('passes through sendImages errors verbatim', async () => {
 			const state = fakeState({
+				circles: [circle('blue-table-42')],
 				sendImages: async () => ({
 					ok: false,
 					error: 'Could not encode C:/tmp/a.png',

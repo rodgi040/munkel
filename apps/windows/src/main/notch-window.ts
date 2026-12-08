@@ -2,6 +2,7 @@ import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getWindowUrl } from './window-url';
+import { hardenWindowNavigation } from './window-security';
 import { unfocusNotchAfterReply } from './notch-focus';
 import type { NotchMessage } from '../shared/types';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
@@ -163,7 +164,9 @@ export function createNotchWindow(): BrowserWindow {
 	const x = Math.round((width - NOTCH_WIDTH) / 2);
 	win.setPosition(x, 0);
 
-	win.loadURL(getWindowUrl('/notch'));
+	const windowUrl = getWindowUrl('/notch');
+	hardenWindowNavigation(win, windowUrl);
+	win.loadURL(windowUrl);
 	win.on('ready-to-show', () => {
 		win.setPosition(x, 0);
 	});

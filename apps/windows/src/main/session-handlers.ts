@@ -1,11 +1,13 @@
-import { app, clipboard, dialog, ipcMain, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { rmdirSync, unlinkSync } from 'node:fs';
 import { lstat, mkdtemp, readdir, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { clampMessageText } from '@munkel/shared-wire/message-limits';
 import type { AppState } from './session-store';
 import type { GitHubLoginService } from './github-login';
 import type { PresenceMonitor } from './presence-monitor';
+import type { PresenceStatus } from '../shared/types';
 import {
 	addOwnedClipboardTempPath,
 	cleanupClipboardTempPaths,
@@ -16,18 +18,64 @@ import {
 } from './clipboard-image-save';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
 
-export interface SessionHandlerOptions {
-	/**
-	 * Sender guard for the `save-clipboard-image` AND `send-images` channels
-	 * (Plan 12 P3.4 hardening): only windows that actually have an
-	 * image-compose UI — the palette and the menu — may pull images off the
-	 * user's clipboard or trigger the file-reading image-send pipeline.
-	 * `main.ts` supplies the window comparison (same posture as the
-	 * `notch-*` / launch-at-login guards, which also live in the untested
-	 * main.ts wiring). Fail-closed: without a predicate every sender is
-	 * rejected.
-	 */
+const MAX_AVATAR_DATA_CHARS = 256 * 1024;
+
+export interface SessionWindowGetters {
+	getMenuWindow: () => BrowserWindow | null;
+	getPaletteWindow: () => BrowserWindow | null;
+	getNotchWindow: () => BrowserWindow | null;
+	fromWebContents?: (sender: WebContents) => BrowserWindow | null;
+}
+
+export interface SessionSenderGuards {
+	isMenuSender: (sender: WebContents) => boolean;
 	isImagePasteSender: (sender: WebContents) => boolean;
+	isAppWindowSender: (sender: WebContents) => boolean;
+}
+
+export function createSessionSenderGuards(windows: SessionWindowGetters): SessionSenderGuards {
+	const resolveWindow = windows.fromWebContents ?? ((sender: WebContents) => BrowserWindow.fromWebContents(sender));
+	const isMenuSender = (sender: WebContents): boolean => {
+		const menu = windows.getMenuWindow();
+		return menu !== null && resolveWindow(sender) === menu;
+	};
+	const isImagePasteSender = (sender: WebContents): boolean => {
+		const win = resolveWindow(sender);
+		if (win === null) return false;
+		const menu = windows.getMenuWindow();
+		const palette = windows.getPaletteWindow();
+		return (menu !== null && win === menu) || (palette !== null && win === palette);
+	};
+	const isAppWindowSender = (sender: WebContents): boolean => {
+		const win = resolveWindow(sender);
+		if (win === null) return false;
+		const menu = windows.getMenuWindow();
+		const palette = windows.getPaletteWindow();
+		const notch = windows.getNotchWindow();
+		return (
+			(menu !== null && win === menu) ||
+			(palette !== null && win === palette) ||
+			(notch !== null && win === notch)
+		);
+	};
+	return { isMenuSender, isImagePasteSender, isAppWindowSender };
+}
+
+function isPresenceStatus(value: unknown): value is PresenceStatus {
+	return value === 'online' || value === 'dnd' || value === 'away';
+}
+
+export interface SessionHandlerOptions {
+	isImagePasteSender?: (sender: WebContents) => boolean;
+	isMenuSender?: (sender: WebContents) => boolean;
+	isAppWindowSender?: (sender: WebContents) => boolean;
+	windows?: SessionWindowGetters;
+	ipcMain?: {
+		handle: (channel: string, listener: (event: IpcMainInvokeEvent, ...args: never[]) => unknown) => void;
+	};
+	app?: {
+		on: (event: 'will-quit', listener: () => void) => void;
+	};
 }
 
 export function registerSessionHandlers(
@@ -36,15 +84,17 @@ export function registerSessionHandlers(
 	presenceMonitor: PresenceMonitor,
 	options: SessionHandlerOptions,
 ): void {
-	// Paths of clipboard temp files THIS instance created via the
-	// save-clipboard-image handler below. This set is the sole deletion
-	// authority for the post-send cleanup — a renderer-supplied path is
-	// never deleted unless it is literally one we handed out earlier (see
-	// cleanupClipboardTempPaths' doc for the full rationale).
+	const guards = options.windows ? createSessionSenderGuards(options.windows) : null;
+	const isMenuSender = options.isMenuSender ?? guards?.isMenuSender ?? (() => false);
+	const isImagePasteSender = options.isImagePasteSender ?? guards?.isImagePasteSender ?? (() => false);
+	const isAppWindowSender = options.isAppWindowSender ?? guards?.isAppWindowSender ?? (() => false);
+	const ipcMainImpl = options.ipcMain ?? ipcMain;
+	const appImpl = options.app ?? app;
+
 	const ownedClipboardTempPaths = new Set<string>();
 	const clipboardTempDir = createClipboardTempDir({ tmpdir: () => os.tmpdir(), join: path.join, mkdtemp });
 
-	app.on('will-quit', () => {
+	appImpl.on('will-quit', () => {
 		removeOwnedClipboardTempFilesSync(ownedClipboardTempPaths, clipboardTempDir.current(), {
 			unlinkSync,
 			rmdirSync,
@@ -53,39 +103,38 @@ export function registerSessionHandlers(
 		});
 	});
 
-	// Safety-net sweep of clipboard temp PNGs left over from previous
-	// sessions (crash, quit-before-send, attachment removed by hand). Only
-	// deletes files older than SWEEP_MIN_AGE_MS. See clipboard-image-save.ts
-	// for the full temp-file lifecycle (private directory, quit cleanup).
 	void sweepClipboardTempFiles({ tmpdir: () => os.tmpdir(), join: path.join, readdir, stat, lstat, unlink, rmdir });
 
-
-	ipcMain.handle(IPC_CHANNELS.JOIN_CIRCLE, async (_event, code: string, relayUrl?: string) => {
+	ipcMainImpl.handle(IPC_CHANNELS.JOIN_CIRCLE, async (event, code: string, relayUrl?: string) => {
+		if (!isMenuSender(event.sender)) {
+			console.warn('[munkel] rejected join-circle from unauthorized sender');
+			return;
+		}
 		await appState.joinCircle(code, relayUrl);
 	});
 
-	ipcMain.handle(IPC_CHANNELS.LEAVE_CIRCLE, async (_event, code: string) => {
+	ipcMainImpl.handle(IPC_CHANNELS.LEAVE_CIRCLE, async (event, code: string) => {
+		if (!isMenuSender(event.sender)) {
+			console.warn('[munkel] rejected leave-circle from unauthorized sender');
+			return;
+		}
 		await appState.leaveCircle(code);
 	});
 
-	ipcMain.handle(IPC_CHANNELS.SEND_CHAT, async (_event, code: string, text: string, to?: string) => {
+	ipcMainImpl.handle(IPC_CHANNELS.SEND_CHAT, async (event, code: string, text: string, to?: string) => {
+		if (!isAppWindowSender(event.sender)) {
+			console.warn('[munkel] rejected send-chat from unauthorized sender');
+			return { ok: false, error: 'Not allowed from this window' };
+		}
 		return appState.sendChat(code, text, to);
 	});
 
-	ipcMain.handle(IPC_CHANNELS.SEND_IMAGES, async (event, code: string, paths: string[], caption: string, to?: string) => {
-		// Same sender guard as save-clipboard-image: send-images reads
-		// arbitrary renderer-supplied file paths off disk, so only the two
-		// windows with an image-compose UI may invoke it.
-		if (!options.isImagePasteSender(event.sender)) {
+	ipcMainImpl.handle(IPC_CHANNELS.SEND_IMAGES, async (event, code: string, paths: string[], caption: string, to?: string) => {
+		if (!isImagePasteSender(event.sender)) {
 			console.warn('[munkel] rejected send-images from unauthorized sender');
 			return { ok: false, error: 'Not allowed from this window' };
 		}
 		const result = await appState.sendImages(code, paths, caption, to);
-		// A clipboard temp file's lifecycle ends with the successful send (the
-		// renderer clears its attachment list on `ok`). Only paths in the
-		// owned set — files this instance itself wrote — are ever deleted.
-		// On failure the files are kept: the renderer keeps the attachments
-		// for retry, and the startup sweep is the backstop.
 		if (result.ok) {
 			await cleanupClipboardTempPaths(paths, ownedClipboardTempPaths, {
 				unlink,
@@ -97,23 +146,56 @@ export function registerSessionHandlers(
 		return result;
 	});
 
-	ipcMain.handle(IPC_CHANNELS.UPDATE_PROFILE, async (_event, displayName: string, avatar?: string) => {
-		appState.updateIdentity(avatar === undefined ? { displayName } : { displayName, avatar });
+	ipcMainImpl.handle(IPC_CHANNELS.UPDATE_PROFILE, async (event, displayName: unknown, avatar?: unknown) => {
+		if (!isMenuSender(event.sender)) {
+			console.warn('[munkel] rejected update-profile from unauthorized sender');
+			return;
+		}
+		if (typeof displayName !== 'string') {
+			console.warn('[munkel] rejected update-profile with non-string displayName');
+			return;
+		}
+		if (avatar !== undefined && (typeof avatar !== 'string' || avatar.length > MAX_AVATAR_DATA_CHARS)) {
+			console.warn('[munkel] rejected update-profile with invalid avatar');
+			return;
+		}
+		const safeDisplayName = clampMessageText(displayName);
+		appState.updateIdentity(avatar === undefined ? { displayName: safeDisplayName } : { displayName: safeDisplayName, avatar });
 	});
 
-	ipcMain.handle(IPC_CHANNELS.SET_PRESENCE_STATUS, async (_event, status: 'online' | 'dnd' | 'away') => {
+	ipcMainImpl.handle(IPC_CHANNELS.SET_PRESENCE_STATUS, async (event, status: unknown) => {
+		if (!isMenuSender(event.sender)) {
+			console.warn('[munkel] rejected set-presence-status from unauthorized sender');
+			return;
+		}
+		if (!isPresenceStatus(status)) {
+			console.warn('[munkel] rejected set-presence-status with invalid status');
+			return;
+		}
 		presenceMonitor.chooseStatus(status);
 	});
 
-	ipcMain.handle(IPC_CHANNELS.SET_RELAY_URL, async (_event, code: string, relayUrl: string) => {
+	ipcMainImpl.handle(IPC_CHANNELS.SET_RELAY_URL, async (event, code: string, relayUrl: string) => {
+		if (!isMenuSender(event.sender)) {
+			console.warn('[munkel] rejected set-relay-url from unauthorized sender');
+			return;
+		}
 		await appState.setRelayUrl(code, relayUrl);
 	});
 
-	ipcMain.handle(IPC_CHANNELS.GET_STATE, async () => {
+	ipcMainImpl.handle(IPC_CHANNELS.GET_STATE, async (event) => {
+		if (!isAppWindowSender(event.sender)) {
+			console.warn('[munkel] rejected get-state from unauthorized sender');
+			throw new Error('Not allowed from this window');
+		}
 		return appState.getState();
 	});
 
-	ipcMain.handle(IPC_CHANNELS.SELECT_IMAGES, async () => {
+	ipcMainImpl.handle(IPC_CHANNELS.SELECT_IMAGES, async (event) => {
+		if (!isImagePasteSender(event.sender)) {
+			console.warn('[munkel] rejected select-images from unauthorized sender');
+			return undefined;
+		}
 		const result = await dialog.showOpenDialog({
 			properties: ['openFile', 'multiSelections'],
 			filters: [
@@ -124,18 +206,8 @@ export function registerSessionHandlers(
 		return result.canceled ? undefined : result.filePaths;
 	});
 
-	// Clipboard image paste (Plan 12 P3.4). Reads the OS clipboard's image via
-	// Electron's native `clipboard` module (no permission prompt — unlike
-	// `navigator.clipboard.read()`, which is unreliable in these small
-	// focus-light BrowserWindows) and saves it to a temp PNG file, returning
-	// its path. The renderer pushes that path into the same `imagePaths`
-	// array `selectImages` already fills, so the pasted image flows through
-	// the *existing* `sendImages(paths)` pipeline — including its
-	// imageCodec size/type limits. Validation (decoded-pixel cap before the
-	// PNG encode/write) and the temp-file lifecycle live in the testable
-	// `clipboard-image-save.ts`; only the Electron wiring is here.
-	ipcMain.handle(IPC_CHANNELS.SAVE_CLIPBOARD_IMAGE, async (event) => {
-		if (!options.isImagePasteSender(event.sender)) {
+	ipcMainImpl.handle(IPC_CHANNELS.SAVE_CLIPBOARD_IMAGE, async (event) => {
+		if (!isImagePasteSender(event.sender)) {
 			console.warn('[munkel] rejected save-clipboard-image from unauthorized sender');
 			return null;
 		}
@@ -145,20 +217,23 @@ export function registerSessionHandlers(
 			join: path.join,
 			writeFile: (file, data) => writeFile(file, data, { mode: 0o600 }),
 		});
-		// Register the path as owned by this instance — the ONLY way a path
-		// becomes eligible for the post-send cleanup deletion above. Bounded
-		// FIFO cap (see addOwnedClipboardTempPath) so repeated
-		// paste-without-send over a long-running session can't grow this set
-		// unbounded.
 		if (tempPath) addOwnedClipboardTempPath(ownedClipboardTempPaths, tempPath);
 		return tempPath;
 	});
 
-	ipcMain.handle(IPC_CHANNELS.GITHUB_LOGOUT, async () => {
+	ipcMainImpl.handle(IPC_CHANNELS.GITHUB_LOGOUT, async (event) => {
+		if (!isMenuSender(event.sender)) {
+			console.warn('[munkel] rejected github-logout from unauthorized sender');
+			return;
+		}
 		githubLoginService.logoutGitHub();
 	});
 
-	ipcMain.handle(IPC_CHANNELS.FETCH_FULL_IMAGE, async (_event, code: string, r2Key: string) => {
+	ipcMainImpl.handle(IPC_CHANNELS.FETCH_FULL_IMAGE, async (event, code: string, r2Key: string) => {
+		if (!isAppWindowSender(event.sender)) {
+			console.warn('[munkel] rejected fetch-full-image from unauthorized sender');
+			return { ok: false, error: 'Not allowed from this window' };
+		}
 		const result = await appState.fetchFullImage(code, r2Key);
 		if (!result.ok) return result;
 		return { ok: true, data: Buffer.from(result.data).toString('base64'), mime: result.mime };

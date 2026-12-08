@@ -119,16 +119,12 @@ function normalizePresenceStatus(value: unknown): PresenceStatus {
   return 'online';
 }
 
-/**
- * Build an image-album payload. The full images are uploaded to R2
- * separately; only the `items[]` pointers travel through the relay.
- */
 export function encodeImage(
   items: ImageItem[],
   caption: string,
   sentAt: Date = new Date(),
 ): ImagePayload {
-  return { kind: 'image', items, caption, sentAt: sentAt.toISOString() };
+  return { kind: 'image', items, caption: clampMessageText(caption), sentAt: sentAt.toISOString() };
 }
 
 /**

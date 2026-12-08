@@ -45,6 +45,8 @@ interface GitHubDeviceAuthOptions {
 const GITHUB_DEVICE_CODE_URL = 'https://github.com/login/device/code';
 const GITHUB_ACCESS_TOKEN_URL = 'https://github.com/login/oauth/access_token';
 const GITHUB_USER_URL = 'https://api.github.com/user';
+const MAX_AVATAR_RESPONSE_BYTES = 2 * 1024 * 1024;
+const AVATAR_FETCH_TIMEOUT_MS = 10_000;
 
 export class GitHubDeviceAuth {
 	private readonly clientID: string;
@@ -149,22 +151,53 @@ export class GitHubDeviceAuth {
 	}
 
 	async fetchAvatar(url: string, pixelSize: number): Promise<Uint8Array> {
-		const sizedUrl = new URL(url);
+		let sizedUrl: URL;
+		try {
+			sizedUrl = new URL(url);
+		} catch {
+			throw new GitHubAuthErrorResponse('malformed');
+		}
+		if (
+			sizedUrl.protocol !== 'https:' ||
+			sizedUrl.host !== 'avatars.githubusercontent.com' ||
+			sizedUrl.username ||
+			sizedUrl.password
+		) {
+			throw new GitHubAuthErrorResponse('malformed');
+		}
 		sizedUrl.searchParams.append('s', String(pixelSize));
 
-		const response = await this.fetchImpl(sizedUrl.toString(), {
-			cache: 'no-store',
-			headers: {
-				'User-Agent': 'munkel',
-			},
-		});
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), AVATAR_FETCH_TIMEOUT_MS);
+		try {
+			const response = await this.fetchImpl(sizedUrl.toString(), {
+				cache: 'no-store',
+				headers: {
+					'User-Agent': 'munkel',
+				},
+				signal: controller.signal,
+			});
 
-		if (!response.ok) {
-			throw new GitHubAuthErrorResponse('http', response.status);
+			if (!response.ok) {
+				throw new GitHubAuthErrorResponse('http', response.status);
+			}
+
+			const contentLength = response.headers.get('content-length');
+			if (contentLength !== null) {
+				const declared = Number(contentLength);
+				if (Number.isFinite(declared) && declared > MAX_AVATAR_RESPONSE_BYTES) {
+					throw new GitHubAuthErrorResponse('malformed');
+				}
+			}
+
+			const bytes = await response.arrayBuffer();
+			if (bytes.byteLength > MAX_AVATAR_RESPONSE_BYTES) {
+				throw new GitHubAuthErrorResponse('malformed');
+			}
+			return new Uint8Array(bytes);
+		} finally {
+			clearTimeout(timer);
 		}
-
-		const bytes = await response.arrayBuffer();
-		return new Uint8Array(bytes);
 	}
 
 	private async postForm(url: string, entries: Array<[string, string]>): Promise<Record<string, unknown>> {
