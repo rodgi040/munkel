@@ -75,17 +75,30 @@ with anything sensitive.
   with macOS `word-word-NN` convenience codes such as `blue-table-42`); the
   code never leaves the clients, and the relay only ever sees the derived
   `groupId`.
-- **On-screen surfaces are excluded from screen capture.** Every window that
-  shows message content or channel codes (notch panel, menu popover, command
-  palette) is excluded from screen capture by setting `NSWindow.sharingType =
-  .none`, applied by the `CaptureExclusion` view
-  (`apps/macos/Sources/MunkelApp/CaptureExclusion.swift`). They stay visible on
-  the physical display but are hidden from the legacy CoreGraphics path (the
-  system screenshot tools and older recorders) and from ScreenCaptureKit on
-  macOS ≤ 15.3. Known limitation: on macOS 15.4+ Apple changed display
-  compositing so that ScreenCaptureKit full-display capture can ignore
-  `sharingType = .none`, so exclusion is best-effort against modern SCK display
-  recorders.
+- **On-screen surfaces are excluded from screen capture.**
+  - **macOS:** Every window that shows message content or channel codes (notch
+    panel, menu popover, command palette) sets `NSWindow.sharingType = .none`,
+    applied by `CaptureExclusion`
+    (`apps/macos/Sources/MunkelApp/CaptureExclusion.swift`). They stay visible
+    on the physical display but are hidden from the legacy CoreGraphics path and
+    from ScreenCaptureKit on macOS ≤ 15.3 (on macOS 15.4+ ScreenCaptureKit
+    full-display capture can ignore `.none`).
+  - **Windows:** All three `BrowserWindow`s (menu, notch, palette) call
+    `win.setContentProtection(true)` on creation (`WDA_EXCLUDEFROMCAPTURE` on
+    Windows 10 2004+, `WDA_MONITOR` black-window fallback on older versions;
+    `apps/windows/src/main/content-protection.ts`). Dev builds (`!app.isPackaged`)
+    offer an opt-in `Allow in screenshots` toggle (on/off only — Windows has no
+    `.readOnly` mode); packaged release builds never allow disabling protection.
+- **Window navigation lockdown & local IPC isolation (Windows).** All three
+  Electron `BrowserWindow`s enforce `setWindowOpenHandler(() => ({ action: 'deny' }))`
+  and `will-navigate` origin/file-path checks
+  (`apps/windows/src/main/window-security.ts`). Privileged IPC handlers validate
+  calling window identity (`notchWindow` cannot access file pickers, clipboard
+  image temp files, or channel/settings mutations), `r2Key` inputs match
+  `BLOB_KEY_REGEX`, `open-external-url` permits `http:`/`https:` URLs only
+  (rejecting credentials, control characters, and UNC paths), and the local
+  CLI control pipe (pipe name published in `%LOCALAPPDATA%\Munkel\control.pipe`)
+  uses a fail-closed per-launch randomized pipe name with a 64 KiB line cap.
 - **Ephemerality by design.** With no message history, no message persistence
   in the relay, and a short-TTL blob bucket, there is no chat log to leak; what
   you missed while offline is simply gone.
@@ -129,9 +142,9 @@ followed by adversaries that are explicitly out of scope.
 | Adversary | Mitigation |
 |---|---|
 | **Passive network or relay observer** (anyone watching the wire or running the relay) | Payloads are end-to-end encrypted with AES-256-GCM on-device; the relay only sees the derived `groupId`, member IDs, sizes, and timing — never plaintext or the channel code. Image blobs in R2 are opaque ciphertext with a short TTL. |
-| **Screen capture / screen sharing** (Zoom, Teams, screenshots, recorders) | Notch panel, menu popover, and command palette set `NSWindow.sharingType = .none` via `CaptureExclusion`, so message content and channel codes are hidden from captured frames while staying visible on the physical display. This is reliable on the legacy capture path and on ScreenCaptureKit through macOS 15.3; full-display SCK capture on macOS 15.4+ can bypass it. |
+| **Screen capture / screen sharing** (Zoom, Teams, screenshots, recorders) | macOS sets `NSWindow.sharingType = .none` via `CaptureExclusion` (reliable on legacy capture and SCK ≤ 15.3; full-display SCK on 15.4+ can bypass it). Windows calls `setContentProtection(true)` (`WDA_EXCLUDEFROMCAPTURE` on Windows 10 2004+). |
 | **A malicious or curious channel member** | Limited by design: the message key is shared, so a member can read channel traffic. The relay enforces targeted delivery for direct messages, and there is no message history for a member to exfiltrate after the fact. To exclude someone, rotate to a new channel code. |
-| **A lost or unlocked device** | No message history is stored and no GitHub token is persisted (the token is RAM-only and discarded after one profile fetch). What remains locally is the profile and channel settings described under **Local data** in `PRIVACY.md` (macOS UserDefaults; Windows `%APPDATA%\munkel`); ephemerality limits what can be recovered from the device. |
+| **A lost or unlocked device** | No message history is stored and no GitHub token is persisted (the token is RAM-only and discarded after one profile fetch). On macOS, settings live in UserDefaults. On Windows, in `%APPDATA%\munkel\state.json` (`version: 4`), channel codes (`codeEnc`) and `localSalt` (`localSaltEnc`) are encrypted at rest with DPAPI (`safeStorage`) when available (falling back to plaintext `code` / `localSalt` with a logged warning `[identity] encryption unavailable` if `safeStorage` is unavailable or fails) and indexed by a locally salted `HMAC-SHA256` `codeTag` (no `groupId` on disk); pasted clipboard images use a short-lived private `%TEMP%\munkel-clipboard-dir-*` folder deleted immediately on attachment removal (`discard-clipboard-image`), after successful send, on `will-quit`, or via the 1 h startup sweep. |
 
 ### Out of scope
 
@@ -165,11 +178,13 @@ users, because there are no external user accounts anywhere in Munkel:
   the Homebrew tap; the relay (`relay.munkel.app`) routes WebSocket traffic by
   derived `groupId` with no login. None of these authenticate external users
   with passwords.
-- **GitHub sign-in.** "Sign in with GitHub" in the macOS app uses the GitHub
-  OAuth device flow with empty scope. The access token is used once to fetch
-  `GET /user`, kept in memory only (an ephemeral `URLSession`), and then
-  discarded — it is never written to disk
-  (`apps/macos/Sources/MunkelKit/GitHubDeviceAuth.swift`). The app stores only
+- **GitHub sign-in.** "Sign in with GitHub" in both the macOS app
+  (`apps/macos/Sources/MunkelKit/GitHubDeviceAuth.swift`) and the Windows app
+  (`apps/windows/src/core/github-device-auth.ts`) uses the GitHub OAuth device
+  flow with empty scope. The access token is used once in memory only to fetch
+  `GET /user`, downloads the avatar (Windows enforces `https:` +
+  `avatars.githubusercontent.com`, a 2 MiB cap, and a 10 s timeout), and is then
+  discarded — it is never written to disk or sent over IPC. The app stores only
   a display name and a downscaled avatar locally; no password or token is
   retained.
 

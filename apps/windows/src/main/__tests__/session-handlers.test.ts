@@ -1,42 +1,26 @@
-import { beforeAll, describe, expect, it, mock } from 'bun:test';
-import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from 'electron';
+import { afterEach, describe, expect, it } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { BrowserWindow, IpcMainInvokeEvent, NativeImage, WebContents } from 'electron';
 import { MAX_MESSAGE_CHARS } from '@munkel/shared-wire/message-limits';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
+import { createSessionSenderGuards, registerSessionHandlers } from '../session-handlers';
 import type { AppState } from '../session-store';
 import type { GitHubLoginService } from '../github-login';
 import type { PresenceMonitor } from '../presence-monitor';
 
-const mockDisplay = {
-	workArea: { x: 0, y: 0, width: 1920, height: 1040 },
-	workAreaSize: { width: 1440 },
-};
+const cleanups: Array<() => void> = [];
 
-let createSessionSenderGuards!: typeof import('../session-handlers').createSessionSenderGuards;
-let registerSessionHandlers!: typeof import('../session-handlers').registerSessionHandlers;
-
-beforeAll(async () => {
-	mock.module('electron', () => ({
-		app: { on: () => {} },
-		BrowserWindow: class BrowserWindow {},
-		clipboard: { readImage: () => ({ isEmpty: () => true }) },
-		dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
-		ipcMain: { handle: () => {} },
-		Menu: { buildFromTemplate: () => ({}) },
-		nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
-		Tray: class MockTray {},
-		screen: {
-			getPrimaryDisplay: () => mockDisplay,
-			getDisplayNearestPoint: () => mockDisplay,
-			getAllDisplays: () => [mockDisplay],
-		},
-	}));
-	const mod = await import('../session-handlers');
-	createSessionSenderGuards = mod.createSessionSenderGuards;
-	registerSessionHandlers = mod.registerSessionHandlers;
+afterEach(() => {
+	while (cleanups.length > 0) {
+		cleanups.pop()?.();
+	}
 });
 
-function createHarness() {
+function createHarness(options?: { clipboardImage?: NativeImage }) {
 	const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
+	const willQuitListeners: Array<() => void> = [];
+	const createdTempDirs = new Set<string>();
 	const calls = {
 		joinCircle: [] as Array<{ code: string; relayUrl?: string }>,
 		leaveCircle: [] as string[],
@@ -119,6 +103,12 @@ function createHarness() {
 		},
 	} as unknown as PresenceMonitor;
 
+	const defaultClipboardImage = {
+		isEmpty: () => true,
+		getSize: () => ({ width: 0, height: 0 }),
+		toPNG: () => new Uint8Array(),
+	} as unknown as NativeImage;
+
 	registerSessionHandlers(appState, githubLoginService, presenceMonitor, {
 		windows,
 		ipcMain: {
@@ -127,14 +117,35 @@ function createHarness() {
 			},
 		},
 		app: {
-			on: () => {},
+			on: (_event, listener) => {
+				willQuitListeners.push(listener);
+			},
+		},
+		dialog: {
+			showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+		},
+		clipboard: {
+			readImage: () => options?.clipboardImage ?? defaultClipboardImage,
 		},
 	});
 
-	const invoke = (channel: string, sender: WebContents, ...args: unknown[]) => {
+	cleanups.push(() => {
+		for (const listener of willQuitListeners) {
+			listener();
+		}
+		for (const dir of createdTempDirs) {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	const invoke = async (channel: string, sender: WebContents, ...args: unknown[]) => {
 		const handler = handlers.get(channel);
 		if (!handler) throw new Error(`Missing handler for ${channel}`);
-		return handler({ sender } as IpcMainInvokeEvent, ...args);
+		const result = await handler({ sender } as IpcMainInvokeEvent, ...args);
+		if (channel === IPC_CHANNELS.SAVE_CLIPBOARD_IMAGE && typeof result === 'string') {
+			createdTempDirs.add(path.dirname(result));
+		}
+		return result;
 	};
 
 	return {
@@ -222,6 +233,26 @@ describe('session-handlers sender guards & validation', () => {
 			ok: true,
 		});
 		expect(h.calls.sendImages).toHaveLength(2);
+	});
+
+	it('saves a clipboard image and deletes it on authorized DISCARD_CLIPBOARD_IMAGE roundtrip', async () => {
+		const fakeImage = {
+			isEmpty: () => false,
+			getSize: () => ({ width: 2, height: 2 }),
+			toPNG: () => new Uint8Array([137, 80, 78, 71]),
+		} as unknown as NativeImage;
+		const h = createHarness({ clipboardImage: fakeImage });
+
+		const savedPath = await h.invoke(IPC_CHANNELS.SAVE_CLIPBOARD_IMAGE, h.menuSender);
+		expect(typeof savedPath).toBe('string');
+		expect(fs.existsSync(savedPath as string)).toBe(true);
+
+		const discarded = await h.invoke(IPC_CHANNELS.DISCARD_CLIPBOARD_IMAGE, h.paletteSender, savedPath);
+		expect(discarded).toBe(true);
+		expect(fs.existsSync(savedPath as string)).toBe(false);
+
+		const secondDiscard = await h.invoke(IPC_CHANNELS.DISCARD_CLIPBOARD_IMAGE, h.menuSender, savedPath);
+		expect(secondDiscard).toBe(false);
 	});
 
 	it('allows FETCH_FULL_IMAGE from menu, palette, and notch windows while rejecting foreign senders', async () => {

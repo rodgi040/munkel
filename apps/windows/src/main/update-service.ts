@@ -14,10 +14,6 @@ export interface UpdateService {
 	confirmInstall: () => { ok: boolean };
 	cancelInstall: () => { ok: boolean };
 	dispose: () => void;
-	// Auto-update "Check Automatically" toggle (Plan 12 P3.7). Starts/stops
-	// the 24h periodic check loop; the manual `check()` above always works
-	// regardless of this setting, mirroring macOS's Sparkle
-	// `automaticallyChecksForUpdates` (which only gates *automatic* checks).
 	setAutoCheckEnabled: (enabled: boolean) => void;
 }
 
@@ -145,7 +141,6 @@ class UpdateServiceImpl implements UpdateService {
 			.checkForUpdates()
 			.catch((error: unknown) => {
 				console.error('[update-service] checkForUpdates rejected:', error);
-				// Errors are also emitted via the 'error' event; keep the state in sync.
 				this.setPhase('error', { error: userMessageForError(error) });
 			})
 			.finally(() => {
@@ -256,14 +251,6 @@ class UpdateServiceImpl implements UpdateService {
 }
 
 function defaultIsDev(): boolean {
-	// Fail-safe default (Plan 13 review): a caller that omits `isDev` gets the
-	// SAFE branch — `false` — so no dev / auto-check special-casing kicks in by
-	// accident. This deliberately does NOT read `process.env.NODE_ENV`, which is
-	// spoofable by any launcher (the env-var gate bug class). In production the
-	// real value flows in from `main.ts`, which passes `isDev = !app.isPackaged`.
-	// This module stays electron-free (dependency-injected `isDev`) so it remains
-	// testable in a Node/Bun environment without Electron binaries — hence it
-	// cannot read `app.isPackaged` itself here.
 	return false;
 }
 
@@ -280,9 +267,6 @@ export function initUpdateService(
 	let autoUpdater = options.autoUpdater;
 	if (!autoUpdater) {
 		try {
-			// Accessing the module getter constructs a platform updater and
-			// validates `app.getVersion()` — throws ERR_UPDATER_INVALID_VERSION
-			// when dist/package.json is missing (dev cold start) or "0.0".
 			autoUpdater = defaultAutoUpdater as AppUpdater;
 		} catch (err) {
 			console.error('[update-service] autoUpdater unavailable:', err);
@@ -290,8 +274,6 @@ export function initUpdateService(
 		}
 	}
 	const isDev = options.isDev ?? defaultIsDev();
-	// Defaults to `true` — today's unconditional-check behavior — for any
-	// caller that doesn't pass a persisted preference (e.g. existing tests).
 	const autoCheckEnabled = options.autoCheckEnabled ?? true;
 	const schedule = options.schedule ?? defaultSchedule;
 	const clearSchedule = options.clearSchedule ?? defaultClearSchedule;
@@ -300,15 +282,11 @@ export function initUpdateService(
 	if (!isDev && autoCheckEnabled) {
 		service.check();
 	}
-	// startPeriodicCheck() no-ops on its own when dev-mode or auto-check is
-	// disabled (the constructor already stored autoCheckEnabled), so no
-	// conditional or setAutoCheckEnabled() round-trip is needed here.
 	service.startPeriodicCheck();
 
 	return service;
 }
 
-/** Dev/test fallback when electron-updater cannot construct (invalid app version). */
 class NoopUpdateService implements UpdateService {
 	constructor(private readonly send: UpdateSend) {
 		this.send({ phase: 'idle' });

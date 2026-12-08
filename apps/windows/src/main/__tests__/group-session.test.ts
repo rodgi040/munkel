@@ -56,6 +56,7 @@ describe('GroupSession', () => {
 	let serverSocket: WebSocket | null = null;
 	let connected: Promise<WebSocket> = new Promise(() => {});
 	const sessions: GroupSession[] = [];
+	const tempDirs: string[] = [];
 	const memberId = 'windows-member';
 
 	beforeEach(() => {
@@ -63,13 +64,16 @@ describe('GroupSession', () => {
 		connected = new Promise(() => {});
 	});
 
-	afterEach(() => {
+	afterEach(async () => {
 		for (const session of sessions) {
 			session.disconnect();
 		}
 		sessions.length = 0;
 		server?.close();
 		server = null;
+		for (const dir of tempDirs.splice(0)) {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 
 	async function createSession(
@@ -874,6 +878,7 @@ describe('GroupSession', () => {
 		const code = 'parallel-album';
 
 		const tempDir = await mkdtemp(join(tmpdir(), 'munkel-sendimages-'));
+		tempDirs.push(tempDir);
 		const path1 = join(tempDir, 'a.png');
 		const path2 = join(tempDir, 'b.png');
 		await writeFile(path1, 'not-a-valid-image-1');

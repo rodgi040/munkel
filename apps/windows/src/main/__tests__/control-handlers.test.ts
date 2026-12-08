@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, truncate, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { buildControlHandler, type ControlAppState } from '../control-handlers';
@@ -314,14 +314,13 @@ describe('control-handlers', () => {
 			await rm(tempDir, { recursive: true, force: true });
 		});
 
-		async function makeFile(name: string, size = 0): Promise<string> {
-			const path = join(tempDir, name);
-			if (size > 0) {
-				await writeFile(path, Buffer.alloc(size));
-			} else {
-				await writeFile(path, '');
+		async function makeFile(name: string, bytes = 0): Promise<string> {
+			const filePath = join(tempDir, name);
+			await writeFile(filePath, '');
+			if (bytes > 0) {
+				await truncate(filePath, bytes);
 			}
-			return path;
+			return filePath;
 		}
 
 		it('routes imagePaths to sendImages with the caption as text', async () => {

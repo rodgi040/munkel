@@ -5,7 +5,6 @@ export type StatePushTarget = {
 	send(channel: string, payload: unknown): void;
 };
 
-/** Push `state-update` to every renderer window that needs circle/identity state. */
 export function broadcastStateUpdate(
 	update: StateUpdate,
 	targets: {

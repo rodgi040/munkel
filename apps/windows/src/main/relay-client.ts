@@ -15,17 +15,8 @@ export function createRelayWebSocket(
 	return new WebSocketCtor(url, { maxPayload: MAX_INBOUND_FRAME_BYTES });
 }
 
-/**
- * Reconnecting WebSocket client for one group relay.
- *
- * Emits:
- *  - `frame`      when a server message arrives.
- *  - `disconnected` when the socket closes and a reconnect will be attempted.
- *  - `error`      on socket errors or unparseable frames.
- */
 export class RelayClient extends EventEmitter {
 	private readonly url: string;
-	/** Same as `url` but with the member UUID masked, safe to log. */
 	private readonly logUrl: string;
 	private readonly groupId: string;
 	private readonly createWebSocket: (url: string) => WebSocket;
@@ -50,16 +41,10 @@ export class RelayClient extends EventEmitter {
 		this.createWebSocket = options?.createWebSocket ?? ((url) => createRelayWebSocket(url, options?.webSocketCtor));
 	}
 
-	/**
-	 * Structured stderr logging (no npm dep). Visible in the dev terminal
-	 * because `dev.mjs` inherits stdio, so the relay connection lifecycle is
-	 * diagnosable — the whole point of Phase 0 for the presence bug.
-	 */
 	private log(event: string, data: Record<string, unknown> = {}): void {
 		try {
 			console.error(`[relay] ${event}`, JSON.stringify({ url: this.logUrl, ...data }));
 		} catch {
-			// Never let logging break the socket lifecycle.
 		}
 	}
 
@@ -81,7 +66,6 @@ export class RelayClient extends EventEmitter {
 			try {
 				this.socket.close();
 			} catch {
-				// Ignore close errors.
 			}
 			this.socket = null;
 		}
@@ -122,10 +106,6 @@ export class RelayClient extends EventEmitter {
 			socket.on('error', (err: Error) => {
 				this.log('socket-error', { message: err.message });
 				this.emit('error', err);
-				// `ws` can emit 'error' WITHOUT a following 'close'. If we only
-				// reconnected from the close handler (the old behaviour) the client
-				// could stall forever holding a dead, non-open socket with no retry
-				// scheduled — a silent-offline root-cause candidate (H-C).
 				this.handleConnectionLost(socket);
 			});
 
@@ -143,23 +123,16 @@ export class RelayClient extends EventEmitter {
 		}
 	}
 
-	/**
-	 * Idempotently transition to "reconnecting" for `socket`. Safe to call from
-	 * BOTH the 'error' and 'close' handlers (and if both fire): the current-socket
-	 * guard runs the teardown + a single `scheduleReconnect` exactly once per
-	 * socket, and `scheduleReconnect` is itself a no-op while a timer is armed.
-	 */
 	private handleConnectionLost(
 		socket: WebSocket,
 		closeInfo: { code?: number; reason?: string } = {},
 	): void {
-		if (!this.running || this.socket !== socket) return; // already handled, superseded, or stopped
+		if (!this.running || this.socket !== socket) return;
 		this.socket = null;
 		this.stopPing();
 		try {
 			socket.terminate();
 		} catch {
-			// Socket may already be closed; terminate is best-effort cleanup.
 		}
 		if (this.running) {
 			this.emit('disconnected');

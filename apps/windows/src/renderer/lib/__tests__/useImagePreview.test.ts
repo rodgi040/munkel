@@ -2,50 +2,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
 import React from 'react';
 import { create, act } from 'react-test-renderer';
 import { useImagePreview } from '../useImagePreview';
-
-/**
- * Minimal fake timer, mirroring the one in `useNotchLifecycle.test.ts` — the
- * 180ms first-show debounce (`PREVIEW_DEBOUNCE_MS`) must be advanced
- * deterministically rather than via a real `setTimeout` wait.
- */
-class FakeTimers {
-	private now = 0;
-	private nextId = 1;
-	private readonly timers = new Map<number, { at: number; callback: () => void }>();
-	private readonly original = {
-		setTimeout: globalThis.setTimeout,
-		clearTimeout: globalThis.clearTimeout,
-	};
-
-	install(): void {
-		globalThis.setTimeout = ((callback: () => void, delay?: number) => {
-			const id = this.nextId++;
-			this.timers.set(id, { at: this.now + Math.max(0, Number(delay ?? 0)), callback });
-			return id as unknown as ReturnType<typeof setTimeout>;
-		}) as typeof setTimeout;
-		globalThis.clearTimeout = ((id: ReturnType<typeof setTimeout>) => {
-			this.timers.delete(Number(id));
-		}) as typeof clearTimeout;
-	}
-
-	advance(ms: number): void {
-		const target = this.now + ms;
-		while (true) {
-			const next = [...this.timers.entries()].sort((a, b) => a[1].at - b[1].at)[0];
-			if (!next || next[1].at > target) break;
-			this.timers.delete(next[0]);
-			this.now = next[1].at;
-			next[1].callback();
-		}
-		this.now = target;
-	}
-
-	restore(): void {
-		this.timers.clear();
-		globalThis.setTimeout = this.original.setTimeout;
-		globalThis.clearTimeout = this.original.clearTimeout;
-	}
-}
+import { FakeTimers } from '../../../test-support/fake-timers';
 
 function renderHook<T>(useHook: () => T) {
 	const result = { current: null as T };

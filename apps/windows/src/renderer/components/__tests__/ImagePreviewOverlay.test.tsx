@@ -7,13 +7,24 @@ describe('ImagePreviewOverlay', () => {
 	let tree: ReactTestRenderer | null = null;
 	const hadWindow = 'window' in globalThis;
 	const originalWindow = (globalThis as { window?: unknown }).window;
+	let resizeListeners: Array<() => void> = [];
+	let removedListeners: Array<() => void> = [];
 
 	beforeEach(() => {
+		resizeListeners = [];
+		removedListeners = [];
 		(globalThis as { window: unknown }).window = {
 			innerWidth: 1200,
 			innerHeight: 800,
-			addEventListener: () => {},
-			removeEventListener: () => {},
+			addEventListener: (type: string, fn: () => void) => {
+				if (type === 'resize') resizeListeners.push(fn);
+			},
+			removeEventListener: (type: string, fn: () => void) => {
+				if (type === 'resize') {
+					removedListeners.push(fn);
+					resizeListeners = resizeListeners.filter((existing) => existing !== fn);
+				}
+			},
 		};
 	});
 
@@ -111,5 +122,38 @@ describe('ImagePreviewOverlay', () => {
 
 		expect(tree!.root.findByProps({ 'data-testid': 'image-preview-fail' })).toBeTruthy();
 		expect(tree!.root.findAllByProps({ 'data-testid': 'image-preview-spinner' })).toHaveLength(0);
+	});
+
+	it('updates card size on window resize and removes the resize listener on unmount', () => {
+		act(() => {
+			tree = create(
+				<ImagePreviewOverlay
+					previewImageID="resize-1"
+					image={{ id: 'resize-1', thumb: 'THUMB', width: 2000, height: 1000 }}
+					fullDataBase64={null}
+					failed={false}
+					notchHeight={40}
+				/>,
+			);
+		});
+
+		expect(resizeListeners).toHaveLength(1);
+		const card = () => tree!.root.findByProps({ className: 'image-preview-card' });
+		expect(card().props.style).toEqual({ width: 1120, height: 560 });
+
+		(globalThis as { window: { innerWidth: number; innerHeight: number } }).window.innerWidth = 600;
+		(globalThis as { window: { innerWidth: number; innerHeight: number } }).window.innerHeight = 400;
+		act(() => {
+			resizeListeners[0]!();
+		});
+		expect(card().props.style).toEqual({ width: 520, height: 260 });
+
+		const registered = resizeListeners[0]!;
+		act(() => {
+			tree!.unmount();
+		});
+		tree = null;
+		expect(removedListeners).toEqual([registered]);
+		expect(resizeListeners).toHaveLength(0);
 	});
 });

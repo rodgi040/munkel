@@ -4,7 +4,6 @@ export type ReplyRecipientResult =
 	| { ok: true; to?: string }
 	| { ok: false; error: string };
 
-/** Resolve the wire `to` field for a notch inline reply. Fail-closed for private replies. */
 export function resolveReplyRecipient(
 	message: NotchMessage,
 	replyPrivate: boolean,

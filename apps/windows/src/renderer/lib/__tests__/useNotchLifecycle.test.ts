@@ -31,6 +31,8 @@ function createClipboard() {
 	};
 }
 
+const activeUnmounts = new Set<() => void>();
+
 function renderHook<T>(useHook: () => T) {
 	const result = { current: null as T };
 	function TestComponent() {
@@ -38,7 +40,12 @@ function renderHook<T>(useHook: () => T) {
 		return null;
 	}
 	const root = create(React.createElement(TestComponent));
-	return { result, unmount: () => root.unmount() };
+	const unmount = () => {
+		activeUnmounts.delete(unmount);
+		root.unmount();
+	};
+	activeUnmounts.add(unmount);
+	return { result, unmount };
 }
 
 function renderHookStrict<T>(useHook: () => T) {
@@ -48,7 +55,12 @@ function renderHookStrict<T>(useHook: () => T) {
 		return null;
 	}
 	const root = create(React.createElement(React.StrictMode, null, React.createElement(TestComponent)));
-	return { result, unmount: () => root.unmount() };
+	const unmount = () => {
+		activeUnmounts.delete(unmount);
+		root.unmount();
+	};
+	activeUnmounts.add(unmount);
+	return { result, unmount };
 }
 
 function iso(ms: number): string {
@@ -83,7 +95,13 @@ describe('useNotchLifecycle', () => {
 		(globalThis as any).navigator = { clipboard };
 	});
 
-	afterEach(() => {
+	afterEach(async () => {
+		for (const unmount of [...activeUnmounts]) {
+			await act(async () => {
+				unmount();
+			});
+		}
+		activeUnmounts.clear();
 		timers.restore();
 		delete (globalThis as any).window;
 		delete (globalThis as any).navigator;
@@ -320,18 +338,12 @@ describe('useNotchLifecycle', () => {
 	});
 
 	it('external reopen opens full view', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
 		let reopenCallback: (() => void) | null = null;
-		(globalThis as any).window = {
-			electronAPI: {
-				...electronApi,
-				onNotchReopen: (cb: () => void) => {
-					reopenCallback = cb;
-					return () => {};
-				},
-			},
+		electronApi.onNotchReopen = (cb: () => void) => {
+			reopenCallback = cb;
+			return () => {};
 		};
+		const { result } = renderHook(useNotchLifecycle);
 
 		await act(async () => {
 			result.current.onNotchMessage(makeMessage());
@@ -346,21 +358,13 @@ describe('useNotchLifecycle', () => {
 	});
 
 	it('external hide collapses UI and closes reply', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
 		let hideCallback: (() => void) | null = null;
 		const onNotchHide = () => {};
-		(globalThis as any).window = {
-			electronAPI: {
-				...electronApi,
-				onNotchHide: (cb: () => void) => {
-					hideCallback = cb;
-					return () => {};
-				},
-			},
+		electronApi.onNotchHide = (cb: () => void) => {
+			hideCallback = cb;
+			return () => {};
 		};
 
-		// Render a new instance with the onNotchHide option so the listener is wired.
 		const { result: result2 } = renderHook(() => useNotchLifecycle({ onNotchHide }));
 
 		await act(async () => {

@@ -2,46 +2,7 @@ import { describe, expect, it, afterEach, beforeEach } from 'bun:test';
 import React from 'react';
 import { create, act } from 'react-test-renderer';
 import { TickerText } from '../TickerText';
-
-/**
- * Deterministic fake timer, mirroring the one already proven safe in
- * NotchWidget.test.tsx (same package/pattern) — scoped locally so it can
- * never leak into other test files.
- */
-class FakeTimers {
-	private now = 0;
-	private nextId = 1;
-	private readonly timers = new Map<number, { fn: () => void; time: number }>();
-	private readonly original = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
-
-	install() {
-		globalThis.setTimeout = ((fn: () => void, delay = 0) => {
-			const id = this.nextId++;
-			this.timers.set(id, { fn, time: this.now + delay });
-			return id;
-		}) as typeof setTimeout;
-		globalThis.clearTimeout = ((id: number | undefined) => {
-			if (id !== undefined) this.timers.delete(id);
-		}) as typeof clearTimeout;
-	}
-
-	restore() {
-		globalThis.setTimeout = this.original.setTimeout;
-		globalThis.clearTimeout = this.original.clearTimeout;
-	}
-
-	advance(ms: number) {
-		this.now += ms;
-		const due = [...this.timers.entries()]
-			.filter(([, timer]) => timer.time <= this.now)
-			.sort((a, b) => a[1].time - b[1].time);
-		for (const [id, timer] of due) {
-			if (!this.timers.has(id)) continue;
-			this.timers.delete(id);
-			timer.fn();
-		}
-	}
-}
+import { FakeTimers } from '../../../test-support/fake-timers';
 
 /** Same mock object serves both the container-div and text-span refs — each
  * reads a different property off it (`clientWidth` vs `scrollWidth`). */

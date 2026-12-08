@@ -1,36 +1,25 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import type { BrowserWindow } from 'electron';
 import { FakeTimers } from '../../test-support/fake-timers';
+import { showPalette, hidePalette, getPalettePosition, positionPaletteWindow, type PaletteWindowDeps } from '../palette-window';
 
 const mockDisplay = {
 	id: 1,
 	workArea: { x: 0, y: 0, width: 1920, height: 1040 },
-	workAreaSize: { width: 1440, height: 1040 },
 };
 
 const secondaryDisplay = {
 	id: 2,
 	workArea: { x: 1920, y: 40, width: 2560, height: 1400 },
-	workAreaSize: { width: 2560, height: 1400 },
 };
 
-mock.module('electron', () => ({
-	app: { on: () => {} },
-	BrowserWindow: class BrowserWindow {},
-	clipboard: { readImage: () => ({ isEmpty: () => true }) },
-	dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
-	ipcMain: { handle: () => {} },
-	Menu: { buildFromTemplate: () => ({}) },
-	nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
-	Tray: class MockTray {},
+const paletteDeps: Pick<PaletteWindowDeps, 'screen'> = {
 	screen: {
 		getPrimaryDisplay: () => mockDisplay,
 		getDisplayNearestPoint: () => mockDisplay,
 		getAllDisplays: () => [mockDisplay, secondaryDisplay],
 	},
-}));
-
-const { showPalette, hidePalette, getPalettePosition, positionPaletteWindow } = await import('../palette-window');
+};
 
 function createMockPaletteWindow() {
 	const calls: string[] = [];
@@ -110,11 +99,11 @@ describe('palette-window', () => {
 	});
 
 	it('getPalettePosition centers 640x440 inside display.workArea', () => {
-		expect(getPalettePosition(mockDisplay as unknown as Electron.Display)).toEqual({
+		expect(getPalettePosition(mockDisplay)).toEqual({
 			x: Math.round(0 + (1920 - 640) / 2),
 			y: Math.round(0 + (1040 - 440) / 2),
 		});
-		expect(getPalettePosition(secondaryDisplay as unknown as Electron.Display)).toEqual({
+		expect(getPalettePosition(secondaryDisplay)).toEqual({
 			x: Math.round(1920 + (2560 - 640) / 2),
 			y: Math.round(40 + (1400 - 440) / 2),
 		});
@@ -128,12 +117,12 @@ describe('palette-window', () => {
 			setPosition: (x: number, y: number) => positions.push([x, y]),
 		};
 
-		positionPaletteWindow(win as unknown as BrowserWindow, 2);
+		positionPaletteWindow(win as unknown as BrowserWindow, 2, paletteDeps);
 		expect(positions).toEqual([[Math.round(1920 + (2560 - 640) / 2), Math.round(40 + (1400 - 440) / 2)]]);
 
 		destroyed = true;
-		positionPaletteWindow(win as unknown as BrowserWindow, 1);
-		positionPaletteWindow(null, 1);
+		positionPaletteWindow(win as unknown as BrowserWindow, 1, paletteDeps);
+		positionPaletteWindow(null, 1, paletteDeps);
 		expect(positions).toHaveLength(1);
 	});
 });

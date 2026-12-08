@@ -1,4 +1,4 @@
-import { app, ipcMain, BrowserWindow, session, Tray, globalShortcut, safeStorage, dialog, screen, shell } from 'electron';
+import { app, ipcMain, BrowserWindow, session, Tray, Menu, nativeImage, clipboard, globalShortcut, safeStorage, dialog, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createMenuWindow, showMenuWindow, toggleMenuWindow } from './menu-window';
@@ -98,6 +98,17 @@ let githubLoginActive = false;
 const isDev = !app.isPackaged;
 const allowFakeInjector = process.env.NODE_ENV === 'development' && !app.isPackaged;
 
+const notchWindowDeps = {
+	screen,
+	createWindow: (options: Electron.BrowserWindowConstructorOptions) => new BrowserWindow(options),
+};
+const paletteWindowDeps = notchWindowDeps;
+const trayDeps = {
+	nativeImage,
+	createTray: (icon: Electron.NativeImage) => new Tray(icon),
+	buildMenuFromTemplate: (template: Electron.MenuItemConstructorOptions[]) => Menu.buildFromTemplate(template),
+};
+
 let reapplyPersistedContentProtection: () => void = () => {};
 
 function makeMenuWindow(): BrowserWindow {
@@ -123,7 +134,7 @@ function ensureMenuWindow(): BrowserWindow {
 
 function ensureNotchWindow(): BrowserWindow {
 	if (!notchWindow || notchWindow.isDestroyed()) {
-		notchWindow = createNotchWindow(() => activeAppState?.getPreferredDisplayId() ?? null);
+		notchWindow = createNotchWindow(() => activeAppState?.getPreferredDisplayId() ?? null, notchWindowDeps);
 		startupMark('window.notch.created');
 		reapplyPersistedContentProtection();
 	}
@@ -132,7 +143,7 @@ function ensureNotchWindow(): BrowserWindow {
 
 function ensurePaletteWindow(): BrowserWindow {
 	if (!paletteWindow || paletteWindow.isDestroyed()) {
-		paletteWindow = createPaletteWindow(() => activeAppState?.getPreferredDisplayId() ?? null);
+		paletteWindow = createPaletteWindow(() => activeAppState?.getPreferredDisplayId() ?? null, paletteWindowDeps);
 		startupMark('window.palette.created');
 		reapplyPersistedContentProtection();
 	}
@@ -149,7 +160,7 @@ function togglePalette() {
 		hidePalette(win);
 	} else {
 		whenWindowReady(win, () => {
-			positionPaletteWindow(win, activeAppState?.getPreferredDisplayId() ?? null);
+			positionPaletteWindow(win, activeAppState?.getPreferredDisplayId() ?? null, paletteWindowDeps);
 			showPalette(win);
 		});
 	}
@@ -186,7 +197,7 @@ function pushGitHubLoginState(state: import('../shared/types').GitHubLoginState)
 }
 
 function pushUpdateState(state: UpdateState): void {
-	setTrayUpdateBadge(tray, state.phase);
+	setTrayUpdateBadge(tray, state.phase, trayDeps);
 	menuWindow?.webContents.send(PUSH_CHANNELS.UPDATE_STATE, state);
 	paletteWindow?.webContents.send(PUSH_CHANNELS.UPDATE_STATE, state);
 }
@@ -205,7 +216,7 @@ app.whenReady().then(async () => {
 			showPalette: () => {
 				const win = ensurePaletteWindow();
 				whenWindowReady(win, () => {
-					positionPaletteWindow(win, activeAppState?.getPreferredDisplayId() ?? null);
+					positionPaletteWindow(win, activeAppState?.getPreferredDisplayId() ?? null, paletteWindowDeps);
 					showPalette(win);
 				});
 			},
@@ -221,7 +232,7 @@ app.whenReady().then(async () => {
 						fakeNotchInjectorRunning: () => fakeNotchInjector?.isRunning() ?? false,
 					}
 				: {}),
-		});
+		}, trayDeps);
 		startupMark('tray');
 	} catch (err) {
 		console.error('[munkel] failed to create tray icon:', err);
@@ -260,10 +271,10 @@ app.whenReady().then(async () => {
 	const repositionWindowsForDisplay = () => {
 		const preferredDisplayId = appState.getPreferredDisplayId();
 		if (notchWindow && !notchWindow.isDestroyed()) {
-			repositionNotchWindow(notchWindow, preferredDisplayId);
+			repositionNotchWindow(notchWindow, preferredDisplayId, notchWindowDeps);
 		}
 		if (paletteWindow && !paletteWindow.isDestroyed()) {
-			positionPaletteWindow(paletteWindow, preferredDisplayId);
+			positionPaletteWindow(paletteWindow, preferredDisplayId, paletteWindowDeps);
 		}
 	};
 	repositionWindowsForDisplay();
@@ -306,7 +317,12 @@ app.whenReady().then(async () => {
 			getMenuWindow: () => menuWindow,
 			getPaletteWindow: () => paletteWindow,
 			getNotchWindow: () => notchWindow,
+			fromWebContents: (sender) => BrowserWindow.fromWebContents(sender),
 		},
+		ipcMain,
+		app,
+		dialog,
+		clipboard,
 	});
 
 	updateService = initUpdateService(pushUpdateState, { isDev, autoCheckEnabled: persisted.autoUpdateCheck });
@@ -323,7 +339,7 @@ app.whenReady().then(async () => {
 		showPalette: () => {
 			const win = ensurePaletteWindow();
 			whenWindowReady(win, () => {
-				positionPaletteWindow(win, appState.getPreferredDisplayId());
+				positionPaletteWindow(win, appState.getPreferredDisplayId(), paletteWindowDeps);
 				showPalette(win);
 			});
 		},
@@ -341,7 +357,7 @@ app.whenReady().then(async () => {
 		setNotchPreviewActive: (active) => {
 			setPreviewActive(active);
 			try {
-				setNotchPreviewActive(notchWindow, active);
+				setNotchPreviewActive(notchWindow, active, notchWindowDeps);
 			} finally {
 				syncNotchMouseInteractiveState(notchWindow);
 			}

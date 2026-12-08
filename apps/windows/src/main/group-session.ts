@@ -325,7 +325,7 @@ export class GroupSession {
 			const message = err instanceof PayloadError ? err.message : 'Could not seal message';
 			return { ok: false, error: message };
 		}
-		const wireOk = this.send({ type: 'send', payload: sealed, to }, to);
+		const wireOk = this.send({ type: 'send', payload: sealed, to });
 		return wireOk
 			? { ok: true }
 			: { ok: false, error: 'Circle offline — message not sent.' };
@@ -341,7 +341,7 @@ export class GroupSession {
 		};
 	}
 
-	private send(message: ClientMessage, _to?: string): boolean {
+	private send(message: ClientMessage): boolean {
 		return this.relayClient.send(message);
 	}
 

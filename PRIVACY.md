@@ -17,10 +17,11 @@ codes.
 
 ## GitHub login
 
-The macOS app uses GitHub OAuth device flow to import a display name and avatar.
-The token is requested with empty scope, used to fetch the profile once, and not
-stored by Munkel. GitHub still records the OAuth authorization in the user's
-GitHub account settings.
+Both the macOS and Windows apps use the GitHub OAuth device flow to import a
+display name and avatar (optional on Windows). The token is requested with empty
+scope, used to fetch the profile once in main-process RAM, and not stored by
+Munkel. GitHub still records the OAuth authorization in the user's GitHub
+account settings.
 
 Avatars are shared with channel members as the GitHub avatar URL, not as image
 bytes through the relay: each member's app fetches the avatar directly from
@@ -49,11 +50,27 @@ remains in UserDefaults until you remove the domain manually (for example
 
 ### Windows
 
-The app writes persisted state to `%APPDATA%\munkel\state.json` (roaming
-application data). Stored values include member ID, display name, downscaled
-avatar, GitHub login, presence status, joined channel codes and per-channel
-relay URLs, launch-at-login preference, auto-update "Check Automatically"
-preference, and the rebindable global hotkey (default `Ctrl+Shift+M`).
+The app writes persisted state to `%APPDATA%\munkel\state.json` (version 4,
+roaming application data). Stored values include `memberId`, `displayName`,
+downscaled `avatar`, `githubLogin`, `presenceStatus`, joined channel codes and
+`localSalt` encrypted at rest with Windows DPAPI (`safeStorage` `codeEnc` and
+`localSaltEnc`) when available (falling back to plaintext `code` / `localSalt`
+with a logged warning `[identity] encryption unavailable` if `safeStorage` is
+unavailable or fails), locally salted `HMAC-SHA256` `codeTag`s, per-channel
+`relayUrl`, `launchAtLogin`, `autoUpdateCheck`, `paletteHotkey` (default
+`Ctrl+Shift+M`), `allowInScreenshots` (effective in dev builds only),
+`showOwnNotchMessages` (default `true`), `preferredDisplayId`, and
+`lastPaletteChannel` / `lastPaletteMember`. If `state.json` is unreadable on
+startup, it is preserved as `state.json.corrupt` (or a timestamped
+`state.json.corrupt-<timestamp>` backup so existing backups are never
+overwritten) before resetting to defaults.
+
+**Clipboard temp files (transient exception):** Clipboard images pasted via
+`Ctrl+V` in the Menu or Quick-Send Palette are written temporarily as PNG files
+inside `%TEMP%\munkel-clipboard-dir-*` so they can flow through the album encoder.
+Owned files are deleted immediately when removed from attachments
+(`discard-clipboard-image`), after a successful send, on app quit (`will-quit`),
+or by a 1-hour startup sweep.
 
 **Uninstall:** Uninstalling Munkel through Windows Settings or the Start Menu
 uninstaller removes the `%APPDATA%\munkel` directory, including joined channels

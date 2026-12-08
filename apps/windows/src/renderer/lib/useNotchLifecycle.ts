@@ -18,7 +18,6 @@ export interface NotchHistoryEntry extends NotchMessage {
 export type NotchUiState = 'collapsed' | 'open';
 
 const HOVER_LEAVE_DELAY_MS = 150;
-/** Failsafe when Windows drops mouseleave under click-through. */
 export const HOVER_CEILING_MS = 8_000;
 const EMPTY_HIDE_DELAY_MS = 350;
 const COPY_FEEDBACK_MS = 1_500;
@@ -39,8 +38,6 @@ export interface UseNotchLifecycleReturn {
 	replyOpen: boolean;
 	replyingTo: string | null;
 	copiedId: string | null;
-	/** Unread indicator dot (Plan 12 P3.3): true once the current message has
-	 * retracted without the user ever hovering or opening a reply for it. */
 	unread: boolean;
 	openReply: (entry: NotchHistoryEntry) => void;
 	closeReply: () => void;
@@ -226,7 +223,6 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		};
 	}, [newest?.id]);
 
-	// Prune history every second so old entries drop after 60 s.
 	useEffect(() => {
 		const pruneTimer = setInterval(() => {
 			setHistory((current) => {
@@ -237,7 +233,6 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		return () => clearInterval(pruneTimer);
 	}, []);
 
-	// Main-process push listeners that affect lifecycle state.
 	useEffect(() => {
 		const removeShow = window.electronAPI.onNotchShow(() => {
 			cancelHoverLeave();
@@ -282,10 +277,6 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		return () => clearTimeout(ceiling);
 	}, [ui, replyOpen, phase]);
 
-	// Hide the notch window once the buffer has been empty briefly.
-	// NOTE: This is intentionally NOT gated on `ui`. On Windows the renderer
-	// may never receive a `mouseleave` after `setIgnoreMouseEvents(true, { forward: true })`,
-	// which would keep the UI stuck and prevent the notch from ever hiding.
 	useEffect(() => {
 		if (history.length > 0) return;
 		const emptyTimer = setTimeout(() => {
@@ -294,7 +285,6 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		return () => clearTimeout(emptyTimer);
 	}, [history.length]);
 
-	// Hover-leave and copy-feedback timer cleanup.
 	useEffect(() => {
 		return () => {
 			if (leaveHoverTimer.current) {
@@ -308,7 +298,6 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		};
 	}, []);
 
-	// Reset copied feedback after COPY_FEEDBACK_MS.
 	useEffect(() => {
 		if (!copiedId) return;
 		if (copyFeedbackTimer.current) {

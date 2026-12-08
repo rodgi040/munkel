@@ -13,9 +13,6 @@ export class CryptoError extends Error {
   }
 }
 
-/**
- * Import the normalized group code as raw HKDF input-keying material.
- */
 async function importCodeMaterial(code: string): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', encoder.encode(code), 'HKDF', false, ['deriveBits']);
 }
@@ -69,27 +66,15 @@ function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
   return combined;
 }
 
-/** Bridge Node/Bun `Uint8Array<ArrayBufferLike>` to DOM `BufferSource`. */
 function asBufferSource(data: Uint8Array): BufferSource {
   return data as unknown as BufferSource;
 }
 
-/**
- * Encrypt a plaintext payload with AES-256-GCM under the given message key.
- *
- * Returns `base64(nonce[12] ‖ ciphertext ‖ tag[16])`.
- */
 export async function seal(plaintext: string | Uint8Array, messageKey: CryptoKey): Promise<string> {
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   return sealWithNonce(plaintext, messageKey, nonce);
 }
 
-/**
- * Deterministic seal for cross-platform interop tests (Swift ↔ Windows).
- * Production code should use {@link seal} with a random nonce.
- *
- * Returns `base64(nonce[12] ‖ ciphertext ‖ tag[16])`.
- */
 export async function sealWithNonce(
   plaintext: string | Uint8Array,
   messageKey: CryptoKey,
@@ -120,11 +105,6 @@ export async function sealRaw(plaintext: Uint8Array, messageKey: CryptoKey): Pro
   }
 }
 
-/**
- * Inverse of {@link sealRaw}: takes raw `nonce ‖ ciphertext ‖ tag` bytes
- * and returns the decrypted plaintext bytes. Used for the R2 blob receive
- * path.
- */
 export async function openRaw(payload: Uint8Array, messageKey: CryptoKey): Promise<Uint8Array> {
   if (payload.length < 12 + 16) {
     throw new CryptoError('Payload is too short to contain a nonce and tag');
@@ -143,9 +123,6 @@ export async function openRaw(payload: Uint8Array, messageKey: CryptoKey): Promi
   }
 }
 
-/**
- * Decrypt a sealed payload and return the UTF-8 plaintext string.
- */
 export async function open(payload: string, messageKey: CryptoKey): Promise<string> {
   let combined: Uint8Array;
   try {
