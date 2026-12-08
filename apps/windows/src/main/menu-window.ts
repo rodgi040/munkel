@@ -2,6 +2,7 @@ import { BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getWindowUrl } from './window-url';
+import { hardenWindowNavigation } from './window-security';
 import { shouldReopenMenu } from './menu-dismiss';
 import { debugMenu } from './logger';
 
@@ -36,7 +37,9 @@ export function createMenuWindow(opts: { isDismissSuppressed?: () => boolean } =
 	win.setContentProtection(true);
 	win.setAlwaysOnTop(true, 'pop-up-menu');
 
-	win.loadURL(getWindowUrl('/menu'));
+	const windowUrl = getWindowUrl('/menu');
+	hardenWindowNavigation(win, windowUrl);
+	win.loadURL(windowUrl);
 
 	// Click-away-to-dismiss: hide when focus leaves the menu, unless a dismissal
 	// is suppressed (native picker open, GitHub login active, dev DevTools open).

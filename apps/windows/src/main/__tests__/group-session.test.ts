@@ -994,7 +994,7 @@ describe('GroupSession.loadFullImage (Plan 14 task 2 — download+openRaw path)'
 	});
 
 	async function createSession(code: string): Promise<GroupSession> {
-		return GroupSession.create(code, 'ws://relay.invalid/ws', 'windows-member', { displayName: 'Windows User' }, {
+		return GroupSession.create(code, 'wss://relay.invalid/ws', 'windows-member', { displayName: 'Windows User' }, {
 			onStateChange: () => {},
 			onChat: () => {},
 			onNotch: () => {},
@@ -1011,7 +1011,7 @@ describe('GroupSession.loadFullImage (Plan 14 task 2 — download+openRaw path)'
 		const sealed = await sealRaw(plaintext, messageKey);
 		globalThis.fetch = (async () => new Response(sealed, { status: 200 })) as typeof fetch;
 
-		const result = await session.loadFullImage('r2-key-abc');
+		const result = await session.loadFullImage('r2-key-abc-valid16');
 
 		expect(result).toEqual(plaintext);
 	});
@@ -1022,7 +1022,7 @@ describe('GroupSession.loadFullImage (Plan 14 task 2 — download+openRaw path)'
 
 		globalThis.fetch = (async () => new Response('not found', { status: 404 })) as typeof fetch;
 
-		const result = await session.loadFullImage('missing-key');
+		const result = await session.loadFullImage('missing-key-00000');
 
 		expect(result).toBeNull();
 	});
@@ -1035,7 +1035,7 @@ describe('GroupSession.loadFullImage (Plan 14 task 2 — download+openRaw path)'
 			throw new Error('ECONNREFUSED');
 		}) as typeof fetch;
 
-		const result = await session.loadFullImage('any-key');
+		const result = await session.loadFullImage('any-key-00000000');
 
 		expect(result).toBeNull();
 	});
@@ -1049,7 +1049,7 @@ describe('GroupSession.loadFullImage (Plan 14 task 2 — download+openRaw path)'
 		const sealedWithWrongKey = await sealRaw(new Uint8Array([9, 9, 9]), wrongKey);
 		globalThis.fetch = (async () => new Response(sealedWithWrongKey, { status: 200 })) as typeof fetch;
 
-		const result = await session.loadFullImage('any-key');
+		const result = await session.loadFullImage('any-key-00000000');
 
 		expect(result).toBeNull();
 	});
@@ -1060,9 +1060,24 @@ describe('GroupSession.loadFullImage (Plan 14 task 2 — download+openRaw path)'
 
 		globalThis.fetch = (async () => new Response(new Uint8Array(0), { status: 200 })) as typeof fetch;
 
-		const result = await session.loadFullImage('any-key');
+		const result = await session.loadFullImage('any-key-00000000');
 
 		expect(result).toBeNull();
+	});
+
+	test('rejects malformed r2Key in loadFullImage and fetchFullImage without fetching', async () => {
+		const code = 'preview-malformed-key';
+		const session = await createSession(code);
+		let called = false;
+		globalThis.fetch = (async () => {
+			called = true;
+			return new Response(new Uint8Array([1]), { status: 200 });
+		}) as typeof fetch;
+
+		expect(await session.loadFullImage('../etc/passwd-000')).toBeNull();
+		await expect(session.fetchFullImage('../etc/passwd-000')).rejects.toThrow(/Invalid r2Key/);
+		expect(await session.loadFullImage('short')).toBeNull();
+		expect(called).toBe(false);
 	});
 });
 

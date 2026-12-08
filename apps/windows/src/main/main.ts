@@ -1,4 +1,4 @@
-import { app, ipcMain, BrowserWindow, IpcMainInvokeEvent, Tray, globalShortcut, safeStorage } from 'electron';
+import { app, ipcMain, BrowserWindow, session, Tray, globalShortcut, safeStorage } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createMenuWindow, showMenuWindow, toggleMenuWindow } from './menu-window';
@@ -28,7 +28,6 @@ import {
 	type HoverCopyWindowLike,
 } from './hover-copy-shortcut';
 import { registerPaletteHotkey, rebindPaletteHotkey } from './palette-hotkey';
-import { DEFAULT_PALETTE_HOTKEY } from '../shared/accelerator';
 import { IdentityStore } from './identity-store';
 import { createSafeStorageCodec } from './safe-storage-codec';
 import { applyLaunchAtLogin, setLaunchAtLoginPreference } from './login-item';
@@ -36,17 +35,19 @@ import { applyContentProtection } from './content-protection';
 import { deriveGroupKeys } from '@munkel/shared-wire/crypto';
 import { AppState } from './session-store';
 import { registerSessionHandlers } from './session-handlers';
+import { registerWindowHandlers } from './window-handlers';
+import { installRendererCsp } from './window-security';
 import { GitHubLoginService } from './github-login';
 import { PresenceMonitor } from './presence-monitor';
 import { ElectronIdleTimeSource } from './electron-idle-source';
 import { buildControlHandler } from './control-handlers';
 import { createControlServer } from '@munkel/shared-wire/transport';
-import { buildPipeName, generatePipeName, getControlPipePath, writeControlPipeName } from '@munkel/shared-wire/control';
+import { generatePipeName, getControlPipePath, writeControlPipeName } from '@munkel/shared-wire/control';
 import { broadcastStateUpdate } from './broadcast-state';
 import { isDismissSuppressed, isGitHubLoginActive } from './menu-dismiss';
 import { initUpdateService } from './update-service';
-import type { NotchMessage, UpdateState, WindowType } from '../shared/types';
-import { IPC_CHANNELS, PUSH_CHANNELS } from '../shared/ipc-channels';
+import type { NotchMessage, UpdateState } from '../shared/types';
+import { PUSH_CHANNELS } from '../shared/ipc-channels';
 
 // Plan 15 (Startup performance) — startup marks (stderr so they show next to
 // Electron logs). Suppress with MUNKEL_STARTUP_MARKS=0.
@@ -93,6 +94,7 @@ let notchWindow: BrowserWindow | null = null;
 let paletteWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let controlServer: { close(): Promise<void> } | null = null;
+let controlPipeName: string | null = null;
 let updateService: ReturnType<typeof initUpdateService> | null = null;
 let fakeNotchInjector: ReturnType<typeof createFakeNotchInjector> | null = null;
 let hoverCopyController: ReturnType<typeof createHoverCopyController> | null = null;
@@ -201,14 +203,6 @@ app.on('second-instance', () => {
 	showMenuWindow(ensureMenuWindow());
 });
 
-function getWindowType(sender: Electron.WebContents): WindowType {
-	const win = BrowserWindow.fromWebContents(sender);
-	if (win === menuWindow) return 'menu';
-	if (win === notchWindow) return 'notch';
-	if (win === paletteWindow) return 'palette';
-	return 'menu';
-}
-
 function togglePalette() {
 	const win = ensurePaletteWindow();
 	if (win.isVisible()) {
@@ -258,6 +252,7 @@ function pushUpdateState(state: UpdateState): void {
 
 app.whenReady().then(async () => {
 	startupMark('whenReady');
+	installRendererCsp(session.defaultSession, process.env.VITE_DEV_SERVER_URL);
 
 	// Plan 15 Phase 1 — fake-notch injector uses `showNotchMessage` (which
 	// lazily ensures the notch window), so it can be constructed before any
@@ -393,240 +388,119 @@ app.whenReady().then(async () => {
 		: null;
 
 	registerSessionHandlers(appState, githubLoginService, presenceMonitor, {
-		// Only the two windows with a paste UI may pull images off the user's
-		// clipboard via save-clipboard-image (Plan 12 P3.4 hardening); the
-		// notch renders remote message content and must never read it.
-		isImagePasteSender: (sender) => {
-			const win = BrowserWindow.fromWebContents(sender);
-			return win !== null && (win === paletteWindow || win === menuWindow);
+		windows: {
+			getMenuWindow: () => menuWindow,
+			getPaletteWindow: () => paletteWindow,
+			getNotchWindow: () => notchWindow,
 		},
 	});
 
-	// Auto-update service. Packaged builds check on launch and every 24h when
-	// the persisted "Check Automatically" preference (Plan 12 P3.7) allows
-	// it; dev always skips. Manual "Check for Updates…" always works.
 	updateService = initUpdateService(pushUpdateState, { isDev, autoCheckEnabled: persisted.autoUpdateCheck });
 
-	// Register IPC before the control pipe. Windows/menu renderers invoke
-	// channels as soon as they load; awaiting the control server first can
-	// leave those invokes without handlers (e.g. a hung Win32 pipe path on
-	// non-Windows hosts).
-	ipcMain.handle(IPC_CHANNELS.GET_WINDOW_TYPE, (event: IpcMainInvokeEvent) => getWindowType(event.sender));
-	ipcMain.handle(IPC_CHANNELS.HIDE_WINDOW, (event: IpcMainInvokeEvent) => {
-		BrowserWindow.fromWebContents(event.sender)?.hide();
-	});
-	ipcMain.handle(IPC_CHANNELS.SHOW_PALETTE, () => {
-		const win = ensurePaletteWindow();
-		whenWindowReady(win, () => showPalette(win));
-	});
-	ipcMain.handle(IPC_CHANNELS.TOGGLE_MENU, () => toggleMenuWindow(ensureMenuWindow()));
-	ipcMain.handle(IPC_CHANNELS.MENU_PICKER_STATE, (_event, open: boolean) => {
-		// Renderer signals when a native picker (recipient <select>) is open so its
-		// focus-stealing popup doesn't blur-dismiss the menu mid-selection.
-		pickerOpen = !!open;
-	});
-	ipcMain.handle(IPC_CHANNELS.QUIT_APP, () => app.quit());
-	ipcMain.handle(IPC_CHANNELS.NOTCH_BEGIN_REPLY, (event) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== notchWindow) return;
-		focusNotchForReply(notchWindow);
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_END_REPLY, (event) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== notchWindow) return;
-		unfocusNotchAfterReply(notchWindow);
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_INTERACTIVE, (event, interactive: boolean) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== notchWindow) return;
-		setNotchInteractive(!!interactive);
-		syncNotchMouseInteractiveState(notchWindow);
-		// Going click-through means the renderer may never get a mouseleave
-		// for the pointer that armed the hover-copy shortcut — force-disarm.
-		handleNotchSetInteractive(hoverCopyController, !!interactive);
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_EMPTY, (event) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== notchWindow) return;
-		requestNotchHide(notchWindow);
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_RESIZE, (event, contentHeight: number) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== notchWindow) return;
-		resizeNotchToContent(notchWindow, contentHeight);
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_HOVER_COPY, (event, active: boolean) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== notchWindow) {
-			console.warn('[munkel] rejected notch-set-hover-copy from non-notch sender');
-			return false;
-		}
-		// Returns false when arming failed (OS shortcut registration), so the
-		// renderer can turn the feature off instead of assuming it is armed.
-		return hoverCopyController?.setActive(!!active) ?? false;
-	});
-	// Image Quick-Look overlay (Plan 14). Main-owned download+decrypt so the
-	// renderer never sees `messageKey` — same sender-guard posture as the
-	// other notch-only channels above.
-	ipcMain.handle(IPC_CHANNELS.NOTCH_LOAD_FULL_IMAGE, async (event, group: string, r2Key: string) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== notchWindow) {
-			console.warn('[munkel] rejected notch-load-full-image from non-notch sender');
-			return { ok: false };
-		}
-		const bytes = await appState.loadFullImage(group, r2Key);
-		if (!bytes) return { ok: false };
-		return { ok: true, data: Buffer.from(bytes).toString('base64') };
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_PREVIEW_ACTIVE, (event, active: boolean) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== notchWindow) return;
-		setPreviewActive(!!active);
-		try {
-			setNotchPreviewActive(notchWindow, !!active);
-		} finally {
+	registerWindowHandlers({
+		windows: {
+			getMenuWindow: () => menuWindow,
+			getPaletteWindow: () => paletteWindow,
+			getNotchWindow: () => notchWindow,
+			fromWebContents: (sender) => BrowserWindow.fromWebContents(sender),
+		},
+		ipcMain,
+		isDev,
+		showPalette: () => {
+			const win = ensurePaletteWindow();
+			whenWindowReady(win, () => showPalette(win));
+		},
+		toggleMenu: () => toggleMenuWindow(ensureMenuWindow()),
+		setPickerOpen: (open) => {
+			pickerOpen = open;
+		},
+		quitApp: () => app.quit(),
+		focusNotchForReply: () => focusNotchForReply(notchWindow),
+		unfocusNotchAfterReply: () => unfocusNotchAfterReply(notchWindow),
+		setNotchInteractive: (interactive) => {
+			setNotchInteractive(interactive);
 			syncNotchMouseInteractiveState(notchWindow);
-		}
-	});
-	ipcMain.handle(IPC_CHANNELS.START_GITHUB_LOGIN, async () => {
-		githubLoginService.startGitHubLogin();
-	});
-	ipcMain.handle(IPC_CHANNELS.CANCEL_GITHUB_LOGIN, async () => {
-		githubLoginService.cancelGitHubLogin();
-	});
-	ipcMain.handle(IPC_CHANNELS.CHECK_FOR_UPDATES, async (event: IpcMainInvokeEvent) => {
-		if (!menuWindow || BrowserWindow.fromWebContents(event.sender) !== menuWindow) return { ok: false };
-		return updateService?.check() ?? { ok: false };
-	});
-	ipcMain.handle(IPC_CHANNELS.INSTALL_UPDATE, async (event: IpcMainInvokeEvent) => {
-		if (!menuWindow || BrowserWindow.fromWebContents(event.sender) !== menuWindow) return { ok: false };
-		return updateService?.install() ?? { ok: false };
-	});
-	ipcMain.handle(IPC_CHANNELS.CONFIRM_INSTALL_UPDATE, async (event: IpcMainInvokeEvent) => {
-		if (!menuWindow || BrowserWindow.fromWebContents(event.sender) !== menuWindow) return { ok: false };
-		return updateService?.confirmInstall() ?? { ok: false };
-	});
-	ipcMain.handle(IPC_CHANNELS.CANCEL_INSTALL_UPDATE, async (event: IpcMainInvokeEvent) => {
-		if (!menuWindow || BrowserWindow.fromWebContents(event.sender) !== menuWindow) return { ok: false };
-		return updateService?.cancelInstall() ?? { ok: false };
-	});
-	// Autostart is a menu-only setting: the notch and palette renderers show
-	// remote/message-derived content and must not be able to change it.
-	// Same sender-guard pattern as the notch-* channels above.
-	ipcMain.handle(IPC_CHANNELS.GET_LAUNCH_AT_LOGIN, (event) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== menuWindow) return false;
-		return identityStore.load().launchAtLogin;
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_LAUNCH_AT_LOGIN, (event, enabled: boolean) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== menuWindow) return false;
-		// Handler logic lives in login-item.ts so it is unit-testable
-		// (main.ts wiring has no test harness; see docs/ipc-contract.md).
-		return setLaunchAtLoginPreference(app, identityStore, enabled);
-	});
-	// Auto-update "Check Automatically" toggle (Plan 12 P3.7). Same
-	// menu-only sender guard as the launch-at-login channels above.
-	ipcMain.handle(IPC_CHANNELS.GET_AUTO_UPDATE_CHECK, (event) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== menuWindow) return true;
-		return identityStore.load().autoUpdateCheck;
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_AUTO_UPDATE_CHECK, (event, enabled: boolean) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== menuWindow) return false;
-		const value = !!enabled;
-		identityStore.patch({ autoUpdateCheck: value });
-		updateService?.setAutoCheckEnabled(value);
-		return true;
-	});
-	ipcMain.handle(IPC_CHANNELS.GET_LAST_PALETTE_TARGET, () => {
-		const state = identityStore.load();
-		return { channel: state.lastPaletteChannel, member: state.lastPaletteMember };
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_LAST_PALETTE_TARGET, (event, target: unknown) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== paletteWindow) {
-			console.warn('[munkel] rejected set-last-palette-target from non-palette sender');
-			return;
-		}
-		identityStore.setLastPaletteTarget(target);
-	});
-	// Rebindable palette hotkey (Plan 12 P3.1). Same menu-only sender guard
-	// as the launch-at-login / auto-update-check channels above — the
-	// settings-popover recorder is the only UI that changes this.
-	ipcMain.handle(IPC_CHANNELS.GET_PALETTE_HOTKEY, (event) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== menuWindow) return DEFAULT_PALETTE_HOTKEY;
-		return currentPaletteHotkey;
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_PALETTE_HOTKEY, (event, accelerator: unknown) => {
-		if (BrowserWindow.fromWebContents(event.sender) !== menuWindow) {
-			console.warn('[munkel] rejected set-palette-hotkey from non-menu sender');
-			return { ok: false, accelerator: currentPaletteHotkey, error: 'registration-failed' };
-		}
-		// rebindPaletteHotkey handler logic lives in palette-hotkey.ts so it is
-		// unit-testable (main.ts wiring has no test harness; see
-		// docs/ipc-contract.md — same pattern as login-item.ts).
-		const result = rebindPaletteHotkey(globalShortcut, currentPaletteHotkey, accelerator, togglePalette);
-		// Mirror the CONFIRMED binding exactly — including `null` (unbound)
-		// after a rollback-failed double failure. Persist whatever is actually
-		// bound (covers both a successful rebind and the heal-to-default
-		// fallback, so a restart re-registers what the user really has); on
-		// `null` the persisted value is left alone — the next startup retries
-		// it, and a later successful rebind overwrites it.
-		currentPaletteHotkey = result.accelerator;
-		if (result.accelerator !== null) identityStore.patch({ paletteHotkey: result.accelerator });
-		return result;
+			handleNotchSetInteractive(hoverCopyController, interactive);
+		},
+		requestNotchHide: () => requestNotchHide(notchWindow),
+		resizeNotchToContent: (contentHeight) => resizeNotchToContent(notchWindow, contentHeight),
+		setHoverCopyActive: (active) => hoverCopyController?.setActive(active) ?? false,
+		loadFullImage: (group, r2Key) => appState.loadFullImage(group, r2Key),
+		setNotchPreviewActive: (active) => {
+			setPreviewActive(active);
+			try {
+				setNotchPreviewActive(notchWindow, active);
+			} finally {
+				syncNotchMouseInteractiveState(notchWindow);
+			}
+		},
+		startGitHubLogin: () => githubLoginService.startGitHubLogin(),
+		cancelGitHubLogin: () => githubLoginService.cancelGitHubLogin(),
+		checkForUpdates: () => updateService?.check() ?? { ok: false },
+		installUpdate: () => updateService?.install() ?? { ok: false },
+		confirmInstallUpdate: () => updateService?.confirmInstall() ?? { ok: false },
+		cancelInstallUpdate: () => updateService?.cancelInstall() ?? { ok: false },
+		getLaunchAtLogin: () => identityStore.load().launchAtLogin,
+		setLaunchAtLogin: (enabled) => setLaunchAtLoginPreference(app, identityStore, enabled),
+		getAutoUpdateCheck: () => identityStore.load().autoUpdateCheck,
+		setAutoUpdateCheck: (enabled) => {
+			identityStore.patch({ autoUpdateCheck: enabled });
+			updateService?.setAutoCheckEnabled(enabled);
+			return true;
+		},
+		getLastPaletteTarget: () => {
+			const state = identityStore.load();
+			return { channel: state.lastPaletteChannel, member: state.lastPaletteMember };
+		},
+		setLastPaletteTarget: (target) => identityStore.setLastPaletteTarget(target),
+		getPaletteHotkey: () => currentPaletteHotkey,
+		setPaletteHotkey: (accelerator) => {
+			const result = rebindPaletteHotkey(globalShortcut, currentPaletteHotkey, accelerator, togglePalette);
+			currentPaletteHotkey = result.accelerator;
+			if (result.accelerator !== null) identityStore.patch({ paletteHotkey: result.accelerator });
+			return result;
+		},
+		getAllowInScreenshots: () => identityStore.load().allowInScreenshots,
+		setAllowInScreenshots: (enabled) => {
+			identityStore.patch({ allowInScreenshots: enabled });
+			applyContentProtection([menuWindow, notchWindow, paletteWindow], enabled);
+			return true;
+		},
+		getDevEchoBroadcasts: () => appState.getDevEchoBroadcasts(),
+		setDevEchoBroadcasts: (enabled) => {
+			appState.setDevEchoBroadcasts(enabled);
+			return true;
+		},
 	});
 
-	// Dev-only flag (Plan 13 items 5–6): lets the renderer gate the two
-	// dev-only settings-popover toggles below without relying on a
-	// nonexistent `window.electronAPI.isPackaged`. No sender guard needed —
-	// it's read-only and identical for every window.
-	ipcMain.handle(IPC_CHANNELS.GET_IS_DEV, () => isDev);
-
-	// Dev-only "Allow in screenshots" (Plan 13 item 5). Same menu-only
-	// sender guard as launch-at-login/auto-update-check/palette-hotkey
-	// above, PLUS an `isDev` gate so a packaged build's own (nonexistent,
-	// but defense-in-depth) UI could never flip this even if it tried.
-	ipcMain.handle(IPC_CHANNELS.GET_ALLOW_IN_SCREENSHOTS, (event) => {
-		if (!isDev) return false;
-		if (BrowserWindow.fromWebContents(event.sender) !== menuWindow) return false;
-		return identityStore.load().allowInScreenshots;
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_ALLOW_IN_SCREENSHOTS, (event, enabled: boolean) => {
-		if (!isDev) return false;
-		if (BrowserWindow.fromWebContents(event.sender) !== menuWindow) {
-			console.warn('[munkel] rejected set-allow-in-screenshots from non-menu sender');
-			return false;
-		}
-		const value = !!enabled;
-		identityStore.patch({ allowInScreenshots: value });
-		applyContentProtection([menuWindow, notchWindow, paletteWindow], value);
-		return true;
-	});
-
-	// Dev-only "Echo my broadcasts" (Plan 13 item 6). Same gating posture as
-	// the screenshot toggle above.
-	ipcMain.handle(IPC_CHANNELS.GET_DEV_ECHO_BROADCASTS, (event) => {
-		if (!isDev) return false;
-		if (BrowserWindow.fromWebContents(event.sender) !== menuWindow) return false;
-		return appState.getDevEchoBroadcasts();
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_DEV_ECHO_BROADCASTS, (event, enabled: boolean) => {
-		if (!isDev) return false;
-		if (BrowserWindow.fromWebContents(event.sender) !== menuWindow) {
-			console.warn('[munkel] rejected set-dev-echo-broadcasts from non-menu sender');
-			return false;
-		}
-		appState.setDevEchoBroadcasts(!!enabled);
-		return true;
-	});
-
-	// Named-pipe / Unix-socket control server for the `munkel` CLI. One
-	// request/response per connection. Randomised name published to a
-	// user-private file so the CLI can discover it. Started after IPC so
-	// a listen hang never blocks the tray/menu/notch.
-	const controlPipeName = generatePipeName();
+	controlPipeName = generatePipeName();
 	try {
 		controlServer = await createControlServer(
 			controlPipeName,
 			buildControlHandler(appState),
 		);
 		writeControlPipeName(controlPipeName);
+		if (process.platform !== 'win32') {
+			const sockDir = path.dirname(controlPipeName);
+			const ownSock = path.basename(controlPipeName);
+			try {
+				for (const entry of fs.readdirSync(sockDir)) {
+					if (entry !== ownSock && entry.startsWith('control-') && entry.endsWith('.sock')) {
+						try {
+							fs.unlinkSync(path.join(sockDir, entry));
+						} catch {
+						}
+					}
+				}
+			} catch {
+			}
+		}
 		startupMark('control');
-		console.log(`[munkel] control pipe: ${controlPipeName}`);
+		if (isDev) {
+			console.log(`[munkel] control pipe: ${controlPipeName.slice(0, 12)}…`);
+		}
 	} catch (err) {
-		// Don't abort startup: another instance may already own the pipe and
-		// the single-instance lock above would have caught that. Surface a
-		// hint so the user can investigate if `munkel circles` can't connect.
+		controlPipeName = null;
 		console.error('[munkel] control pipe failed to start:', err);
 	}
 
@@ -665,11 +539,15 @@ app.on('before-quit', () => {
 	controlServer = null;
 	updateService?.dispose();
 	updateService = null;
-	// Remove the published pipe name so stale entries don't confuse a future
-	// CLI invocation after the app has quit.
 	try {
 		fs.unlinkSync(getControlPipePath());
 	} catch {
-		// ignore cleanup errors
 	}
+	if (controlPipeName && process.platform !== 'win32') {
+		try {
+			fs.unlinkSync(controlPipeName);
+		} catch {
+		}
+	}
+	controlPipeName = null;
 });

@@ -5,7 +5,7 @@ import type { GroupSession } from '../group-session';
 import type { IdentityStore, PersistedState } from '../identity-store';
 
 const CODE = 'join-leave-lock-race';
-const RELAY_URL = 'ws://relay.invalid/ws';
+const RELAY_URL = 'wss://relay.invalid/ws';
 
 function defer<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 	let resolve!: (value: T) => void;
@@ -139,7 +139,7 @@ describe('AppState join/leave lock (#86)', () => {
 		await appState.joinCircle(CODE, RELAY_URL);
 		expect(appState.getState().circles).toHaveLength(1);
 
-		const relayDone = appState.setRelayUrl(CODE, 'ws://relay.other/ws');
+		const relayDone = appState.setRelayUrl(CODE, 'wss://relay.other/ws');
 		await Promise.resolve();
 		expect(createCount).toBe(2);
 

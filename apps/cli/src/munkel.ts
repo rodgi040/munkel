@@ -6,8 +6,8 @@
 
 import { homedir } from "node:os"
 import { basename, join, resolve as resolvePath } from "node:path"
-import { readControlPipeName, type ControlGroupInfo, type ControlRequest, type ControlResponse } from "@munkel/shared-wire/control"
-import { createControlClient, type ControlClient } from "@munkel/shared-wire/transport"
+import { getControlPipePath, readControlPipeName, type ControlGroupInfo, type ControlRequest, type ControlResponse } from "@munkel/shared-wire/control"
+import { createControlClient, probeControlPipe, type ControlClient } from "@munkel/shared-wire/transport"
 import { MAX_MESSAGE_CHARS, clampMessageText } from "@munkel/shared-wire/message-limits"
 
 // `MUNKEL_DEV=1` (or a binary named `munkel-dev`) targets the parallel "Munkel
@@ -30,10 +30,7 @@ const devMode =
 const isWindows = process.platform === "win32"
 const explicitPipe = process.env.MUNKEL_PIPE
 const explicitSocket = process.env.MUNKEL_SOCKET
-// MUNKEL_SOCKET wins on every platform so the Unix-path tests are
-// reproducible; MUNKEL_PIPE forces the pipe path even on macOS/Linux.
 const usePipe = explicitSocket === undefined && (explicitPipe !== undefined || isWindows)
-const pipePath = explicitPipe ?? (isWindows ? readControlPipeName() : null)
 const socketPath = usePipe
   ? null
   : (process.env.MUNKEL_SOCKET ??
@@ -44,7 +41,11 @@ const socketPath = usePipe
       devMode ? "Munkel Dev" : "Munkel",
       "control.sock",
     ))
-const transportAddress: string = (usePipe ? pipePath : socketPath) as string
+
+function resolvePipePath(): string | null {
+  if (explicitPipe !== undefined) return explicitPipe
+  return isWindows ? readControlPipeName() : null
+}
 
 function fail(message: string, code = 1): never {
   console.error(`munkel: ${message}`)
@@ -169,7 +170,8 @@ if (args[0] === "channels" || args[0] === "circles" || args[0] === "groups") {
     }
     imagePaths.push(abs)
   }
-  request = { action: "send", to: args[1], imagePaths, ...(caption ? { text: caption } : {}) }
+  const clampedCaption = caption !== undefined ? clampMessageText(caption) : undefined
+  request = { action: "send", to: args[1], imagePaths, ...(clampedCaption ? { text: clampedCaption } : {}) }
 } else {
   // `munkel <channel> <recipient|all> <message…>` — channel-scoped send;
   // required for broadcasts and to disambiguate a name across channels.
@@ -260,13 +262,12 @@ function connectUnixSocket(): Promise<UnixSocketConnection | null> {
 
 // MARK: - Connect (with auto-launch when the address is the default)
 
-// Open the transport once, write the request, read the response, close.
-// Returns `null` when the transport isn't reachable (so the caller can
-// decide whether to auto-launch and retry).
 async function openAndSend(req: ControlRequest): Promise<ControlResponse | null> {
   if (usePipe) {
+    const currentPipe = resolvePipePath()
+    if (!currentPipe) return null
     try {
-      return await sendOverPipe(pipePath as string, req)
+      return await sendOverPipe(currentPipe, req)
     } catch (err) {
       if (err instanceof Error && err.message === "timeout") throw err
       return null
@@ -344,17 +345,13 @@ function probeUnixSocket(): Promise<boolean> {
     .catch(() => false)
 }
 
-// Poll until the transport is reachable or we give up.
 async function waitForTransport(timeoutMs = 8000, intervalMs = 150) {
   const deadline = Date.now() + timeoutMs
   for (;;) {
     if (usePipe) {
-      try {
-        const client = await createControlClient(pipePath as string)
-        await client.close()
+      const resolvedPipe = resolvePipePath()
+      if (resolvedPipe && (await probeControlPipe(resolvedPipe))) {
         return true
-      } catch {
-        // not reachable yet
       }
     } else if (await probeUnixSocket()) {
       return true
@@ -376,7 +373,8 @@ try {
 }
 if (!response) {
   if (!shouldAutoLaunch()) {
-    fail(`Munkel app isn't running — start it first (${usePipe ? "pipe" : "socket"}: ${transportAddress})`)
+    const address = usePipe ? (resolvePipePath() ?? getControlPipePath()) : (socketPath as string)
+    fail(`Munkel app isn't running — start it first (${usePipe ? "pipe-name file" : "socket"}: ${address})`)
   }
   console.error("munkel: starting the Munkel app…")
   await launchApp()

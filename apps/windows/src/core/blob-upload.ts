@@ -17,7 +17,7 @@
  * client-side `MAX_FULL_BYTES`.
  */
 
-import { MAX_BLOB_BYTES } from '@munkel/shared-wire/wire-constants';
+import { BLOB_KEY_REGEX, MAX_BLOB_BYTES } from '@munkel/shared-wire/wire-constants';
 
 /** Throws if `relayUrl` is not a ws:// or wss:// URL. */
 export function blobBaseUrl(relayUrl: string): string {
@@ -65,6 +65,12 @@ export async function uploadBlob(
 	body: Uint8Array,
 	fetchImpl: typeof fetch = fetch,
 ): Promise<UploadResult> {
+	if (!groupId || !r2Key) {
+		return { ok: false, error: 'Missing groupId or r2Key' };
+	}
+	if (!BLOB_KEY_REGEX.test(r2Key)) {
+		return { ok: false, error: 'Invalid r2Key' };
+	}
 	if (body.byteLength === 0) {
 		return { ok: false, error: 'Empty body' };
 	}

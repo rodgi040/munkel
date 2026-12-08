@@ -6,7 +6,7 @@ import type { IdentityStore, PersistedState } from '../identity-store';
 const FAIL_CODE = 'fail-restore-circle-two';
 const CODE_ONE = 'one-restore-circle-ok';
 const CODE_THREE = 'three-restore-circle-ok';
-const RELAY_URL = 'ws://relay.invalid/ws';
+const RELAY_URL = 'wss://relay.invalid/ws';
 
 function stubIdentityStore(overrides?: Partial<PersistedState>): IdentityStore {
 	const state: PersistedState = {

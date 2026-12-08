@@ -1,6 +1,6 @@
 import { expect, test, describe, beforeEach, afterEach } from 'bun:test';
 import { EventEmitter } from 'node:events';
-import { RelayClient } from '../relay-client';
+import { MAX_INBOUND_FRAME_BYTES, RelayClient } from '../relay-client';
 import type { ServerMessage } from '../../core';
 import type WebSocket from 'ws';
 import { FakeTimers } from '../../test-support/fake-timers';
@@ -300,5 +300,61 @@ describe('RelayClient', () => {
 		expect(sockets[0].terminated).toBe(false);
 		expect(disconnectedEvents).toHaveLength(0);
 		expect(sockets).toHaveLength(1);
+	});
+
+	test('normalizes trailing /ws and trailing slashes on relayUrl', () => {
+		const factory = createFactory();
+		client = new RelayClient('wss://relay.example.com/ws/', 'abc123', 'member-1', {
+			createWebSocket: factory,
+		});
+		client.connect();
+
+		expect(sockets).toHaveLength(1);
+		expect(sockets[0].url).toBe('wss://relay.example.com/ws?group=abc123&member=member-1');
+	});
+
+	test('rejects inbound frames exceeding 64 KiB before JSON.parse', () => {
+		const factory = createFactory();
+		client = new RelayClient('wss://relay.example.com', 'group', 'member', {
+			createWebSocket: factory,
+		});
+
+		const frames: ServerMessage[] = [];
+		const errors: Error[] = [];
+		client.on('frame', (frame: ServerMessage) => frames.push(frame));
+		client.on('error', (err: Error) => errors.push(err));
+
+		client.connect();
+		sockets[0].open();
+		const oversized = JSON.stringify({ type: 'error', code: 'big', message: 'x'.repeat(64 * 1024 + 1) });
+		sockets[0].emit('message', oversized);
+
+		expect(frames).toHaveLength(0);
+		expect(errors).toHaveLength(1);
+		expect(errors[0].message).toContain('65536 byte limit');
+	});
+
+	test('default WebSocket creation passes maxPayload equal to MAX_INBOUND_FRAME_BYTES', () => {
+		const captured: Array<{ url: string; options: WebSocket.ClientOptions }> = [];
+		class SpyWebSocket extends MockSocket {
+			constructor(url: string, options: WebSocket.ClientOptions) {
+				super(url);
+				captured.push({ url, options });
+				sockets.push(this);
+			}
+		}
+
+		client = new RelayClient('wss://relay.example.com', 'abc123', 'member-1', {
+			webSocketCtor: SpyWebSocket as unknown as new (
+				url: string,
+				options: WebSocket.ClientOptions,
+			) => WebSocket,
+		});
+		client.connect();
+
+		expect(MAX_INBOUND_FRAME_BYTES).toBe(64 * 1024);
+		expect(captured).toHaveLength(1);
+		expect(captured[0].url).toBe('wss://relay.example.com/ws?group=abc123&member=member-1');
+		expect(captured[0].options).toEqual({ maxPayload: MAX_INBOUND_FRAME_BYTES });
 	});
 });

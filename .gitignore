@@ -40,7 +40,7 @@ xcuserdata/
 
 # Agent / GSD working files (private to user-agent collaboration)
 /AGENTS.md
-/State.md
+/STATE.md
 /HANDOFF.md
 /NOTE.md
 /handoff.js

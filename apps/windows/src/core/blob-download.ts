@@ -20,7 +20,7 @@
  * enough headroom for a multi-MB image over a slow connection.
  */
 
-import { MAX_BLOB_BYTES } from '@munkel/shared-wire/wire-constants';
+import { BLOB_KEY_REGEX, MAX_BLOB_BYTES } from '@munkel/shared-wire/wire-constants';
 import { blobBaseUrl } from './blob-upload.js';
 
 export interface DownloadResult {
@@ -50,6 +50,9 @@ export async function downloadBlob(
 ): Promise<DownloadResult> {
 	if (!groupId || !r2Key) {
 		return { ok: false, error: 'Missing groupId or r2Key' };
+	}
+	if (!BLOB_KEY_REGEX.test(r2Key)) {
+		return { ok: false, error: 'Invalid r2Key' };
 	}
 	if (!Number.isFinite(maxBytes) || maxBytes <= 0) {
 		return { ok: false, error: 'Invalid maxBytes' };

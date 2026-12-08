@@ -2,6 +2,8 @@ import { describe, it, expect } from 'bun:test';
 import { MAX_BLOB_BYTES } from '@munkel/shared-wire/wire-constants';
 import { downloadBlob } from '../blob-download';
 
+const VALID_KEY = 'keyabcd123456789';
+
 describe('downloadBlob', () => {
 	function mockFetch(responder: (url: string, init: RequestInit) => Promise<Response> | Response): typeof fetch {
 		return (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -21,7 +23,7 @@ describe('downloadBlob', () => {
 		const result = await downloadBlob(
 			'ws://relay/ws?group=g&member=m',
 			'gid1234',
-			'keyabcd',
+			VALID_KEY,
 			MAX_BLOB_BYTES,
 			fetchImpl,
 		);
@@ -29,14 +31,14 @@ describe('downloadBlob', () => {
 		expect(result.status).toBe(200);
 		expect(Array.from(result.body!)).toEqual([9, 8, 7, 6]);
 		expect(captured).toEqual({
-			url: 'http://relay/blob/gid1234/keyabcd',
+			url: `http://relay/blob/gid1234/${VALID_KEY}`,
 			method: 'GET',
 		});
 	});
 
 	it('returns ok:false on 404', async () => {
 		const fetchImpl = mockFetch(async () => new Response('Not found', { status: 404 }));
-		const result = await downloadBlob('ws://relay/ws', 'gid', 'key', MAX_BLOB_BYTES, fetchImpl);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl);
 		expect(result.ok).toBe(false);
 		expect(result.status).toBe(404);
 		expect(result.error).toMatch(/404/);
@@ -46,21 +48,21 @@ describe('downloadBlob', () => {
 		const fetchImpl = mockFetch(async () => {
 			throw new Error('ECONNREFUSED');
 		});
-		const result = await downloadBlob('ws://relay/ws', 'gid', 'key', MAX_BLOB_BYTES, fetchImpl);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl);
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/ECONNREFUSED/);
 	});
 
 	it('returns ok:false on empty body', async () => {
 		const fetchImpl = mockFetch(async () => new Response(new Uint8Array(0), { status: 200 }));
-		const result = await downloadBlob('ws://relay/ws', 'gid', 'key', MAX_BLOB_BYTES, fetchImpl);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl);
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/Empty/);
 	});
 
 	it('returns ok:false when body exceeds maxBytes', async () => {
 		const fetchImpl = mockFetch(async () => new Response(new Uint8Array(11), { status: 200 }));
-		const result = await downloadBlob('ws://relay/ws', 'gid', 'key', 10, fetchImpl);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, 10, fetchImpl);
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/too large/);
 	});
@@ -79,7 +81,7 @@ describe('downloadBlob', () => {
 			};
 			return res;
 		});
-		const result = await downloadBlob('ws://relay/ws', 'gid', 'key', 100, fetchImpl);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, 100, fetchImpl);
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/declared/);
 		expect(readBody).toBe(false);
@@ -87,13 +89,27 @@ describe('downloadBlob', () => {
 
 	it('returns ok:false for missing ids', async () => {
 		const fetchImpl = mockFetch(async () => new Response(new Uint8Array([1]), { status: 200 }));
-		expect((await downloadBlob('ws://relay/ws', '', 'key', MAX_BLOB_BYTES, fetchImpl)).ok).toBe(false);
+		expect((await downloadBlob('ws://relay/ws', '', VALID_KEY, MAX_BLOB_BYTES, fetchImpl)).ok).toBe(false);
 		expect((await downloadBlob('ws://relay/ws', 'gid', '', MAX_BLOB_BYTES, fetchImpl)).ok).toBe(false);
+	});
+
+	it('rejects r2Key failing BLOB_KEY_REGEX without calling fetch', async () => {
+		let called = false;
+		const fetchImpl = mockFetch(async () => {
+			called = true;
+			return new Response(new Uint8Array([1]), { status: 200 });
+		});
+		for (const badKey of ['../etc/passwd0000', 'validprefix1234?a=b', 'short', 'a'.repeat(129)]) {
+			const result = await downloadBlob('ws://relay/ws', 'gid', badKey, MAX_BLOB_BYTES, fetchImpl);
+			expect(result.ok).toBe(false);
+			expect(result.error).toBe('Invalid r2Key');
+		}
+		expect(called).toBe(false);
 	});
 
 	it('times out instead of hanging forever when fetch never settles', async () => {
 		const fetchImpl = mockFetch(() => new Promise<Response>(() => {}));
-		const result = await downloadBlob('ws://relay/ws', 'gid', 'key', MAX_BLOB_BYTES, fetchImpl, 20);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 20);
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/timed out/);
 	});
@@ -101,7 +117,7 @@ describe('downloadBlob', () => {
 	it('still succeeds when fetch resolves before the timeout', async () => {
 		const payload = new Uint8Array([1, 2, 3]);
 		const fetchImpl = mockFetch(async () => new Response(payload, { status: 200 }));
-		const result = await downloadBlob('ws://relay/ws', 'gid', 'key', MAX_BLOB_BYTES, fetchImpl, 50);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 50);
 		expect(result.ok).toBe(true);
 		expect(Array.from(result.body!)).toEqual([1, 2, 3]);
 	});
@@ -110,7 +126,7 @@ describe('downloadBlob', () => {
 		const fetchImpl = mockFetch(async () => {
 			throw new Error('ECONNREFUSED');
 		});
-		const result = await downloadBlob('ws://relay/ws', 'gid', 'key', MAX_BLOB_BYTES, fetchImpl, 50);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 50);
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/failed/);
 		expect(result.error).not.toMatch(/timed out/);
@@ -122,7 +138,7 @@ describe('downloadBlob', () => {
 			res.arrayBuffer = () => new Promise<ArrayBuffer>(() => {});
 			return res;
 		});
-		const result = await downloadBlob('ws://relay/ws', 'gid', 'key', MAX_BLOB_BYTES, fetchImpl, 20);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 20);
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/timed out/);
 	});
@@ -134,7 +150,7 @@ describe('downloadBlob', () => {
 					setTimeout(() => resolve(new Response(new Uint8Array([1]), { status: 200 })), 200);
 				}),
 		);
-		const result = await downloadBlob('ws://relay/ws', 'gid', 'key', MAX_BLOB_BYTES, fetchImpl, 20);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 20);
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/timed out/);
 	});
