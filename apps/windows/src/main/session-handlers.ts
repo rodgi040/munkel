@@ -93,11 +93,10 @@ export function registerSessionHandlers(
 	const appImpl = options.app ?? app;
 
 	const ownedClipboardTempPaths = new Set<string>();
-	const privateDirs = new Set<string>();
 	const clipboardTempDir = createClipboardTempDir({ tmpdir: () => os.tmpdir(), join: path.join, mkdtemp });
 
 	appImpl.on('will-quit', () => {
-		removeOwnedClipboardTempFilesSync(ownedClipboardTempPaths, privateDirs, {
+		removeOwnedClipboardTempFilesSync(ownedClipboardTempPaths, clipboardTempDir.dirs(), {
 			unlinkSync,
 			rmdirSync,
 			resolve: path.resolve,
@@ -140,7 +139,7 @@ export function registerSessionHandlers(
 		if (result.ok) {
 			await cleanupClipboardTempPaths(paths, ownedClipboardTempPaths, {
 				unlink,
-				rootDirs: () => privateDirs,
+				rootDirs: () => clipboardTempDir.dirs(),
 				resolve: path.resolve,
 				sep: path.sep,
 			});
@@ -214,11 +213,7 @@ export function registerSessionHandlers(
 			return null;
 		}
 		const tempPath = await saveClipboardImageToTemp(clipboard.readImage(), {
-			ensureDir: async () => {
-				const dir = await clipboardTempDir.ensure();
-				privateDirs.add(dir);
-				return dir;
-			},
+			ensureDir: clipboardTempDir.ensure,
 			resetDir: clipboardTempDir.reset,
 			join: path.join,
 			writeFile: (file, data) => writeFile(file, data, { mode: 0o600 }),
@@ -237,7 +232,7 @@ export function registerSessionHandlers(
 		}
 		return discardClipboardTempPath(filePath, ownedClipboardTempPaths, {
 			unlink,
-			rootDirs: () => privateDirs,
+			rootDirs: () => clipboardTempDir.dirs(),
 			resolve: path.resolve,
 			sep: path.sep,
 		});

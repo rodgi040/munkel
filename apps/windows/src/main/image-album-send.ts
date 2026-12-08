@@ -36,13 +36,15 @@ export class ReadLimiter {
 		await new Promise<void>((resolve) => {
 			this.queue.push(resolve);
 		});
-		this.active++;
 	}
 
 	release(): void {
-		this.active--;
 		const next = this.queue.shift();
-		if (next) next();
+		if (next) {
+			next();
+			return;
+		}
+		this.active--;
 	}
 }
 

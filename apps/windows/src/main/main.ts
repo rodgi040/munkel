@@ -46,6 +46,7 @@ import { generatePipeName, getControlPipePath, writeControlPipeName } from '@mun
 import { broadcastStateUpdate } from './broadcast-state';
 import { isDismissSuppressed, isGitHubLoginActive } from './menu-dismiss';
 import { initUpdateService } from './update-service';
+import { whenWindowReady } from './window-ready';
 import type { NotchMessage, UpdateState } from '../shared/types';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
 
@@ -187,40 +188,6 @@ function ensurePaletteWindow(): BrowserWindow {
 		reapplyPersistedContentProtection();
 	}
 	return paletteWindow;
-}
-
-function whenWindowReady(win: BrowserWindow, run: () => void): void {
-	if (win.isDestroyed()) return;
-	if (win.webContents.isLoading()) {
-		const onFinish = () => {
-			cleanup();
-			if (!win.isDestroyed()) run();
-		};
-		const onFail = (
-			_event: Electron.Event,
-			errorCode: number,
-			errorDescription: string,
-			_validatedURL: string,
-			isMainFrame: boolean,
-		) => {
-			if (!isMainFrame) return;
-			cleanup();
-			console.error(`[munkel] window failed to load (${errorCode}): ${errorDescription}`);
-		};
-		const onDestroyed = () => {
-			cleanup();
-		};
-		const cleanup = () => {
-			win.webContents.removeListener('did-finish-load', onFinish);
-			win.webContents.removeListener('did-fail-load', onFail);
-			win.webContents.removeListener('destroyed', onDestroyed);
-		};
-		win.webContents.once('did-finish-load', onFinish);
-		win.webContents.on('did-fail-load', onFail);
-		win.webContents.once('destroyed', onDestroyed);
-		return;
-	}
-	run();
 }
 
 app.on('second-instance', () => {

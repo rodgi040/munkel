@@ -54,11 +54,11 @@ export class PresenceMonitor {
 	}
 
 	chooseStatus(status: PresenceStatus): void {
-		this.isAutoAway = false;
 		if (this.localStatus !== status) {
-			this.localStatus = status;
 			this.sessionStore.setPresenceStatus(status);
+			this.localStatus = status;
 		}
+		this.isAutoAway = false;
 		this.applyPresence();
 	}
 

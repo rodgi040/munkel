@@ -1,8 +1,9 @@
-import { describe, expect, it, afterEach } from 'bun:test';
+import { describe, expect, it, afterEach, spyOn } from 'bun:test';
 import { AppState, validateRelayUrl } from '../session-store';
 import type { IdentityStore, PersistedState } from '../identity-store';
 import { deriveGroupKeys, normalizeCircleCode, sealRaw } from '../../core';
 import type { GroupSession } from '../group-session';
+import { FakeTimers } from '../../test-support/fake-timers';
 
 /**
  * Minimal in-memory stand-in for `IdentityStore`, so these tests exercise
@@ -261,8 +262,14 @@ describe('AppState.restoreCircles localhost repair', () => {
 
 describe('AppState M2 hardening (setRelayUrl rollback, updateIdentity rollback, dispose)', () => {
 	let appState: AppState | null = null;
+	let timers: FakeTimers | null = null;
+	let setTimeoutSpy: ReturnType<typeof spyOn> | null = null;
 
 	afterEach(() => {
+		setTimeoutSpy?.mockRestore();
+		setTimeoutSpy = null;
+		timers?.restore();
+		timers = null;
 		appState?.dispose();
 		appState = null;
 	});
@@ -307,13 +314,93 @@ describe('AppState M2 hardening (setRelayUrl rollback, updateIdentity rollback, 
 
 	it('updateIdentity persists before mutating in-memory identity and skips scheduling after dispose', () => {
 		const { store } = stubIdentityStore();
-		(store as unknown as { patch: () => void }).patch = () => {
-			throw new Error('patch failed');
+		let failPatch = true;
+		const originalPatch = store.patch.bind(store);
+		(store as unknown as { patch: (fields: Partial<PersistedState>) => void }).patch = (fields) => {
+			if (failPatch) throw new Error('patch failed');
+			originalPatch(fields);
 		};
-		appState = new AppState(store, noop, noop);
+
+		let profileBroadcasts = 0;
+		appState = new AppState(store, noop, noop, undefined, {
+			createSession: async (code, relayUrl) =>
+				({
+					code: normalizeCircleCode(code),
+					connect: noop,
+					disconnect: noop,
+					updateIdentity: noop,
+					sendProfile: async () => {
+						profileBroadcasts += 1;
+						return { ok: true };
+					},
+					toState: () => ({
+						code: normalizeCircleCode(code),
+						groupId: 'g-1',
+						isConnected: true,
+						members: [],
+						relayUrl,
+					}),
+				}) as unknown as GroupSession,
+		});
 
 		expect(() => appState!.updateIdentity({ displayName: 'New Name' })).toThrow('patch failed');
 		expect(appState.getIdentity().displayName).toBe('Stub User');
+
+		timers = new FakeTimers();
+		timers.install();
+		setTimeoutSpy = spyOn(globalThis, 'setTimeout');
+
+		failPatch = false;
+		appState.updateIdentity({ displayName: 'Before Dispose' });
+		expect(setTimeoutSpy).toHaveBeenCalledTimes(1);
+
+		appState.dispose();
+		setTimeoutSpy.mockClear();
+
+		appState.updateIdentity({ displayName: 'After Dispose' });
+		expect(setTimeoutSpy).not.toHaveBeenCalled();
+		timers.advance(5000);
+		expect(profileBroadcasts).toBe(0);
+	});
+
+	it('joinCircle rolls back session and leaves circles empty when addCircle throws, allowing retry', async () => {
+		const events: string[] = [];
+		const { store } = stubIdentityStore();
+		let failAdd = true;
+		let sessionIndex = 0;
+		(store as unknown as { addCircle: (code: string, url: string) => void }).addCircle = (code, url) => {
+			if (failAdd) throw new Error('persist addCircle failed');
+			events.push(`addCircle:${code}:${url}`);
+		};
+
+		appState = new AppState(store, noop, noop, undefined, {
+			createSession: async (code, relayUrl) => {
+				const id = ++sessionIndex;
+				return {
+					code: normalizeCircleCode(code),
+					connect: () => events.push(`connect:${id}`),
+					disconnect: () => events.push(`disconnect:${id}`),
+					toState: () => ({
+						code: normalizeCircleCode(code),
+						groupId: 'g-1',
+						isConnected: false,
+						members: [],
+						relayUrl,
+					}),
+				} as unknown as GroupSession;
+			},
+		});
+
+		await expect(appState.joinCircle('ghost-check', 'wss://relay.one/ws')).rejects.toThrow('persist addCircle failed');
+		expect(events).toContain('disconnect:1');
+		expect(events).not.toContain('connect:1');
+		expect(appState.getState().circles).toEqual([]);
+
+		failAdd = false;
+		await appState.joinCircle('ghost-check', 'wss://relay.one/ws');
+		expect(appState.getState().circles).toHaveLength(1);
+		expect(events).toContain('addCircle:ghost-check:wss://relay.one/ws');
+		expect(events).toContain('connect:2');
 	});
 
 	it('dispose disconnects all sessions and clears state', async () => {

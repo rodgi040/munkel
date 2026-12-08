@@ -100,9 +100,10 @@ function sanitizeAvatarUrl(raw: string | undefined): string | undefined {
 	if (raw === undefined) return undefined;
 	try {
 		const parsed = new URL(raw);
+		const hostname = parsed.hostname.toLowerCase();
 		if (
 			parsed.protocol !== 'https:' ||
-			parsed.host !== 'avatars.githubusercontent.com' ||
+			(hostname !== 'avatars.githubusercontent.com' && !hostname.endsWith('.githubusercontent.com')) ||
 			parsed.username ||
 			parsed.password
 		) {

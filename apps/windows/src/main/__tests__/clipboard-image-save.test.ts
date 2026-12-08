@@ -783,6 +783,45 @@ describe('ClipboardTempDir.reset(expectedDir) concurrency & multi-dir cleanup', 
 		expect(removedDirs).toEqual([dirA, dirB]);
 		expect(owned.size).toBe(0);
 	});
+
+	it('clipboardTempDir.dirs() supplies all created directories directly to cleanupClipboardTempPaths', async () => {
+		let count = 0;
+		const tempDir = createClipboardTempDir({
+			tmpdir: () => '/tmp',
+			join: (...parts) => parts.join('/'),
+			mkdtemp: async (prefix) => `${prefix}${++count}`,
+		});
+
+		const firstFile = await saveClipboardImageToTemp(mockImage(), {
+			ensureDir: tempDir.ensure,
+			resetDir: tempDir.reset,
+			join: (...parts) => parts.join('/'),
+			uniqueSuffix: () => '1',
+			writeFile: async () => {},
+		});
+		tempDir.reset();
+		const secondFile = await saveClipboardImageToTemp(mockImage(), {
+			ensureDir: tempDir.ensure,
+			resetDir: tempDir.reset,
+			join: (...parts) => parts.join('/'),
+			uniqueSuffix: () => '2',
+			writeFile: async () => {},
+		});
+
+		const owned = new Set([firstFile!, secondFile!]);
+		const deleted: string[] = [];
+		await cleanupClipboardTempPaths([firstFile!, secondFile!], owned, {
+			unlink: async (p) => {
+				deleted.push(p);
+			},
+			rootDirs: () => tempDir.dirs(),
+			resolve: (...parts) => parts.join('/'),
+			sep: '/',
+		});
+
+		expect(deleted).toEqual([firstFile!, secondFile!]);
+		expect(owned.size).toBe(0);
+	});
 });
 
 describe('discardClipboardTempPath', () => {

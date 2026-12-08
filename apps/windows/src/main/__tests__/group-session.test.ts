@@ -1038,6 +1038,25 @@ describe('GroupSession', () => {
 			states.some((s) => s.members.some((m) => m.memberId === 'peer-1' && m.avatarURL === goodUrl)),
 		);
 
+		const lookalikeUrlProfile = encodeProfile('Alice', {
+			avatarURL: 'https://evilgithubusercontent.com/avatar.png',
+		});
+		const sealedLookalike = await seal(JSON.stringify(lookalikeUrlProfile), messageKey);
+		serverSocket!.send(JSON.stringify({ type: 'message', from: 'peer-1', payload: sealedLookalike }));
+
+		await states.until(() =>
+			states.some((s) => s.members.some((m) => m.memberId === 'peer-1' && m.avatarURL === undefined)),
+		);
+
+		const shardUrl = 'https://avatars0.githubusercontent.com/u/583231?v=4';
+		const shardProfile = encodeProfile('Alice', { avatarURL: shardUrl });
+		const sealedShard = await seal(JSON.stringify(shardProfile), messageKey);
+		serverSocket!.send(JSON.stringify({ type: 'message', from: 'peer-1', payload: sealedShard }));
+
+		await states.until(() =>
+			states.some((s) => s.members.some((m) => m.memberId === 'peer-1' && m.avatarURL === shardUrl)),
+		);
+
 		session.disconnect();
 	});
 

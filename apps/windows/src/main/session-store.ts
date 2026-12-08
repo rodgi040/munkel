@@ -164,8 +164,13 @@ export class AppState {
 			session.disconnect();
 			return;
 		}
+		try {
+			this.identityStore.addCircle(normalized, url);
+		} catch (err) {
+			session.disconnect();
+			throw err;
+		}
 		this.sessions.set(normalized, session);
-		this.identityStore.addCircle(normalized, url);
 		session.connect();
 		this.broadcast();
 	}
