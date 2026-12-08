@@ -233,16 +233,37 @@ describe('session-handlers sender guards & validation', () => {
 		expect(h.calls.fetchFullImage).toHaveLength(3);
 	});
 
-	it('clamps UPDATE_PROFILE displayName and enforces avatar type and 256 KiB cap', async () => {
+	it('allows SEND_CHAT and GET_STATE from menu, palette, and notch windows while rejecting foreign and null senders', async () => {
+		const h = createHarness();
+		const nullSender = { id: 'null-wc' } as unknown as WebContents;
+
+		for (const sender of [h.foreignSender, nullSender]) {
+			expect(await h.invoke(IPC_CHANNELS.SEND_CHAT, sender, 'blue-table-42', 'hi')).toEqual({
+				ok: false,
+				error: 'Not allowed from this window',
+			});
+			await expect(h.invoke(IPC_CHANNELS.GET_STATE, sender)).rejects.toThrow('Not allowed from this window');
+		}
+		expect(h.calls.sendChat).toHaveLength(0);
+
+		for (const sender of [h.menuSender, h.paletteSender, h.notchSender]) {
+			expect(await h.invoke(IPC_CHANNELS.SEND_CHAT, sender, 'blue-table-42', 'hi')).toEqual({ ok: true });
+			const state = (await h.invoke(IPC_CHANNELS.GET_STATE, sender)) as { identity: { memberId: string } };
+			expect(state.identity.memberId).toBe('m-1');
+		}
+		expect(h.calls.sendChat).toHaveLength(3);
+	});
+
+	it('clamps UPDATE_PROFILE displayName and enforces avatar type and 32 KiB cap', async () => {
 		const h = createHarness();
 
 		await h.invoke(IPC_CHANNELS.UPDATE_PROFILE, h.menuSender, 12345);
 		await h.invoke(IPC_CHANNELS.UPDATE_PROFILE, h.menuSender, 'Alice', 999);
-		await h.invoke(IPC_CHANNELS.UPDATE_PROFILE, h.menuSender, 'Alice', 'a'.repeat(256 * 1024 + 1));
+		await h.invoke(IPC_CHANNELS.UPDATE_PROFILE, h.menuSender, 'Alice', 'a'.repeat(32 * 1024 + 1));
 		expect(h.calls.updateIdentity).toHaveLength(0);
 
 		const longName = 'x'.repeat(MAX_MESSAGE_CHARS + 50);
-		const validAvatar = 'a'.repeat(256 * 1024);
+		const validAvatar = 'a'.repeat(32 * 1024);
 		await h.invoke(IPC_CHANNELS.UPDATE_PROFILE, h.menuSender, longName, validAvatar);
 
 		expect(h.calls.updateIdentity).toHaveLength(1);

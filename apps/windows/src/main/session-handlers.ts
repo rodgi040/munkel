@@ -18,7 +18,7 @@ import {
 } from './clipboard-image-save';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
 
-const MAX_AVATAR_DATA_CHARS = 256 * 1024;
+const MAX_AVATAR_DATA_CHARS = 32 * 1024;
 
 export interface SessionWindowGetters {
 	getMenuWindow: () => BrowserWindow | null;

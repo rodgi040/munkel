@@ -80,6 +80,7 @@ function resolveCircleAndRecipient(
 	circles: CircleState[],
 	group?: string,
 	to?: string,
+	isImage = false,
 ): ResolveRecipientResult {
 	const isBroadcast = to ? BROADCAST_ALIASES.has(to.toLowerCase()) : false;
 
@@ -117,7 +118,9 @@ function resolveCircleAndRecipient(
 			ok: false,
 			response: {
 				ok: false,
-				error: 'Broadcast needs a circle — say `munkel <circle> all …`',
+				error: isImage
+					? 'Image broadcast needs a circle — say `munkel <circle> <recipient> …` or use the app'
+					: 'Broadcast needs a circle — say `munkel <circle> all …`',
 			},
 		};
 	}
@@ -200,6 +203,7 @@ export function buildControlHandler(
 						appState.getState().circles,
 						request.group,
 						request.to,
+						true,
 					);
 					if (!resolved.ok) {
 						return resolved.response;

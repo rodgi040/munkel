@@ -222,4 +222,31 @@ describe('control transport', () => {
 		await writeFile(getControlPipePath(), '   \n', 'utf8');
 		expect(readControlPipeName()).toBeNull();
 	});
+
+	it('destroys idle client connections that send no line within idleTimeoutMs', async () => {
+		const dir = await makeTempDir();
+		const pipe = makePipeName(dir, 'idle-timeout');
+		let handlerCalled = false;
+		const server = await createControlServer(
+			pipe,
+			async () => {
+				handlerCalled = true;
+				return { ok: true };
+			},
+			{ idleTimeoutMs: 50 },
+		);
+		servers.push(server);
+
+		const closed = await new Promise<boolean>((resolve, reject) => {
+			const socket = net.createConnection(pipe, () => {
+				socket.write('partial-without-newline');
+			});
+			sockets.push(socket);
+			socket.on('close', () => resolve(true));
+			socket.on('error', reject);
+		});
+
+		expect(closed).toBe(true);
+		expect(handlerCalled).toBe(false);
+	});
 });

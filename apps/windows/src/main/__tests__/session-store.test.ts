@@ -218,8 +218,10 @@ describe('validateRelayUrl', () => {
 		expect(() => validateRelayUrl('ws://relay.example.com/ws', true)).toThrow(/wss:\/\//);
 	});
 
-	it('rejects credentials, http/https, and invalid URLs', () => {
+	it('rejects credentials, query strings, hashes, http/https, and invalid URLs', () => {
 		expect(() => validateRelayUrl('wss://user:pass@relay.munkel.app', false)).toThrow(/credentials/);
+		expect(() => validateRelayUrl('wss://relay.munkel.app/?a=1', false)).toThrow(/query or hash/);
+		expect(() => validateRelayUrl('wss://relay.munkel.app/#x', false)).toThrow(/query or hash/);
 		expect(() => validateRelayUrl('https://relay.munkel.app', false)).toThrow(/wss:\/\//);
 		expect(() => validateRelayUrl('http://127.0.0.1:8787', true)).toThrow(/wss:\/\//);
 		expect(() => validateRelayUrl('not-a-url', true)).toThrow(/Invalid relay URL/);
@@ -268,5 +270,36 @@ describe('AppState.restoreCircles localhost repair', () => {
 
 		expect(createdUrls).toHaveLength(1);
 		expect(createdUrls[0].startsWith('wss://')).toBe(true);
+	});
+
+	it('does not rewrite non-loopback hostnames containing localhost such as wss://localhost.example.com', async () => {
+		const createdUrls: string[] = [];
+		const { store } = stubIdentityStore({
+			circles: [
+				{ code: 'non-loopback-host', relayUrl: 'wss://localhost.example.com/ws', joinedAt: '2026-01-01T00:00:00.000Z' },
+			],
+		});
+		appState = new AppState(store, noop, noop, undefined, {
+			isDev: false,
+			createSession: async (code, relayUrl) => {
+				createdUrls.push(relayUrl);
+				return {
+					code: normalizeCircleCode(code),
+					connect: noop,
+					disconnect: noop,
+					toState: () => ({
+						code: normalizeCircleCode(code),
+						groupId: 'g-1',
+						isConnected: false,
+						members: [],
+						relayUrl,
+					}),
+				} as unknown as GroupSession;
+			},
+		});
+
+		await appState.restoreCircles();
+
+		expect(createdUrls).toEqual(['wss://localhost.example.com/ws']);
 	});
 });

@@ -1,22 +1,32 @@
 import { describe, expect, it } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import type { BrowserWindow } from 'electron';
-import { hardenWindowNavigation, isAllowedNavigation } from '../window-security';
+import {
+	buildRendererCsp,
+	hardenWindowNavigation,
+	installRendererCsp,
+	isAllowedNavigation,
+	type SessionCspLike,
+} from '../window-security';
 
 describe('isAllowedNavigation', () => {
-	it('allows matching http/https dev URLs with identical origin, pathname, and hash', () => {
+	it('allows matching http/https dev URLs with identical origin, pathname, search, and hash', () => {
 		expect(
 			isAllowedNavigation('http://localhost:5173/#/menu', 'http://localhost:5173/#/menu'),
 		).toBe(true);
 		expect(
 			isAllowedNavigation('http://localhost:5173/index.html#/palette', 'http://localhost:5173/index.html#/palette'),
 		).toBe(true);
+		expect(
+			isAllowedNavigation('http://localhost:5173/?v=1#/menu', 'http://localhost:5173/?v=1#/menu'),
+		).toBe(true);
 	});
 
-	it('rejects mismatched hash routes, paths, or origins on dev URLs', () => {
+	it('rejects mismatched hash routes, paths, query strings, or origins on dev URLs', () => {
 		const allowed = 'http://localhost:5173/#/menu';
 		expect(isAllowedNavigation('http://localhost:5173/#/palette', allowed)).toBe(false);
 		expect(isAllowedNavigation('http://localhost:5173/other#/menu', allowed)).toBe(false);
+		expect(isAllowedNavigation('http://localhost:5173/?evil=1#/menu', allowed)).toBe(false);
 		expect(isAllowedNavigation('http://localhost:9999/#/menu', allowed)).toBe(false);
 		expect(isAllowedNavigation('https://evil.example.com/#/menu', allowed)).toBe(false);
 	});
@@ -37,7 +47,7 @@ describe('isAllowedNavigation', () => {
 		}
 	});
 
-	it('rejects mismatched file paths, mismatched hashes, javascript:, data:, and invalid URLs', () => {
+	it('rejects remote file hosts, UNC paths, query mismatches, mismatched file paths/hashes, javascript:, data:, and invalid URLs', () => {
 		const allowed =
 			process.platform === 'win32'
 				? 'file:///C:/app/renderer/index.html#/menu'
@@ -50,7 +60,14 @@ describe('isAllowedNavigation', () => {
 			process.platform === 'win32'
 				? 'file:///C:/app/renderer/index.html#/palette'
 				: 'file:///app/renderer/index.html#/palette';
+		const queryMismatch =
+			process.platform === 'win32'
+				? 'file:///C:/app/renderer/index.html?evil=1#/menu'
+				: 'file:///app/renderer/index.html?evil=1#/menu';
 
+		expect(isAllowedNavigation('file://attacker.example/C:/app/renderer/index.html#/menu', allowed)).toBe(false);
+		expect(isAllowedNavigation('file:////attacker.example/share/index.html#/menu', allowed)).toBe(false);
+		expect(isAllowedNavigation(queryMismatch, allowed)).toBe(false);
 		expect(isAllowedNavigation(otherFile, allowed)).toBe(false);
 		expect(isAllowedNavigation(otherHash, allowed)).toBe(false);
 		expect(isAllowedNavigation('https://example.com/#/menu', allowed)).toBe(false);
@@ -61,7 +78,7 @@ describe('isAllowedNavigation', () => {
 });
 
 describe('hardenWindowNavigation', () => {
-	it('denies window.open and prevents unauthorized navigation while allowing app URL reloads', () => {
+	it('denies window.open and blocks unauthorized will-navigate, will-frame-navigate, and will-redirect while allowing app URL', () => {
 		const webContents = new EventEmitter() as EventEmitter & {
 			openHandler?: () => { action: string };
 			setWindowOpenHandler: (fn: () => { action: string }) => void;
@@ -77,18 +94,121 @@ describe('hardenWindowNavigation', () => {
 		expect(webContents.openHandler).toBeDefined();
 		expect(webContents.openHandler!()).toEqual({ action: 'deny' });
 
-		let preventedAllowed = false;
-		webContents.emit('will-navigate', { preventDefault: () => { preventedAllowed = true; } }, allowedUrl);
-		expect(preventedAllowed).toBe(false);
+		for (const eventName of ['will-navigate', 'will-redirect'] as const) {
+			let preventedAllowed = false;
+			webContents.emit(eventName, { preventDefault: () => { preventedAllowed = true; } }, allowedUrl);
+			expect(preventedAllowed).toBe(false);
+
+			for (const badUrl of [
+				'https://evil.example.com/',
+				'http://localhost:5173/#/palette',
+				'http://localhost:5173/?evil=1#/menu',
+				'javascript:alert(1)',
+			]) {
+				let prevented = false;
+				webContents.emit(eventName, { preventDefault: () => { prevented = true; } }, badUrl);
+				expect(prevented).toBe(true);
+			}
+		}
+
+		let preventedFrameAllowed = false;
+		webContents.emit('will-frame-navigate', {
+			url: allowedUrl,
+			preventDefault: () => { preventedFrameAllowed = true; },
+		});
+		expect(preventedFrameAllowed).toBe(false);
 
 		for (const badUrl of [
 			'https://evil.example.com/',
 			'http://localhost:5173/#/palette',
+			'http://localhost:5173/?evil=1#/menu',
 			'javascript:alert(1)',
 		]) {
 			let prevented = false;
-			webContents.emit('will-navigate', { preventDefault: () => { prevented = true; } }, badUrl);
+			webContents.emit('will-frame-navigate', {
+				url: badUrl,
+				preventDefault: () => { prevented = true; },
+			});
 			expect(prevented).toBe(true);
 		}
+	});
+});
+
+describe('buildRendererCsp', () => {
+	it('returns strict production CSP when devServerUrl is absent or invalid', () => {
+		const expected =
+			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.githubusercontent.com; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'";
+		expect(buildRendererCsp()).toBe(expected);
+		expect(buildRendererCsp('')).toBe(expected);
+		expect(buildRendererCsp('not-a-url')).toBe(expected);
+		expect(buildRendererCsp('file:///C:/app/index.html')).toBe(expected);
+	});
+
+	it('allows dev server origin and WebSocket HMR origin in dev CSP while preserving strict directives', () => {
+		expect(buildRendererCsp('http://localhost:5174/index.html#/menu')).toBe(
+			"default-src 'self'; script-src 'self' 'unsafe-inline' http://localhost:5174; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.githubusercontent.com; connect-src 'self' http://localhost:5174 ws://localhost:5174; frame-src 'none'; object-src 'none'; base-uri 'none'",
+		);
+		expect(buildRendererCsp('https://dev.local:8443/')).toBe(
+			"default-src 'self'; script-src 'self' 'unsafe-inline' https://dev.local:8443; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.githubusercontent.com; connect-src 'self' https://dev.local:8443 wss://dev.local:8443; frame-src 'none'; object-src 'none'; base-uri 'none'",
+		);
+	});
+});
+
+describe('installRendererCsp', () => {
+	it('registers onHeadersReceived and replaces any existing CSP header casing', () => {
+		type Listener = Parameters<SessionCspLike['webRequest']['onHeadersReceived']>[0];
+		let registered: Listener | undefined;
+		const sessionLike: SessionCspLike = {
+			webRequest: {
+				onHeadersReceived: (listener) => {
+					registered = listener;
+				},
+			},
+		};
+
+		installRendererCsp(sessionLike, 'http://localhost:5174');
+		expect(registered).toBeDefined();
+
+		let received: { responseHeaders?: Record<string, string | string[]> } | undefined;
+		registered!(
+			{
+				responseHeaders: {
+					'content-security-policy': ["default-src *"],
+					'Content-Security-Policy': ["script-src 'unsafe-eval'"],
+					'X-Other': ['keep'],
+				},
+			},
+			(response) => {
+				received = response;
+			},
+		);
+
+		expect(received?.responseHeaders).toEqual({
+			'X-Other': ['keep'],
+			'Content-Security-Policy': [buildRendererCsp('http://localhost:5174')],
+		});
+	});
+
+	it('sets production CSP even when incoming details have no responseHeaders', () => {
+		type Listener = Parameters<SessionCspLike['webRequest']['onHeadersReceived']>[0];
+		let registered: Listener | undefined;
+		const sessionLike: SessionCspLike = {
+			webRequest: {
+				onHeadersReceived: (listener) => {
+					registered = listener;
+				},
+			},
+		};
+
+		installRendererCsp(sessionLike);
+
+		let received: { responseHeaders?: Record<string, string | string[]> } | undefined;
+		registered!({}, (response) => {
+			received = response;
+		});
+
+		expect(received?.responseHeaders).toEqual({
+			'Content-Security-Policy': [buildRendererCsp()],
+		});
 	});
 });
