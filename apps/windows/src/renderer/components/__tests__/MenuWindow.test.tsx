@@ -104,6 +104,28 @@ function makeState(circles: StateUpdate['circles']): StateUpdate {
 	};
 }
 
+const mountedRoots = new Set<ReturnType<typeof create>>();
+
+function mountTree(element: React.ReactElement) {
+	const root = create(element);
+	mountedRoots.add(root);
+	const originalUnmount = root.unmount.bind(root);
+	root.unmount = () => {
+		mountedRoots.delete(root);
+		originalUnmount();
+	};
+	return root;
+}
+
+afterEach(async () => {
+	for (const root of [...mountedRoots]) {
+		await act(async () => {
+			root.unmount();
+		});
+	}
+	mountedRoots.clear();
+});
+
 describe('MenuWindow circle leave confirmation', () => {
 	let electronApi: ReturnType<typeof createMockElectronApi>;
 
@@ -129,7 +151,7 @@ describe('MenuWindow circle leave confirmation', () => {
 	async function renderMenu() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -340,7 +362,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 	async function renderMenuWithSettingsOpen() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -737,7 +759,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 	async function renderMenuWithSettingsOpen() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -910,7 +932,7 @@ describe('MenuWindow launch-at-login toggle (P2.1)', () => {
 	async function renderMenuWithSettingsOpen() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -1059,7 +1081,7 @@ describe('MenuWindow M3 parity and hardening', () => {
 
 	async function renderMenu() {
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -1260,7 +1282,7 @@ describe('MenuWindow auto-update "Check Automatically" toggle (P3.7)', () => {
 	async function renderMenuWithSettingsOpen() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -1397,7 +1419,7 @@ describe('MenuWindow rebindable palette hotkey recorder (P3.1)', () => {
 	async function renderMenuWithSettingsOpen() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -1752,7 +1774,7 @@ describe('MenuWindow recipient avatar chips (P2.4)', () => {
 	async function renderMenu() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -2012,7 +2034,7 @@ describe('MenuWindow copy circle code button', () => {
 
 	async function renderMenu() {
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -2130,7 +2152,7 @@ describe('MenuWindow message character limit (2048)', () => {
 	async function renderMenu() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -2219,7 +2241,7 @@ describe('MenuWindow update status', () => {
 	async function renderMenu() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -2334,7 +2356,7 @@ describe('MenuWindow clipboard image paste (Plan 12 P3.4)', () => {
 	async function renderMenu() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -2482,7 +2504,7 @@ describe('MenuWindow dev-only settings toggles (Plan 13 items 5–6)', () => {
 
 	async function renderMenuWithSettingsOpen() {
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,
@@ -2659,7 +2681,7 @@ describe('MenuWindow M3 parity and hardening', () => {
 
 	async function renderMenu() {
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<MenuWindow />
 				</AppProvider>,

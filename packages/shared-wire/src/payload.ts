@@ -24,15 +24,6 @@ export type PresencePayload = {
   status: PresenceStatus;
 };
 
-/**
- * One image of an album. Mirrors `MunkelKit/AppPayload.swift` `ImageItem`.
- * The full-resolution AVIF is always sealed and uploaded to R2 under
- * `r2Key`; only this pointer is relayed. `thumb` is a tiny inline AVIF
- * (base64) so the notch paints instantly while the full image lazy-loads
- * from R2. `width`/`height` are the full image's pixel size (for aspect
- * ratio); `byteLen` is the sealed blob's size (informational only —
- * never used to bound the download).
- */
 export interface ImageItem {
   r2Key: string;
   mime: string;
@@ -58,22 +49,8 @@ export class PayloadError extends Error {
   }
 }
 
-/**
- * Thrown by `assertPayloadFits` when a sealed payload exceeds
- * `MAX_PAYLOAD_CHARS`. The renderer surfaces the `.message` to the user
- * via the inline-error pattern, so the wording is user-facing.
- *
- * Subclass of `PayloadError` so callers that catch the base class still
- * see it.
- */
 export class PayloadTooLargeError extends PayloadError {}
 
-/**
- * Build a chat payload. `sentAt` defaults to the current time as ISO-8601.
- * Text is clamped to {@link MAX_CHAT_CHARS} (grapheme clusters, not UTF-16
- * code units - see `clampMessageText` in `./message-limits.js`) to stay
- * consistent with macOS.
- */
 export function encodeChat(text: string, sentAt: Date = new Date()): ChatPayload {
   return { kind: 'chat', text: clampMessageText(text), sentAt: sentAt.toISOString() };
 }
@@ -84,9 +61,6 @@ export interface EncodeProfileOptions {
   status?: PresenceStatus;
 }
 
-/**
- * Build a profile payload. If `avatar` is a Uint8Array it is base64-encoded.
- */
 export function encodeProfile(displayName: string, avatar?: Uint8Array | string, status?: PresenceStatus): ProfilePayload;
 export function encodeProfile(displayName: string, options?: EncodeProfileOptions): ProfilePayload;
 export function encodeProfile(
@@ -127,19 +101,10 @@ export function encodeImage(
   return { kind: 'image', items, caption: clampMessageText(caption), sentAt: sentAt.toISOString() };
 }
 
-/**
- * Build a lightweight presence-status delta payload.
- */
 export function encodePresence(status: PresenceStatus): PresencePayload {
   return { kind: 'presence', status };
 }
 
-/**
- * Throw `PayloadTooLargeError` if the (already-sealed or pre-seal)
- * JSON payload exceeds the wire-format cap. Called from
- * `GroupSession.sendChat` / `sendProfile` so the renderer can surface a
- * clear "Message too long" error instead of a generic "Send failed".
- */
 export function assertPayloadFits(json: string): void {
   if (json.length > MAX_PAYLOAD_CHARS) {
     throw new PayloadTooLargeError(
@@ -158,9 +123,6 @@ function assertString(value: unknown, field: string): asserts value is string {
   }
 }
 
-/**
- * Parse and validate an application payload JSON string.
- */
 export function decodePayload(json: string): AppPayload {
   let parsed: unknown;
   try {
@@ -213,7 +175,6 @@ export function decodePayload(json: string): AppPayload {
       throw new PayloadError('sentAt must be a valid ISO-8601 timestamp');
     }
     if (parsed.items.length > 8) {
-      // Match macOS: "senders clamp, receivers drop extras" (AppPayload.swift).
       parsed.items = parsed.items.slice(0, 8);
     }
     const rawItems = parsed.items as unknown[];

@@ -1,7 +1,5 @@
 import { isValidAccelerator } from '../../shared/accelerator';
 
-/** Minimal slice of `KeyboardEvent` this module depends on, so callers/tests
- * don't need a real DOM event. */
 export interface HotkeyKeyboardEvent {
 	key: string;
 	ctrlKey: boolean;
@@ -32,14 +30,6 @@ const NAMED_KEY_MAP: Record<string, string> = {
 
 const FUNCTION_KEY_PATTERN = /^F([1-9]|1\d|2[0-4])$/;
 
-/**
- * Turns a captured `keydown` into an Electron accelerator string, or `null`
- * if the event isn't a usable combo yet (a bare modifier press — wait for
- * the next key) or can never be one (no modifier held, or a key with no
- * accelerator equivalent, e.g. CapsLock). The Recorder in `MenuWindow.tsx`
- * calls this on every `keydown` while armed and only commits a save on a
- * non-null result.
- */
 export function acceleratorFromKeyboardEvent(e: HotkeyKeyboardEvent): string | null {
 	if (MODIFIER_KEYS.has(e.key)) return null;
 
@@ -58,7 +48,7 @@ export function acceleratorFromKeyboardEvent(e: HotkeyKeyboardEvent): string | n
 	} else if (e.key.length === 1) {
 		mainKey = e.key.toUpperCase();
 	} else {
-		return null; // e.g. CapsLock, ContextMenu, media keys — no accelerator mapping
+		return null;
 	}
 
 	const accelerator = [...modifiers, mainKey].join('+');

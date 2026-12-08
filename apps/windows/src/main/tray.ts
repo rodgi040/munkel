@@ -1,9 +1,17 @@
-import { Tray, Menu, nativeImage } from 'electron';
+import * as electron from 'electron';
+import type { Menu, MenuItemConstructorOptions, NativeImage, Tray } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { debugTray } from './logger';
 import type { UpdatePhase } from '../shared/types';
+
+export interface TrayDeps {
+	nativeImage?: { createFromPath: (imagePath: string) => NativeImage };
+	createTray?: (image: NativeImage) => Tray;
+	buildMenuFromTemplate?: (template: MenuItemConstructorOptions[]) => Menu;
+	existsSync?: (filePath: string) => boolean;
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -12,9 +20,7 @@ export interface TrayHandlers {
 	showPalette: () => void;
 	checkForUpdates: () => void;
 	quit: () => void;
-	/** DEV-only: toggle the fake notch message injector. */
 	toggleFakeNotchInjector?: () => void;
-	/** DEV-only: whether the fake injector is currently running. */
 	fakeNotchInjectorRunning?: () => boolean;
 }
 
@@ -24,8 +30,13 @@ export function isUpdateBadgePhase(phase: UpdatePhase): boolean {
 	return phase === 'available' || phase === 'downloaded' || phase === 'confirm';
 }
 
-function loadTrayIcon(badged = false): Electron.NativeImage {
+function loadTrayIcon(
+	badged = false,
+	deps?: Pick<TrayDeps, 'nativeImage' | 'existsSync'>,
+): NativeImage {
 	const assetDir = path.join(__dirname, '../assets');
+	const hasFile = deps?.existsSync ?? fs.existsSync;
+	const nativeImg = deps?.nativeImage ?? electron.nativeImage;
 	const candidates = badged
 		? [
 				path.join(assetDir, 'tray-icon-badge-32.png'),
@@ -41,19 +52,23 @@ function loadTrayIcon(badged = false): Electron.NativeImage {
 				path.join(assetDir, 'tray-icon.png'),
 			];
 	for (const iconPath of candidates) {
-		if (fs.existsSync(iconPath)) {
-			const icon = nativeImage.createFromPath(iconPath);
+		if (hasFile(iconPath)) {
+			const icon = nativeImg.createFromPath(iconPath);
 			if (!icon.isEmpty()) return icon;
 		}
 	}
 	throw new Error('No usable tray icon found in ' + assetDir);
 }
 
-export function setTrayUpdateBadge(tray: Tray | null, phase: UpdatePhase): void {
+export function setTrayUpdateBadge(
+	tray: Tray | null,
+	phase: UpdatePhase,
+	deps?: Pick<TrayDeps, 'nativeImage' | 'existsSync'>,
+): void {
 	if (!tray || tray.isDestroyed()) return;
 	const badged = isUpdateBadgePhase(phase);
 	if (trayBadgeState.get(tray) === badged) return;
-	tray.setImage(loadTrayIcon(badged));
+	tray.setImage(loadTrayIcon(badged, deps));
 	trayBadgeState.set(tray, badged);
 }
 
@@ -83,22 +98,22 @@ function buildTrayMenuTemplate(handlers: TrayHandlers, rebuild: () => void): Ele
 	return items;
 }
 
-/**
- * Rebuild the tray context menu from the current handlers (checkbox state, etc.).
- * On Windows this is a no-op for the sticky context menu (click events would be
- * suppressed); the menu is rebuilt on each right-click popup instead.
- */
-export function rebuildTrayMenu(tray: Tray, handlers: TrayHandlers): void {
+export function rebuildTrayMenu(
+	tray: Tray,
+	handlers: TrayHandlers,
+	deps?: Pick<TrayDeps, 'buildMenuFromTemplate'>,
+): void {
 	if (process.platform === 'win32') {
 		return;
 	}
-	const rebuild = () => rebuildTrayMenu(tray, handlers);
-	tray.setContextMenu(Menu.buildFromTemplate(buildTrayMenuTemplate(handlers, rebuild)));
+	const buildMenu = deps?.buildMenuFromTemplate ?? electron.Menu.buildFromTemplate;
+	const rebuild = () => rebuildTrayMenu(tray, handlers, deps);
+	tray.setContextMenu(buildMenu(buildTrayMenuTemplate(handlers, rebuild)));
 }
 
-export function createTray(handlers: TrayHandlers): Tray {
-	const icon = loadTrayIcon(false);
-	const tray = new Tray(icon);
+export function createTray(handlers: TrayHandlers, deps?: TrayDeps): Tray {
+	const icon = loadTrayIcon(false, deps);
+	const tray = deps?.createTray ? deps.createTray(icon) : new electron.Tray(icon);
 	trayBadgeState.set(tray, false);
 
 	tray.setToolTip('Munkel');
@@ -111,17 +126,15 @@ export function createTray(handlers: TrayHandlers): Tray {
 		handlers.toggleMenu();
 	});
 
-	// On Windows, setting a context menu suppresses the click/double-click events.
-	// Keep the menu for non-Windows platforms and pop it manually on right-click.
 	if (process.platform !== 'win32') {
-		rebuildTrayMenu(tray, handlers);
+		rebuildTrayMenu(tray, handlers, deps);
 	} else {
+		const buildMenu = deps?.buildMenuFromTemplate ?? electron.Menu.buildFromTemplate;
 		tray.on('right-click', (_event, bounds) => {
 			debugTray('right-click fired');
 			const rebuild = () => {
-				/* next right-click rebuilds via buildTrayMenuTemplate */
 			};
-			const menu = Menu.buildFromTemplate(buildTrayMenuTemplate(handlers, rebuild));
+			const menu = buildMenu(buildTrayMenuTemplate(handlers, rebuild));
 			tray.popUpContextMenu(menu, bounds);
 		});
 	}

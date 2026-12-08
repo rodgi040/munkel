@@ -115,7 +115,6 @@ const api: IpcApi = {
 		ipcRenderer.on(PUSH_CHANNELS.NOTCH_UPDATE, handler);
 		return () => ipcRenderer.removeListener(PUSH_CHANNELS.NOTCH_UPDATE, handler);
 	},
-	// Reserved fallback for cursor-polling reopen; do not remove as dead code.
 	onNotchReopen: (callback) => {
 		const handler = () => callback();
 		ipcRenderer.on(PUSH_CHANNELS.NOTCH_REOPEN, handler);

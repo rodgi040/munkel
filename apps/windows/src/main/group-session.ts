@@ -37,16 +37,6 @@ export interface GroupSessionCallbacks {
 	shouldShowOwnNotchMessages?(): boolean;
 }
 
-/**
- * Maps the `ImageItem[]` already built for the wire send into the
- * `IncomingImage[]` shape `onNotch` expects, for the dev-broadcast-echo path
- * (Plan 13 item 6). Deliberately reuses the same thumbnails already
- * generated for peers — no second `imageCodec` pass, no R2 round-trip —
- * matching macOS's echo, which also reuses locally-available image data
- * rather than re-fetching from the relay. Exported as a pure function so the
- * mapping is unit-testable without exercising the (WASM/OffscreenCanvas
- * -dependent) image codec pipeline that produces `items` in the first place.
- */
 export const RECEIVED_IMAGES_LRU_CAP = 32;
 const MAX_PROFILE_DISPLAY_NAME_CHARS = 64;
 const MAX_PROFILE_AVATAR_CHARS = 256 * 1024;
@@ -205,22 +195,6 @@ export class GroupSession {
 		return this.sendPayload(encodePresence(status));
 	}
 
-	/**
-	 * Send an image album (1–MAX_IMAGES_PER_MESSAGE images). Mirrors
-	 * `MunkelKit/GroupSession.swift:sendImages(_:caption:to:)`:
-	 *
-	 * For each path:
-	 *   1. Read + AVIF-transcode the source via `imageCodec.prepareFull`
-	 *      (downsample to MAX_FULL_PIXELS, encode to fit MAX_FULL_BYTES).
-	 *   2. Seal the AVIF bytes with `messageKey`.
-	 *   3. PUT sealed bytes to `<relay>/blob/<groupId>/<r2Key>`.
-	 *   4. Make an inline thumbnail via `imageCodec.makeThumbnail`
-	 *      (fits `perThumbBudget(imageCount)` bytes).
-	 *   5. Assemble the `ImageItem` (r2Key, mime, dims, byteLen, thumb).
-	 *
-	 * Then seal the `ImagePayload` JSON with `messageKey`, clamp, and
-	 * relay. Returns the standard `SendResult`.
-	 */
 	async sendImages(
 		imagePaths: string[],
 		caption: string = '',
@@ -309,21 +283,13 @@ export class GroupSession {
 		let sealed: string;
 		try {
 			const json = JSON.stringify(payload);
-			// Wire-size check on the sealed payload: AES-GCM overhead is fixed
-			// (12-byte nonce + 16-byte tag → 28 bytes ≈ 38 base64 chars), so the
-			// sealed length tracks the plaintext length closely. `assertPayloadFits`
-			// *rejects* (throws) an over-cap payload rather than truncating it — the
-			// caller then surfaces a "too long" SendResult. This byte-based ~48 KiB
-			// wire cap is separate from, and stricter-failing than, the UI-side
-			// 2048-character clamp (MAX_MESSAGE_CHARS); it is the backstop for any
-			// caller that bypasses the UI clamp.
 			sealed = await seal(json, this.messageKey);
 			assertPayloadFits(sealed);
 		} catch (err) {
 			const message = err instanceof PayloadError ? err.message : 'Could not seal message';
 			return { ok: false, error: message };
 		}
-		const wireOk = this.send({ type: 'send', payload: sealed, to }, to);
+		const wireOk = this.send({ type: 'send', payload: sealed, to });
 		return wireOk
 			? { ok: true }
 			: { ok: false, error: 'Circle offline — message not sent.' };
@@ -339,7 +305,7 @@ export class GroupSession {
 		};
 	}
 
-	private send(message: ClientMessage, _to?: string): boolean {
+	private send(message: ClientMessage): boolean {
 		return this.relayClient.send(message);
 	}
 
@@ -358,11 +324,6 @@ export class GroupSession {
 		});
 	}
 
-	/**
-	 * Queue incoming frames and process them one at a time. This prevents
-	 * race conditions where parallel `handleFrame` calls mutate `members`
-	 * while `sendProfile`, `toState`, or callbacks are running.
-	 */
 	private enqueueFrame(frame: ServerMessage): void {
 		this.frameQueue.push(frame);
 		if (this.frameProcessing) return;
@@ -430,20 +391,12 @@ export class GroupSession {
 					const plaintext = await open(frame.payload, this.messageKey);
 					const decoded = decodePayload(plaintext);
 
-					// Resolve the sender label + direct/broadcast flag once —
-					// shared by the chat, profile, and image branches below.
 					const senderRecord = this.members.find((m) => m.memberId === frame.from);
 					const senderLabel = memberLabel(senderRecord ?? { memberId: frame.from });
 					const isDirect = frame.to !== undefined;
 					const colorIndex = this.callbacks.getColorIndex();
 
 					if (decoded.kind === 'chat') {
-						// Display-side 2048-char clamp (Plan 12 "Menu: message
-						// character limit"), mirroring macOS `GroupSession.swift`'s
-						// symmetric `MessageLimits.clamp(text)` on the incoming chat
-						// branch — a peer (malicious or buggy) can't blow up the
-						// menu/notch UI with an oversized message even though the
-						// composer already caps what this app's own UI can send.
 						const text = clampMessageText(decoded.text);
 						this.callbacks.onChat?.({
 							sender: senderLabel,
@@ -522,9 +475,6 @@ export class GroupSession {
 							height: it.height,
 							mime: it.mime,
 						}));
-						// Same incoming clamp as the chat branch above, applied to
-						// the caption (mirrors macOS's `MessageLimits.clamp(caption)`
-						// in `GroupSession.swift`'s image branch).
 						const caption = clampMessageText(decoded.caption || '');
 						this.callbacks.onNotch({
 							sender: senderLabel,
@@ -554,7 +504,6 @@ export class GroupSession {
 			}
 
 			default: {
-				// Unknown frame type; ignore.
 				break;
 			}
 		}

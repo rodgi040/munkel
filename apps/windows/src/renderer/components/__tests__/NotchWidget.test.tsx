@@ -2088,6 +2088,7 @@ describe('NotchWidget hover Quick-Look overlay (#64)', () => {
 	let electronApi: ReturnType<typeof createMockElectronApi>;
 	let originalResizeObserver: unknown;
 	let previewActiveCalls: boolean[];
+	let timers: FakeTimers;
 
 	function makeAlbumMessage(images: NotchMessage['images']): NotchMessage {
 		return {
@@ -2103,6 +2104,8 @@ describe('NotchWidget hover Quick-Look overlay (#64)', () => {
 	}
 
 	beforeEach(() => {
+		timers = new FakeTimers();
+		timers.install();
 		electronApi = createMockElectronApi();
 		previewActiveCalls = [];
 		electronApi.notchSetPreviewActive = (active: boolean) => {
@@ -2129,13 +2132,10 @@ describe('NotchWidget hover Quick-Look overlay (#64)', () => {
 	});
 
 	afterEach(() => {
+		timers.restore();
 		delete (globalThis as unknown as { window?: unknown }).window;
 		(globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver = originalResizeObserver;
 	});
-
-	function wait(ms: number) {
-		return new Promise<void>((resolve) => setTimeout(resolve, ms));
-	}
 
 	async function renderWidget() {
 		let root: ReturnType<typeof create>;
@@ -2178,7 +2178,7 @@ describe('NotchWidget hover Quick-Look overlay (#64)', () => {
 		expect(previewActiveCalls.filter((value) => value).length).toBe(0);
 
 		await act(async () => {
-			await wait(220);
+			timers.advance(PREVIEW_DEBOUNCE_MS);
 		});
 
 		expect(overlayNodes(root).length).toBe(1);
@@ -2206,7 +2206,7 @@ describe('NotchWidget hover Quick-Look overlay (#64)', () => {
 		const thumb = thumbs(root)[0]!;
 		await act(async () => {
 			thumb.props.onMouseEnter();
-			await wait(220);
+			timers.advance(PREVIEW_DEBOUNCE_MS);
 		});
 		expect(overlayNodes(root).length).toBe(1);
 
@@ -2233,7 +2233,7 @@ describe('NotchWidget hover Quick-Look overlay (#64)', () => {
 		const thumb = thumbs(root)[0]!;
 		await act(async () => {
 			thumb.props.onMouseEnter();
-			await wait(220);
+			timers.advance(PREVIEW_DEBOUNCE_MS);
 		});
 		expect(previewActiveCalls).toContain(true);
 

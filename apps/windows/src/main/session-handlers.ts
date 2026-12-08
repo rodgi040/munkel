@@ -1,4 +1,12 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import * as electron from 'electron';
+import type {
+	BrowserWindow,
+	IpcMainInvokeEvent,
+	NativeImage,
+	OpenDialogOptions,
+	OpenDialogReturnValue,
+	WebContents,
+} from 'electron';
 import { rmdirSync, unlinkSync } from 'node:fs';
 import { lstat, mkdtemp, readdir, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -36,7 +44,7 @@ export interface SessionSenderGuards {
 }
 
 export function createSessionSenderGuards(windows: SessionWindowGetters): SessionSenderGuards {
-	const resolveWindow = windows.fromWebContents ?? ((sender: WebContents) => BrowserWindow.fromWebContents(sender));
+	const resolveWindow = windows.fromWebContents ?? ((sender: WebContents) => electron.BrowserWindow.fromWebContents(sender));
 	const isMenuSender = (sender: WebContents): boolean => {
 		const menu = windows.getMenuWindow();
 		return menu !== null && resolveWindow(sender) === menu;
@@ -83,6 +91,12 @@ export interface SessionHandlerOptions {
 	app?: {
 		on: (event: 'will-quit', listener: () => void) => void;
 	};
+	dialog?: {
+		showOpenDialog: (options: OpenDialogOptions) => Promise<OpenDialogReturnValue>;
+	};
+	clipboard?: {
+		readImage: () => NativeImage;
+	};
 }
 
 export function registerSessionHandlers(
@@ -96,8 +110,10 @@ export function registerSessionHandlers(
 	const isNotchSender = options.isNotchSender ?? guards?.isNotchSender ?? (() => false);
 	const isImagePasteSender = options.isImagePasteSender ?? guards?.isImagePasteSender ?? (() => false);
 	const isAppWindowSender = options.isAppWindowSender ?? guards?.isAppWindowSender ?? (() => false);
-	const ipcMainImpl = options.ipcMain ?? ipcMain;
-	const appImpl = options.app ?? app;
+	const ipcMainImpl = options.ipcMain ?? electron.ipcMain;
+	const appImpl = options.app ?? electron.app;
+	const dialogImpl = options.dialog ?? electron.dialog;
+	const clipboardImpl = options.clipboard ?? electron.clipboard;
 
 	const ownedClipboardTempPaths = new Set<string>();
 	const privateDirs = new Set<string>();
@@ -206,7 +222,7 @@ export function registerSessionHandlers(
 			console.warn('[munkel] rejected select-images from unauthorized sender');
 			return undefined;
 		}
-		const result = await dialog.showOpenDialog({
+		const result = await dialogImpl.showOpenDialog({
 			properties: ['openFile', 'multiSelections'],
 			filters: [
 				{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp'] },
@@ -221,7 +237,7 @@ export function registerSessionHandlers(
 			console.warn('[munkel] rejected save-clipboard-image from unauthorized sender');
 			return null;
 		}
-		const tempPath = await saveClipboardImageToTemp(clipboard.readImage(), {
+		const tempPath = await saveClipboardImageToTemp(clipboardImpl.readImage(), {
 			ensureDir: async () => {
 				const dir = await clipboardTempDir.ensure();
 				privateDirs.add(dir);

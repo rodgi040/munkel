@@ -31,6 +31,7 @@ No other asset files need to be edited when the logo changes.
 ## Open packaging tasks
 
 - Authenticode code-signing: deferred; fork beta ships unsigned. For public release, obtain a code-signing certificate (`.pfx`), store it in GitHub secrets such as `WINDOWS_CERTIFICATE_PFX` and `WINDOWS_CERTIFICATE_PASSWORD`, and configure `win.certificateFile` / `win.certificatePassword` in `electron-builder.yml`. SmartScreen reputation still builds over time; EV certificates help but cost more. Rationale: an unsigned fork beta is acceptable; signing is a public-release concern.
+
 [![CI](https://github.com/rodgi040/munkel/actions/workflows/ci.yml/badge.svg)](https://github.com/rodgi040/munkel/actions/workflows/ci.yml)
 
 Munkel for Windows — Electron + Vite + React + TypeScript client.
@@ -64,29 +65,31 @@ The release workflow uploads these (plus blockmap files) to the GitHub release.
 
 ## Status
 
-Phase 1 is feature-complete for day-to-day messaging:
+Phase 1 + `v0.18.3` elaboration milestones (`M1`–`M4`) are complete for day-to-day messaging:
 
-- Join/create circles with human-readable codes (`blue-table-42`).
-- Send/receive text chats and image albums (up to 8 images per message).
-- System-tray menu, frosted quick-send palette, and top-center notch.
-- Inline notch replies (direct or broadcast).
-- `munkel` CLI integration over a Windows named pipe.
+- Join/create **channels** with spoken-friendly `word-word-NN` codes (`amber-falcon-42`, `crypto.getRandomValues`), encrypted at rest in `state.json` v4 with DPAPI (`safeStorage`) + locally salted `codeTag`.
+- Send/receive text chats and image albums (up to 8 images per message), plus incoming animated `image/gif` playback and PNG clipboard copy.
+- System-tray menu (with update badge dot when an update is available/ready), frosted quick-send palette, and top-center `280px` notch (`display.workArea` + **Preferred Display** selector).
+- Inline notch replies (direct or broadcast), preserving open drafts and manual 🔒/🌐 toggles across incoming updates.
+- Clickable `https?://` URLs in both notch ticker and history rows (guarded against drag-to-select and unsafe schemes).
+- `munkel` CLI integration (`munkel channels`, `munkel dm`, `munkel image`) over a randomized per-launch Windows named pipe discovered via `control.pipe`.
 - Cross-platform crypto interop with the macOS app and server reference.
-- Menu: leaving a circle now shows a confirmation dialog to prevent accidental exits.
-- Menu: recipient picker uses avatar chips (globe = everyone, one chip per member), matching the macOS `TargetChip` design.
+- Menu: leaving a channel shows a confirmation dialog to prevent accidental exits; join/leave/status/relay errors surface inline or in a dismissible banner.
+- Menu: recipient picker uses avatar chips (globe = everyone, one self-filtered chip per member with avatar URL + presence status), matching the macOS `TargetChip` design.
 - Menu: opt-in "Launch at login" toggle in Settings (default off; never auto-registers, unlike the macOS release).
-- Menu: "Check Automatically" toggle in Settings for auto-update checks (default on).
-- Notch: hover-"C" keyboard shortcut copies the hovered history row (or the newest message) while the notch is hovered.
+- Menu: "Check Automatically" toggle in Settings for auto-update checks (default on), plus **About Munkel** dialog.
+- Menu: **"Show sent messages in notch"** toggle in Settings (default **on**). GUI sends from Menu or Quick-Send Palette wake the notch (`Me → <counterpart>` for DMs); CLI sends and inline notch replies append silently to 60s history.
+- Notch: hover-"C" keyboard shortcut copies the hovered image (if hovering an album thumbnail), hovered history row, or newest message while the notch is hovered; each thumbnail also has a per-image copy button.
 - Notch: a blue unread-indicator dot appears in the retracted sliver for a message the user hasn't hovered or replied to.
-- Palette and menu: `Ctrl+V` attaches a clipboard image (PNG/JPEG/Bitmap) when present, falling through to normal text paste otherwise.
+- Palette and menu: `Ctrl+V` attaches a clipboard image (PNG/JPEG/Bitmap) when present (falling through to normal text paste otherwise), and removing an attachment with `×` deletes owned clipboard temp files immediately.
 - Avatars slide/fade in on mount, with a one-time pulse-ring for the notch's newest message on arrival.
 - Notch: history rows (once reopened via hover) default to a single ellipsized line with a per-row chevron to expand/collapse and a per-row copy button; click-to-reply is unaffected.
 - Menu: the quick-send hotkey is rebindable in Settings via a key-combo recorder (default `Ctrl+Shift+M`), with a reset-to-default button and rollback if the new combo can't be registered.
-- Menu: each circle card has a "Copy code" button that copies the circle's code to the clipboard, with a brief checkmark confirmation.
-- Menu and notch: messages are capped at 2048 characters (matching the macOS app and the CLI), enforced on typed/pasted text and applied to incoming text as well.
+- Menu: each channel card has a "Copy code" button that copies the channel's code to the clipboard, with a brief checkmark confirmation.
+- Menu, palette, and notch: messages are capped at 2048 characters (matching the macOS app and the CLI), enforced on typed/pasted text and applied to incoming text as well.
 - Notch: sending an inline reply shows a brief "Sent to …" confirmation chip before the reply field closes.
 - Notch: long message text scrolls once as a single-line ticker (stands still, scrolls, stops) instead of wrapping; short text stays static.
-- Dev builds only: Settings gains "Echo my broadcasts to me" (see your own broadcast sends in the notch, default on) and "Allow in screenshots" (default off) toggles — never shown or persisted in a packaged build.
+- Dev builds only: Settings includes "Allow in screenshots" (default off) — never shown or persisted in a packaged build.
 
 GitHub login is optional. The app still works with a manual display name and
 joined circles even when no GitHub account is connected. A real
@@ -156,19 +159,20 @@ use 5173.
 
 ## CLI integration
 
-The Windows app exposes a named-pipe control server at
-`\\.\pipe\Munkel-<username>-Control`. The CLI (`apps/cli`) detects Windows
-and uses this pipe automatically:
+The Windows app generates a randomized per-launch named-pipe control server
+(`\\.\pipe\Munkel-<username>-<32-hex>`) and publishes its address in
+`%LOCALAPPDATA%\Munkel\control.pipe`. The CLI (`apps/cli`) discovers this pipe
+dynamically (failing closed if absent, or honoring `MUNKEL_PIPE` for tests):
 
 ```powershell
-munkel circles
+munkel channels
 munkel blue-table-42 Alex "hey"
 munkel blue-table-42 all "coffee?"
-munkel blue-table-42 image ./photo1.png ./photo2.png --caption "weekend"
+munkel image Alex .\photo1.png .\photo2.png --caption "weekend"
 munkel dm Alex "ping"
 ```
 
-If the app is not running, the CLI launches it and waits for the pipe.
+If the app is not running, the CLI launches it and probes the newly published pipe until it accepts connections.
 
 ## Architecture notes
 

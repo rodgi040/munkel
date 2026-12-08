@@ -13,12 +13,6 @@ export interface ImagePreviewOverlayProps {
 const MIN_FITTED_DIMENSION_PX = 80;
 const MIN_GUTTER_PX = 24;
 
-/**
- * Fit `image`'s native pixel size into `available` (the window's client
- * area) minus a `max(notchHeight, 24)` gutter on each axis, capped at scale 1
- * so a small image never gets blown up past its own resolution — mirrors
- * macOS `PreviewCard.fittedSize`.
- */
 export function fittedPreviewSize(
 	image: Pick<IncomingImage, 'width' | 'height'>,
 	available: { width: number; height: number },
@@ -33,13 +27,6 @@ export function fittedPreviewSize(
 	return { width: Math.max(1, w * scale), height: Math.max(1, h * scale) };
 }
 
-/**
- * The large centered Quick-Look card + dimmed backdrop, mirroring macOS
- * `ImagePreviewOverlay.swift`. Rendered as a full-window sibling of
- * `.notch-widget` only while `previewImageID` is set (see `NotchWidget.tsx`);
- * `pointer-events: none` throughout (see `global.css`) so it never steals
- * hover/click from the thumbs underneath.
- */
 export default function ImagePreviewOverlay({
 	previewImageID,
 	image,

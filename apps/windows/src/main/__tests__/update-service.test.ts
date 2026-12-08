@@ -64,6 +64,10 @@ function createScheduledTimers() {
 }
 
 describe('initUpdateService', () => {
+	afterEach(() => {
+		jest.useRealTimers();
+	});
+
 	it('skips auto-check in development mode', () => {
 		const { updater, checkSpy } = createMockUpdater();
 		const { send, states } = createSend();
@@ -81,7 +85,7 @@ describe('initUpdateService', () => {
 		initUpdateService(send, { autoUpdater: updater as never, isDev: false });
 
 		expect(checkSpy.calls).toBe(1);
-		expect(states).toHaveLength(0); // checkForUpdates resolves to nothing by default.
+		expect(states).toHaveLength(0);
 	});
 
 	it('checks again every 24 hours in packaged mode', async () => {
@@ -97,7 +101,6 @@ describe('initUpdateService', () => {
 		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false });
 		expect(checkCount).toBe(1);
 
-		// Let the init auto-check's promise chain settle before advancing the interval.
 		await Promise.resolve();
 		await Promise.resolve();
 		await Promise.resolve();
@@ -111,7 +114,6 @@ describe('initUpdateService', () => {
 		expect(checkCount).toBe(3);
 
 		service.dispose();
-		jest.useRealTimers();
 	});
 });
 
@@ -119,6 +121,7 @@ describe('UpdateService state transitions', () => {
 	let updater: MockAppUpdater;
 	let service: ReturnType<typeof initUpdateService>;
 	let states: UpdateState[];
+	let fakeTimers: FakeTimers | null = null;
 
 	beforeEach(() => {
 		const mock = createMockUpdater();
@@ -130,6 +133,8 @@ describe('UpdateService state transitions', () => {
 
 	afterEach(() => {
 		service.dispose();
+		fakeTimers?.restore();
+		fakeTimers = null;
 	});
 
 	it('transitions idle → checking → available → downloading → downloaded', () => {
@@ -418,7 +423,7 @@ describe('UpdateService state transitions', () => {
 	it('drives quit detection with injected fake timers', () => {
 		const updater = new MockAppUpdater();
 		const sendCapture = createSend();
-		const fakeTimers = new FakeTimers();
+		fakeTimers = new FakeTimers();
 		fakeTimers.install();
 		const localService = initUpdateService(sendCapture.send, {
 			autoUpdater: updater as never,
@@ -437,7 +442,6 @@ describe('UpdateService state transitions', () => {
 		fakeTimers.advance(1);
 		expect(sendCapture.states.at(-1)?.phase).toBe('error');
 
-		fakeTimers.restore();
 		localService.dispose();
 	});
 
@@ -489,6 +493,10 @@ describe('UpdateService state transitions', () => {
 });
 
 describe('UpdateService auto-check toggle (Plan 12 P3.7)', () => {
+	afterEach(() => {
+		jest.useRealTimers();
+	});
+
 	it('does not perform the launch check when autoCheckEnabled is false', () => {
 		const { updater, checkSpy } = createMockUpdater();
 		const { send, states } = createSend();
@@ -518,7 +526,6 @@ describe('UpdateService auto-check toggle (Plan 12 P3.7)', () => {
 		expect(checkCount).toBe(0);
 
 		service.dispose();
-		jest.useRealTimers();
 	});
 
 	it('setAutoCheckEnabled(true) starts the periodic loop at runtime', async () => {
@@ -535,8 +542,6 @@ describe('UpdateService auto-check toggle (Plan 12 P3.7)', () => {
 		expect(checkCount).toBe(0);
 
 		service.setAutoCheckEnabled(true);
-		// Turning the toggle on starts the loop but does not itself trigger an
-		// immediate check — only the 24h interval does.
 		expect(checkCount).toBe(0);
 
 		jest.advanceTimersByTime(24 * 60 * 60 * 1000);
@@ -544,7 +549,6 @@ describe('UpdateService auto-check toggle (Plan 12 P3.7)', () => {
 		expect(checkCount).toBe(1);
 
 		service.dispose();
-		jest.useRealTimers();
 	});
 
 	it('setAutoCheckEnabled(false) stops an in-progress periodic loop', async () => {
@@ -558,7 +562,7 @@ describe('UpdateService auto-check toggle (Plan 12 P3.7)', () => {
 		const { send } = createSend();
 
 		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: true });
-		expect(checkCount).toBe(1); // launch check
+		expect(checkCount).toBe(1);
 
 		await Promise.resolve();
 		await Promise.resolve();
@@ -568,10 +572,9 @@ describe('UpdateService auto-check toggle (Plan 12 P3.7)', () => {
 
 		jest.advanceTimersByTime(24 * 60 * 60 * 1000);
 		await Promise.resolve();
-		expect(checkCount).toBe(1); // no additional periodic check after disabling
+		expect(checkCount).toBe(1);
 
 		service.dispose();
-		jest.useRealTimers();
 	});
 
 	it('manual check() still works while auto-check is disabled', async () => {

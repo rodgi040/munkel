@@ -8,15 +8,17 @@ document records that approach and what is still missing, so the gap is visible
 rather than hidden. Internationalization work lives alongside other planned
 work in [ROADMAP.md](../ROADMAP.md).
 
-The two surfaces a user reads are the **website** (`munkel.app`) and the
-**macOS app**. The relay and the `munkel` CLI have no graphical UI of their own;
-the CLI's output is plain English text in the user's terminal.
+The three graphical surfaces a user reads are the **website** (`munkel.app`), the
+**macOS app**, and the **Windows app**. The relay and the `munkel` CLI have no
+graphical UI of their own; the CLI's output is plain English text in the user's
+terminal.
 
 ## Current state at a glance
 
 | Surface | Localizable today | Translations shipped | Notes |
 | --- | --- | --- | --- |
 | macOS app | Partially (strings are localizable primitives) | None | No `.xcstrings` catalog yet |
+| Windows app | No (English React JSX & main-process error strings) | None | No i18n catalog (`i18next`/`react-intl`) yet |
 | Website | No (copy is hardcoded English JSX) | None | No i18n library yet |
 | CLI | No | None | Plain English terminal output |
 
@@ -65,6 +67,17 @@ What is **not** done:
 - No non-English `.lproj`/catalog translations ship.
 - Pluralization (e.g. "1 image" vs "2 images") and right-to-left (RTL) layout
   have not been audited or implemented.
+
+## Windows app
+
+Source: `apps/windows/src/renderer` and `apps/windows/src/main` (Electron + React + TypeScript).
+
+All UI labels, settings controls, channel prompts, and main-process/control-pipe
+error messages are hardcoded English strings in JSX/TS (aligned with macOS
+terminology such as `"channel"` and `word-word-NN` English codes). `Intl.Segmenter`
+is used for grapheme-safe 2048-character message clamping (`@munkel/shared-wire/message-limits`).
+No i18n framework (`i18next`, `react-intl`, or `lingui`) is installed, and RTL
+layouts are not audited.
 
 ## Website (munkel.app)
 

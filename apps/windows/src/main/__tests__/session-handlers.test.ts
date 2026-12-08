@@ -1,39 +1,11 @@
-import { beforeAll, describe, expect, it, mock } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from 'electron';
 import { MAX_MESSAGE_CHARS } from '@munkel/shared-wire/message-limits';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
+import { createSessionSenderGuards, registerSessionHandlers } from '../session-handlers';
 import type { AppState } from '../session-store';
 import type { GitHubLoginService } from '../github-login';
 import type { PresenceMonitor } from '../presence-monitor';
-
-const mockDisplay = {
-	workArea: { x: 0, y: 0, width: 1920, height: 1040 },
-	workAreaSize: { width: 1440 },
-};
-
-let createSessionSenderGuards!: typeof import('../session-handlers').createSessionSenderGuards;
-let registerSessionHandlers!: typeof import('../session-handlers').registerSessionHandlers;
-
-beforeAll(async () => {
-	mock.module('electron', () => ({
-		app: { on: () => {} },
-		BrowserWindow: class BrowserWindow {},
-		clipboard: { readImage: () => ({ isEmpty: () => true }) },
-		dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
-		ipcMain: { handle: () => {} },
-		Menu: { buildFromTemplate: () => ({}) },
-		nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
-		Tray: class MockTray {},
-		screen: {
-			getPrimaryDisplay: () => mockDisplay,
-			getDisplayNearestPoint: () => mockDisplay,
-			getAllDisplays: () => [mockDisplay],
-		},
-	}));
-	const mod = await import('../session-handlers');
-	createSessionSenderGuards = mod.createSessionSenderGuards;
-	registerSessionHandlers = mod.registerSessionHandlers;
-});
 
 function createHarness() {
 	const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();

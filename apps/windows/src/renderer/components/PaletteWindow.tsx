@@ -152,28 +152,9 @@ export default function PaletteWindow() {
 		}
 	}
 
-	// Ctrl+V image paste (Plan 12 P3.4): if the clipboard holds an image,
-	// attach it (via the same imagePaths flow as `handleAttachImages`) and
-	// suppress the default text paste; otherwise leave the paste event
-	// completely alone so normal text pasting is unaffected.
-	//
-	// preventDefault must be called synchronously (before the async image
-	// fetch can resolve), so if the fetch then returns null — main-process
-	// save failure, sender-guard rejection, or an image the pixel cap
-	// rejected — the default paste can no longer happen. In that FAILURE
-	// case the clipboard's text (captured synchronously below, together
-	// with the caret position) is inserted manually at the caret so the
-	// paste is never silently swallowed. When the image attach SUCCEEDS,
-	// the text component of a mixed image+text clipboard (e.g. copied from
-	// Word) is deliberately dropped — the image is the paste's payload;
-	// attaching it AND pasting its serialized text form would duplicate
-	// the content.
 	async function handleMessagePaste(e: React.ClipboardEvent<HTMLInputElement>) {
 		if (!clipboardEventHasImage(e) || imagePaths.length >= MAX_IMAGES_PER_MESSAGE || sending) return;
 		const fallbackText = e.clipboardData?.getData('text/plain') ?? '';
-		// Caret capture must also be synchronous — after the await the input
-		// may have lost focus or moved. Missing selection info (never on a
-		// real input; possible with synthetic test events) appends instead.
 		const selStart = e.currentTarget?.selectionStart ?? null;
 		const selEnd = e.currentTarget?.selectionEnd ?? selStart;
 		e.preventDefault();

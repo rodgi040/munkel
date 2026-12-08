@@ -29,30 +29,10 @@ const RING_RADIUS = 8;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const ringStyle = { '--ring-circumference': `${RING_CIRCUMFERENCE}` } as CSSProperties;
 
-// Debounce ResizeObserver-driven `notch-resize` IPC calls. Windows display
-// scaling (125 %/150 %) can round `setSize()` to a height that differs
-// slightly from the renderer's `offsetHeight`, which can retrigger the
-// observer and cause an IPC-spamming resize oscillation. 80ms matches the
-// notch's other UI timing constants (see the reply-focus delay below).
 export const RESIZE_REPORT_DEBOUNCE_MS = 80;
 
-// Minimum spacing between hover-copy activity pings sent to the main process
-// on mousemove. The main process disarms the "C" shortcut after ~15s without
-// a ping (HOVER_COPY_IDLE_MS), so ~1s pings keep it alive during genuine
-// pointer activity while staying cheap on the IPC channel. Pings are sent
-// synchronously from the mousemove handler (no deferred timer), so nothing
-// here can fire after a mouseleave — a "late ping" only exists as an IPC
-// message already in flight, which the main process's post-disarm re-arm
-// cooldown absorbs (see hover-copy-shortcut.ts).
 const HOVER_COPY_PING_THROTTLE_MS = 1_000;
 
-// Duration the "Sent to …" confirmation chip (Plan 12, mirrors macOS
-// `MessageNotchContainer.swift`'s `sentConfirmation`) stays visible after a
-// reply send succeeds, before the reply field closes. macOS schedules the
-// whole notch to hide 1.2s after `replyWasSent()`; Windows only owns closing
-// the reply field here (the notch's own FULL→PEEK→RETRACTED timers, already
-// running independently, govern the notch's own retraction), so a slightly
-// longer dwell gives the confirmation text time to actually be read.
 const SENT_CONFIRMATION_MS = 1_500;
 
 const NOTCH_DEFAULT_HEIGHT_FALLBACK = 180;
@@ -97,18 +77,8 @@ export default function NotchWidget() {
 		};
 	}, []);
 
-	// "Sent to …" confirmation chip (macOS `sentConfirmation`). Set on a
-	// successful reply send; rendered in place of the reply field for the
-	// entry it belongs to, then auto-dismissed (which also closes the reply
-	// field) after SENT_CONFIRMATION_MS.
 	const [sentConfirmation, setSentConfirmation] = useState<{ entryId: string; label: string } | null>(null);
 	const sentConfirmationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-	// Mirrors `sentConfirmation` for the timer callback below. React 18
-	// batches/defers `setState` updater functions even outside of React
-	// event handlers, so a setTimeout callback cannot read the *result* of
-	// its own `setSentConfirmation(...)` call synchronously — a plain ref,
-	// kept in sync via the effect just below, is what makes a same-tick
-	// "is this still current?" check possible.
 	const sentConfirmationRef = useRef<{ entryId: string; label: string } | null>(null);
 	useEffect(() => {
 		sentConfirmationRef.current = sentConfirmation;
@@ -128,12 +98,6 @@ export default function NotchWidget() {
 		};
 	}, []);
 
-	// Hover-"C" copy (Plan 12 P3.2). `notchHovered` tracks whether the pointer
-	// is currently over the notch surface; `hoveredEntryId` tracks which
-	// history row (if any) it's over, so the shortcut copies that row instead
-	// of the newest message. Both are mirrored into refs (via effects — no
-	// ref mutation during render) so the stable `onNotchCopyHovered` listener
-	// below always reads the latest value without resubscribing.
 	const [notchHovered, setNotchHovered] = useState(false);
 	const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
 	const notchHoveredRef = useRef(false);
@@ -144,29 +108,9 @@ export default function NotchWidget() {
 	useEffect(() => {
 		hoveredEntryIdRef.current = hoveredEntryId;
 	}, [hoveredEntryId]);
-	// Feature-off latch: set once the main process reports that registering
-	// the OS-level "C" shortcut failed (e.g. another app owns the key). All
-	// further arm attempts and activity pings are skipped for this session
-	// instead of silently pretending the shortcut is armed.
 	const hoverCopyUnavailableRef = useRef(false);
-	// Throttle for the mousemove activity pings that keep the main process's
-	// idle-disarm timer alive (see hover-copy-shortcut.ts HOVER_COPY_IDLE_MS).
 	const lastHoverCopyPingRef = useRef(0);
 
-	// History expand/collapse (Plan 12 P3.6). History-list rows (rendered)
-	// while reopened via hover — see the `reopening` branch below) default to
-	// a single ellipsized line; a per-row chevron toggles that row's id into
-	// this set to show the full text. Deliberately a *separate* affordance
-	// from the row click: the message body's click already opens a reply
-	// (`openReplyFromMessage`, pre-existing on both the single "current
-	// message" view and history rows), so overloading that same click for
-	// expand/collapse would silently break click-to-reply on history rows.
-	// The macOS reference (`NotchPresenter`'s click monitor) can afford to
-	// give a whole-row click double duty because it dispatches by AppKit hit
-	// -testing against separate marker frames (row body vs. reply/copy
-	// targets); the Windows DOM-event model does not have an equivalent
-	// "click landed in this specific sub-region" primitive, so a dedicated
-	// button is the smallest change that keeps both behaviors intact.
 	const [expandedHistoryIds, setExpandedHistoryIds] = useState<Set<string>>(new Set());
 	const toggleHistoryExpanded = useCallback((id: string) => {
 		setExpandedHistoryIds((current) => {
@@ -273,9 +217,6 @@ export default function NotchWidget() {
 		};
 	}, [history.length, phase, reopening, replyOpen]);
 
-	// Any transition into replyOpen closes a running image preview so
-	// `setNotchPreviewActive(win, true)` cannot focus the notch and steal the
-	// reply input's focus.
 	useEffect(() => {
 		if (replyOpen) clearPreview();
 	}, [replyOpen, clearPreview]);
@@ -403,8 +344,6 @@ export default function NotchWidget() {
 	useEffect(() => {
 		replyOpenRef.current = replyOpen;
 	}, [replyOpen]);
-	// Latest history/newest for the stable copy listener below — avoids a
-	// stale-closure window between unsubscribe/resubscribe cycles.
 	const historyRef = useRef(history);
 	useEffect(() => {
 		historyRef.current = history;
@@ -414,9 +353,6 @@ export default function NotchWidget() {
 		newestRef.current = newest;
 	}, [newest]);
 
-	// Prune expanded-history ids for entries that have since expired out of
-	// `history` (60s pruning, see useNotchLifecycle), so the set doesn't grow
-	// unbounded over a long-lived notch session.
 	useEffect(() => {
 		setExpandedHistoryIds((current) => {
 			if (current.size === 0) return current;
@@ -431,10 +367,6 @@ export default function NotchWidget() {
 		});
 	}, [history]);
 
-	// Send an arm/disarm hint to the main process. The main process owns the
-	// actual shortcut lifecycle (idle timeout + hide/crash/click-through
-	// disarms); a resolved `false` on an arm attempt means OS registration
-	// failed, which latches the feature off for this session.
 	const sendHoverCopyHint = useCallback((active: boolean) => {
 		if (hoverCopyUnavailableRef.current) return;
 		void window.electronAPI.notchSetHoverCopyActive(active).then((ok) => {
@@ -445,17 +377,10 @@ export default function NotchWidget() {
 		});
 	}, []);
 
-	// Arm/disarm whenever hover or reply-open state changes. Active only
-	// while the notch is hovered AND no reply field is open, matching
-	// macOS's `hovering && !replying` gate in NotchPresenter.
 	useEffect(() => {
 		sendHoverCopyHint(notchHovered && !replyOpen);
 	}, [notchHovered, replyOpen, sendHoverCopyHint]);
 
-	// Always request disarm on unmount, independent of the effect above
-	// (which only fires on hover/replyOpen changes, not on teardown). The
-	// main process's renderer-gone/destroyed hooks are the backstop if this
-	// IPC never arrives.
 	useEffect(() => {
 		return () => {
 			if (hoverCopyUnavailableRef.current) return;
@@ -463,11 +388,6 @@ export default function NotchWidget() {
 		};
 	}, []);
 
-	// While armed-eligible, mousemove over the notch sends throttled activity
-	// pings that reset the main process's idle-disarm timer — so a pointer
-	// merely *resting* on the notch stops capturing "C" system-wide after
-	// ~15s, but genuine hovering keeps the shortcut alive (and re-arms it
-	// after an idle disarm).
 	const reportHoverCopyActivity = useCallback(() => {
 		if (!notchHoveredRef.current || replyOpenRef.current) return;
 		const now = Date.now();
@@ -499,10 +419,6 @@ export default function NotchWidget() {
 		void (async () => {
 			await window.electronAPI.beginNotchReply();
 			if (cancelled) return;
-			// Wait ~80ms for the notch window to gain OS-level focus before
-			// focusing the input (macOS parity). A single rAF races the window
-			// focus and can silently drop the input focus — most visible under
-			// React StrictMode's double-invoke in dev.
 			focusTimer = setTimeout(() => replyInputRef.current?.focus(), 80);
 		})();
 		return () => {
@@ -543,13 +459,6 @@ export default function NotchWidget() {
 	useEffect(() => {
 		if (!replyingTo) return;
 		if (history.some((entry) => entry.id === replyingTo)) return;
-		// The target entry aged out of the 60s history window. Any "Sent to …"
-		// confirmation chip showing here necessarily belongs to this same
-		// entry (sentConfirmation.entryId always tracks replyingTo — every
-		// other path that changes replyingTo clears it first via
-		// clearSentConfirmation), so its pending SENT_CONFIRMATION_MS timer
-		// must be cancelled together with the reply field it's about to close;
-		// otherwise the chip/timer would outlive the field that owns it.
 		clearSentConfirmation();
 		closeReply();
 		setReplyText('');
@@ -632,12 +541,6 @@ export default function NotchWidget() {
 	}
 
 	function openReply(entry: NotchHistoryEntry) {
-		// Cancel any pending "Sent to …" auto-dismiss before opening a reply.
-		// Otherwise a stale timer scheduled by a previous send (e.g. reply to A)
-		// could fire ~1.5s later and call closeReply() while the user is now
-		// replying to B — closing B's reply field out from under them. Clearing
-		// it here (timer + chip state) makes the timer's target unambiguously
-		// stale, so opening any reply always wins over an in-flight confirmation.
 		clearSentConfirmation();
 		if (replyingTo !== entry.id) {
 			setReplyText('');
@@ -645,8 +548,6 @@ export default function NotchWidget() {
 		}
 		setReplyPrivate(entry.isDirect);
 		openReplyLifecycle(entry);
-		// Opening the reply field dismisses any hover preview so it can't
-		// obscure the text field (mirrors macOS `NotchPresenter.beginReply`).
 		clearPreview();
 	}
 
@@ -656,12 +557,6 @@ export default function NotchWidget() {
 		copyText(entry, imageToCopy?.data, imageToCopy?.mime);
 	}
 
-	/**
-	 * Open the reply field when the message body itself is clicked — a second,
-	 * equivalent path to the ↩ button. The Copy/↩ buttons are siblings of
-	 * `.message-body`, so their clicks never reach here; image thumbnails are
-	 * excluded via their own `stopPropagation` because they open a lightbox overlay.
-	 */
 	function openReplyFromMessage(entry: NotchHistoryEntry, e: React.MouseEvent<HTMLDivElement>) {
 		const down = messagePointerDown.current;
 		const pointerMovedPx =
@@ -672,7 +567,6 @@ export default function NotchWidget() {
 		const hasTextSelection =
 			!!selection &&
 			selection.toString().length > 0 &&
-			// Scope the selection check to this message body only.
 			e.currentTarget.contains(selection.anchorNode);
 		if (
 			!shouldOpenReplyOnMessageClick({
@@ -710,18 +604,6 @@ export default function NotchWidget() {
 			});
 			const targetEntryId = entry.id;
 			sentConfirmationTimerRef.current = setTimeout(() => {
-				// Formal race guard (belt and suspenders): the various
-				// clearSentConfirmation() call sites (openReply, a new message
-				// arriving, the reply-prune effect above) already cancel this
-				// timer outright whenever it would otherwise race, so this
-				// should always be true when the timer fires. Reading the
-				// *current* confirmation via the ref (not the `entry`/closure
-				// value captured at schedule time) means a hypothetical future
-				// path that leaves it pointing at a different — or no — entry
-				// can't cause this timer to close an unrelated reply. The guard
-				// runs BEFORE nulling the ref, so on a mismatch we neither close
-				// the wrong reply NOR drop the handle to whatever timer is
-				// actually current — only the matching (current) timer clears it.
 				if (sentConfirmationRef.current?.entryId !== targetEntryId) return;
 				sentConfirmationTimerRef.current = null;
 				setSentConfirmation(null);
@@ -732,33 +614,6 @@ export default function NotchWidget() {
 		}
 	}
 
-	/**
-	 * `pulse` is only ever passed `true` from the single/"full-view" render
-	 * branch below (never from the reopened history-list branch), and only
-	 * for the entry that is currently `newest`. Those two branches render
-	 * structurally different JSX (a bare row vs. a `.notch-history-list`
-	 * wrapper), so React unmounts/remounts this row's subtree — including
-	 * `Avatar` — whenever the widget switches between them. Combined with
-	 * `Avatar`'s own mount-only pulse capture (see `Avatar.tsx`), this means
-	 * the ring plays exactly once: on the fresh mount that happens when a
-	 * genuinely new message arrives (`phase` resets to `'full'`, which
-	 * changes this row's `key` in the parent `newest.id` sense). Re-renders
-	 * while `newest` stays visible (e.g. phase decaying to `'peek'` while a
-	 * reply stays open) reuse the same mounted Avatar and do not re-pulse;
-	 * reopening the notch via hover re-mounts the row in the *other* branch,
-	 * which never passes `pulse`, so already-seen history rows never pulse.
-	 *
-	 * `collapsible` (Plan 12 P3.6) marks a row as belonging to the reopened
-	 * history list: it defaults to a single ellipsized line and renders a
-	 * chevron button that toggles this row's id in `expandedHistoryIds`. The
-	 * single "current message" view (`collapsible` unset) is never
-	 * ellipsis-truncated — long text there instead scrolls once via
-	 * `TickerText` (Plan 13 item 7), mirroring the macOS reference's
-	 * always-expanded "current message" (`fullyExpanded` teaser is separate
-	 * from `historyExpanded`, which only governs the rows *below* it). The
-	 * two are mutually exclusive per row: history rows never get the ticker,
-	 * and the single-message view never gets the chevron-driven ellipsis.
-	 */
 	function senderFor(entry: NotchHistoryEntry): string {
 		return resolveNotchSender(entry, state.circles, state.identity);
 	}
@@ -942,8 +797,6 @@ export default function NotchWidget() {
 									value={replyText}
 									maxLength={MAX_MESSAGE_CHARS}
 									onChange={(e) => {
-										// 2048-char clamp (Plan 12 "Menu: message character
-										// limit"), mirroring macOS `MessageLimits.maxCharacters`.
 										setReplyText(clampMessageText(e.target.value));
 										if (error) setError(null);
 									}}

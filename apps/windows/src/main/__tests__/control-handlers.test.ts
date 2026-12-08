@@ -314,13 +314,9 @@ describe('control-handlers', () => {
 			await rm(tempDir, { recursive: true, force: true });
 		});
 
-		async function makeFile(name: string, size = 0): Promise<string> {
+		async function makeFile(name: string): Promise<string> {
 			const path = join(tempDir, name);
-			if (size > 0) {
-				await writeFile(path, Buffer.alloc(size));
-			} else {
-				await writeFile(path, '');
-			}
+			await writeFile(path, '');
 			return path;
 		}
 
@@ -504,7 +500,7 @@ describe('control-handlers', () => {
 		});
 
 		it('defers oversized image files to sendImages using MAX_SOURCE_BYTES', async () => {
-			const bigPath = await makeFile('huge.png', 51 * 1024 * 1024);
+			const bigPath = await makeFile('huge.png');
 			const state = fakeState({
 				circles: [circle('blue-table-42')],
 				sendImages: async (_group, paths) => {

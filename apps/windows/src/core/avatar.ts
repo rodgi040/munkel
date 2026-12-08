@@ -1,8 +1,5 @@
-/** Raw-byte budget for outgoing avatars. See AvatarCodec.swift. */
 export const MAX_AVATAR_BYTES = 20_480;
-/** Longest side for decoded avatars; prevents tiny JPEGs from declaring huge dimensions. */
 export const MAX_DECODED_PIXELS = 256;
-/** Longest side for ENCODED avatars; matches macOS AvatarCodec.maxEncodedPixels (vectors.json codecConstants.avatar.maxEncodedPixels). */
 export const MAX_ENCODED_PIXELS = 128;
 
 const JPEG_QUALITIES = [80, 60, 40] as const;
@@ -11,11 +8,6 @@ const DOWNSCALE_FACTOR = 0.75;
 type SharpModule = typeof import('sharp');
 type SharpFn = SharpModule['default'];
 
-/**
- * Load `sharp` on first encode only. Keeping the require off the module
- * top-level means main-process cold start no longer pays native-addon init
- * until GitHub avatar encoding actually runs (Plan 12 / Phase 1.3).
- */
 let sharpModule: SharpFn | null = null;
 
 async function getSharp(): Promise<SharpFn> {

@@ -85,8 +85,10 @@ open apps/macos/.build/Munkel.app
 
 The Windows client can be built from the integration branch with
 `bunx turbo build --filter=@munkel/windows`; see `apps/windows/README.md` for
-dev mode. It currently supports text chat, image albums, and the `munkel` CLI
-over a named pipe.
+dev mode. It supports channels (`word-word-NN`), text chat, image albums,
+clickable `https?://` URLs, incoming GIF playback, multi-monitor Preferred Display,
+own-message notch echo (`Show sent messages in notch`, default on), and the
+`munkel` CLI over a named pipe.
 
 ## Components
 
@@ -319,10 +321,12 @@ registers itself as a login item on first launch (toggle under the menu's
 gear) so it stays resident and the first send skips cold-start. The
 socket path can be overridden via `MUNKEL_SOCKET` (used by the tests).
 
-On Windows the CLI talks to the running app over a named pipe at
-`\\.\pipe\Munkel-<user>-Control` (`packages/shared-wire/src/transport.ts`). If the
-app is not running, the CLI launches it and waits for the pipe, matching the
-macOS auto-launch behavior.
+On Windows the CLI talks to the running app over a randomized per-launch named
+pipe (`\\.\pipe\Munkel-<user>-<32-hex>`) published in
+`%LOCALAPPDATA%\Munkel\control.pipe` (`packages/shared-wire/src/control.ts`,
+`transport.ts`). The CLI reads `control.pipe` dynamically (failing closed when
+absent unless `MUNKEL_PIPE` is set), and if the app is not running, launches it
+and probes the newly published pipe until ready — matching macOS auto-launch.
 
 The app resolves channel-code prefixes and recipient display names, and owns all
 crypto and relay connections, an ideal substrate for scripting and agent
@@ -362,6 +366,8 @@ bun scripts/dev-send.ts blue-table-42 Alex "coffee?"
 ## Project health
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Domain glossary](CONTEXT.md)
+- [Architecture decisions](docs/adr/)
 - [Roadmap](ROADMAP.md)
 - [Governance](GOVERNANCE.md)
 - [Maintainers](MAINTAINERS.md)

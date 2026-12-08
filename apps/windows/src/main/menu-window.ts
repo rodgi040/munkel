@@ -8,9 +8,6 @@ import { debugMenu } from './logger';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Tray blur→click race guard state (see menu-dismiss.ts / Plan 06):
-// `lastHideWasBlur` marks a hide caused by our own blur handler; `menuHiddenByBlurAt`
-// timestamps it so the guard self-expires and can never wedge the toggle.
 let menuHiddenByBlurAt = 0;
 let lastHideWasBlur = false;
 
@@ -41,11 +38,9 @@ export function createMenuWindow(opts: { isDismissSuppressed?: () => boolean } =
 	hardenWindowNavigation(win, windowUrl);
 	win.loadURL(windowUrl);
 
-	// Click-away-to-dismiss: hide when focus leaves the menu, unless a dismissal
-	// is suppressed (native picker open, GitHub login active, dev DevTools open).
 	win.on('blur', () => {
-		if (win.isDestroyed()) return; // blur can fire during teardown
-		if (!win.isVisible()) return; // hide() re-emits blur; avoid recursion
+		if (win.isDestroyed()) return;
+		if (!win.isVisible()) return;
 		if (opts.isDismissSuppressed?.()) return;
 		menuHiddenByBlurAt = Date.now();
 		lastHideWasBlur = true;
@@ -81,9 +76,6 @@ export function toggleMenuWindow(win: BrowserWindow | null): void {
 	if (shouldShow) {
 		showMenuWindow(win);
 	} else {
-		// This toggle is the same gesture as a just-happened blur-hide (e.g. a
-		// tray click that blurred the menu first). Consume the guard so the next
-		// toggle reopens normally.
 		debugMenu('toggleMenuWindow: guard consumed, resetting lastHideWasBlur');
 		lastHideWasBlur = false;
 	}
@@ -109,12 +101,8 @@ export function showMenuWindow(win: BrowserWindow | null): void {
 		win.restore();
 	}
 
-	// Position near the tray icon on the display where the cursor currently is,
-	// respecting that display's work area (taskbar position, multi-monitor).
 	positionMenuWindow(win);
 
-	// Plan 06: show() + focus() is more reliable on Windows than showInactive()
-	// + moveTop() for tray-activated popups.
 	win.show();
 	win.focus();
 }

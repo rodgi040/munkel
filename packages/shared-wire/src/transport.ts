@@ -1,13 +1,3 @@
-/**
- * Named-pipe / Unix-socket transport for the `munkel` CLI and tray/menu-bar
- * apps.
- *
- * The wire contract is the same on every platform; the only thing that changes
- * is the address (Unix-domain socket on macOS, named pipe on Windows).
- *
- * See {@link ../PROTOCOL.md} for the full Munkel wire protocol v1 spec.
- */
-
 import net from 'node:net';
 import type { ControlRequest, ControlResponse } from './control.js';
 
@@ -20,7 +10,6 @@ export class TransportError extends Error {
 }
 
 function sanitizePath(path: string): string {
-  // Windows named pipes look like \\.\pipe\Name; strip accidental whitespace.
   return path.trim();
 }
 

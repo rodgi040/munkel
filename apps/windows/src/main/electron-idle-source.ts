@@ -3,7 +3,6 @@ import type { IdleTimeSource } from './presence-monitor';
 
 export class ElectronIdleTimeSource implements IdleTimeSource {
 	getIdleTimeMs(): number {
-		// Electron returns seconds; convert to milliseconds.
 		return powerMonitor.getSystemIdleTime() * 1000;
 	}
 

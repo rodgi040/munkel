@@ -84,19 +84,8 @@ export default function MenuWindow() {
 	const [preferredDisplayId, setPreferredDisplayIdState] = useState<number | null>(null);
 	const preferredDisplayInFlightRef = useRef(false);
 
-	// Rebindable palette hotkey (Plan 12 P3.1). Default mirrors the persisted
-	// main-process value fetched on mount (same posture as the toggles above).
-	// `null` = the hotkey is currently UNBOUND (startup registration failed,
-	// or a rebind's rollback also failed — the "rollback-failed" double
-	// failure). The recorder then shows "Not bound" instead of pretending an
-	// unregistered combo is active; a later successful capture heals the
-	// state without a restart (commitPaletteHotkey never early-outs against
-	// null, since no string equals it).
 	const [paletteHotkey, setPaletteHotkeyState] = useState<string | null>(DEFAULT_PALETTE_HOTKEY);
 	const [hotkeyRecording, setHotkeyRecording] = useState(false);
-	// In-flight guard for the recorder (same idea as launchToggleInFlightRef):
-	// a fast second keypress must not fire a second setPaletteHotkey IPC call
-	// while the first is still unresolved.
 	const hotkeySaveInFlightRef = useRef(false);
 	const [hotkeySaveError, setHotkeySaveError] = useState<string | null>(null);
 	const hotkeyErrorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -125,13 +114,6 @@ export default function MenuWindow() {
 		setHotkeySaveError(null);
 	}
 
-	/**
-	 * Attempts to rebind the palette hotkey to `accelerator`. Always trusts
-	 * the main process's returned `accelerator` for the displayed value —
-	 * `rebindPaletteHotkey` rolls back to the previous binding on failure, so
-	 * echoing that back (rather than assuming the request took effect) keeps
-	 * the recorder's display accurate even when the rebind was rejected.
-	 */
 	async function commitPaletteHotkey(accelerator: string) {
 		if (hotkeySaveInFlightRef.current) return;
 		if (accelerator === paletteHotkey) {
@@ -142,9 +124,6 @@ export default function MenuWindow() {
 		clearHotkeyError();
 		try {
 			const result = await setPaletteHotkey(accelerator);
-			// Always display what the main process confirms is bound — the new
-			// combo, the rolled-back old one, the healed default, or null
-			// (unbound) after a rollback-failed double failure. Never intent.
 			setPaletteHotkeyState(result.accelerator);
 			if (!result.ok) {
 				setHotkeySaveError(
@@ -167,7 +146,6 @@ export default function MenuWindow() {
 
 	function handleHotkeyRecorderKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
 		if (e.key === 'Escape') {
-			// Cancel without committing — matches the task's "Escape bricht ab".
 			e.preventDefault();
 			e.currentTarget.blur();
 			return;
@@ -175,9 +153,6 @@ export default function MenuWindow() {
 		e.preventDefault();
 		if (hotkeySaveInFlightRef.current) return;
 		const accelerator = acceleratorFromKeyboardEvent(e);
-		// A bare modifier press (e.g. just Ctrl) or an unsupported key (e.g.
-		// CapsLock) resolves to null — keep waiting for a real combo instead
-		// of committing or erroring.
 		if (!accelerator) return;
 		void commitPaletteHotkey(accelerator);
 	}
@@ -437,18 +412,6 @@ export default function MenuWindow() {
 		}));
 	}
 
-	// Ctrl+V image paste (Plan 12 P3.4) — same contract as PaletteWindow's
-	// handleMessagePaste: attach the clipboard image if present and suppress
-	// the default text paste, otherwise leave the paste event alone. Skipped
-	// while a send for this circle is in flight (mirrors the palette's
-	// `sending` guard) so an attachment can't slip into an album that is
-	// being cleared by an about-to-resolve successful send. If the image
-	// fetch returns null after preventDefault (save failure, pixel-cap
-	// rejection), the synchronously captured clipboard text is inserted
-	// manually at the (also synchronously captured) caret so the paste is
-	// never silently swallowed; on a SUCCESSFUL image attach the text
-	// component of a mixed image+text clipboard is deliberately dropped —
-	// the image is the paste's payload (see PaletteWindow's comment).
 	async function handleMessagePaste(code: string, e: React.ClipboardEvent<HTMLInputElement>) {
 		const current = imageAttachments[code] ?? [];
 		if (!clipboardEventHasImage(e) || current.length >= MAX_IMAGES_PER_MESSAGE) return;
@@ -470,12 +433,6 @@ export default function MenuWindow() {
 					selStart === null
 						? existing + fallbackText
 						: existing.slice(0, selStart) + fallbackText + existing.slice(selEnd ?? selStart);
-				// Clamp the manually-inserted paste to the 2048 cap. The normal
-				// onChange path already clamps typed/pasted text, but this branch
-				// writes `messages[code]` directly (bypassing onChange), so without
-				// this the fallback text could push the composer over the cap — and
-				// since outgoing text is not clamped at the session layer, handleSend
-				// would then send an over-length message.
 				return { ...prev, [code]: clampMessageText(next) };
 			});
 		}
@@ -491,39 +448,22 @@ export default function MenuWindow() {
 
 	function updateName() {
 		const name = displayName.trim();
-		// Skip no-op changes (already persisted) and duplicate submits of a
-		// name whose save is still in flight (Enter + the blur it triggers).
 		if (!name || name === lastSavedNameRef.current || name === inFlightNameRef.current) return;
 
-		// Bump the generation before firing the IPC call and capture it in the
-		// closure below. If a newer submit starts before this one settles, its
-		// resolve/reject is stale and must not touch lastSavedNameRef,
-		// inFlightNameRef, or the error UI (out-of-order-resolve guard).
 		const generation = ++nameSaveGenerationRef.current;
 		inFlightNameRef.current = name;
 
-		// Clear any stale error hint from a previous failed attempt as soon as
-		// a new save starts; the retry is now in flight.
 		clearNameSaveError();
 
-		// Only mark this name as "saved" once the IPC call actually resolves.
-		// If updateProfile rejects (e.g. relay offline), lastSavedNameRef stays
-		// at its previous value so a retry with the same name is not silently
-		// dropped as a no-op change.
 		void updateProfile(name).then(
 			() => {
 				if (nameSaveGenerationRef.current !== generation) return;
 				lastSavedNameRef.current = name;
 				inFlightNameRef.current = null;
-				// A save that lands while the error hint is still visible proves
-				// the problem is gone — dismiss the hint immediately.
 				clearNameSaveError();
 			},
 			() => {
 				if (nameSaveGenerationRef.current !== generation) return;
-				// Leave lastSavedNameRef untouched and release the in-flight slot
-				// so the same name can be retried, then surface a brief hint so
-				// the failure isn't silent (the field stays editable throughout).
 				inFlightNameRef.current = null;
 				setNameSaveFailed(true);
 				nameSaveErrorTimeoutRef.current = setTimeout(() => {
@@ -536,10 +476,6 @@ export default function MenuWindow() {
 
 	function commitNameOnEnter(e: React.KeyboardEvent<HTMLInputElement>) {
 		if (e.key !== 'Enter') return;
-		// Prevent any implicit form behavior and commit immediately, matching
-		// macOS's "Enter commits the display name" (E2). Blurring afterward is
-		// safe: the blur's updateName() sees the name in inFlightNameRef (set
-		// synchronously by this commit) and is a no-op.
 		e.preventDefault();
 		updateName();
 		e.currentTarget.blur();
@@ -1316,24 +1252,8 @@ interface RecipientChipRowProps {
 	onRecipientChange: (to: string) => void;
 }
 
-/**
- * Avatar-chip recipient picker (Plan 12 P2.4), matching macOS `TargetChip`
- * in `MenuView.swift`: a globe chip for "everyone" plus one avatar+name chip
- * per member, horizontally scrollable, click-to-select. Replaces the native
- * `<select>`; the selection contract (`onRecipientChange('')` = All,
- * `onRecipientChange(memberId)` = one member) is unchanged.
- *
- * Accessibility: exposed as a radiogroup (single-select semantics like the
- * old `<select>`) with roving tabindex — Tab lands on the selected chip only,
- * and the Arrow keys move the selection (with wrap-around) while following
- * focus, per the WAI-ARIA radio-group pattern.
- */
 function RecipientChipRow({ members, recipient, onRecipientChange }: RecipientChipRowProps) {
-	// '' (= everyone) first, then one entry per member — the roving order.
 	const values = ['', ...members.map((m) => m.memberId)];
-	// Roving-tabindex anchor. If the selected member went offline (stale
-	// recipient not in the row anymore), fall back to the "All" chip so the
-	// row always keeps exactly one Tab stop.
 	const tabStopValue = values.includes(recipient) ? recipient : '';
 	const chipRefs = useRef(new Map<string, HTMLButtonElement>());
 

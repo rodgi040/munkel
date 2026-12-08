@@ -1,8 +1,33 @@
 import { describe, it, expect } from 'bun:test';
 import { MAX_BLOB_BYTES } from '@munkel/shared-wire/wire-constants';
-import { downloadBlob } from '../blob-download';
+import { downloadBlob, type DownloadTimers } from '../blob-download';
 
 const VALID_KEY = 'keyabcd123456789';
+
+function createFakeDownloadTimers() {
+	let nextId = 1;
+	const pending = new Map<number, () => void>();
+	const timers: DownloadTimers = {
+		setTimeout: (fn) => {
+			const id = nextId++;
+			pending.set(id, fn);
+			return id;
+		},
+		clearTimeout: (id: never) => {
+			pending.delete(id as unknown as number);
+		},
+	};
+	return {
+		timers,
+		fireAll: () => {
+			for (const [id, fn] of [...pending.entries()]) {
+				pending.delete(id);
+				fn();
+			}
+		},
+		pendingCount: () => pending.size,
+	};
+}
 
 describe('downloadBlob', () => {
 	function mockFetch(responder: (url: string, init: RequestInit) => Promise<Response> | Response): typeof fetch {
@@ -108,50 +133,70 @@ describe('downloadBlob', () => {
 	});
 
 	it('times out instead of hanging forever when fetch never settles', async () => {
+		const fake = createFakeDownloadTimers();
 		const fetchImpl = mockFetch(() => new Promise<Response>(() => {}));
-		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 20);
+		const promise = downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 30_000, fake.timers);
+		fake.fireAll();
+		const result = await promise;
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/timed out/);
+		expect(fake.pendingCount()).toBe(0);
 	});
 
 	it('still succeeds when fetch resolves before the timeout', async () => {
+		const fake = createFakeDownloadTimers();
 		const payload = new Uint8Array([1, 2, 3]);
 		const fetchImpl = mockFetch(async () => new Response(payload, { status: 200 }));
-		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 50);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 30_000, fake.timers);
 		expect(result.ok).toBe(true);
 		expect(Array.from(result.body!)).toEqual([1, 2, 3]);
+		expect(fake.pendingCount()).toBe(0);
 	});
 
 	it('still reports a network error (not a timeout) when fetch rejects', async () => {
+		const fake = createFakeDownloadTimers();
 		const fetchImpl = mockFetch(async () => {
 			throw new Error('ECONNREFUSED');
 		});
-		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 50);
+		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 30_000, fake.timers);
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/failed/);
 		expect(result.error).not.toMatch(/timed out/);
+		expect(fake.pendingCount()).toBe(0);
 	});
 
 	it('times out when the body stalls after the headers arrive', async () => {
+		const fake = createFakeDownloadTimers();
 		const fetchImpl = mockFetch(async () => {
 			const res = new Response(new Uint8Array([1, 2, 3]), { status: 200 });
 			res.arrayBuffer = () => new Promise<ArrayBuffer>(() => {});
 			return res;
 		});
-		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 20);
+		const promise = downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 30_000, fake.timers);
+		await Promise.resolve();
+		await Promise.resolve();
+		fake.fireAll();
+		const result = await promise;
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/timed out/);
+		expect(fake.pendingCount()).toBe(0);
 	});
 
 	it('keeps the timeout result even when a late response arrives after it', async () => {
+		const fake = createFakeDownloadTimers();
+		let resolveLate!: (res: Response) => void;
 		const fetchImpl = mockFetch(
 			() =>
 				new Promise<Response>((resolve) => {
-					setTimeout(() => resolve(new Response(new Uint8Array([1]), { status: 200 })), 200);
+					resolveLate = resolve;
 				}),
 		);
-		const result = await downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 20);
+		const promise = downloadBlob('ws://relay/ws', 'gid', VALID_KEY, MAX_BLOB_BYTES, fetchImpl, 30_000, fake.timers);
+		fake.fireAll();
+		const result = await promise;
+		resolveLate(new Response(new Uint8Array([1]), { status: 200 }));
 		expect(result.ok).toBe(false);
 		expect(result.error).toMatch(/timed out/);
+		expect(fake.pendingCount()).toBe(0);
 	});
 });

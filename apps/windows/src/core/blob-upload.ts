@@ -1,25 +1,5 @@
-/**
- * R2 blob upload helper — `PUT /blob/:group/:key` against the relay.
- *
- * The relay server (`apps/server/src/blob.ts`) stores opaque ciphertext
- * under `<group>/<key>` namespaced by the `groupId`. The client seals
- * the image bytes with `messageKey` BEFORE upload, so the server
- * never sees plaintext — only opaque AES-256-GCM ciphertext.
- *
- * URL derivation: `relayUrl` is the WebSocket address the GroupSession
- * already knows (`ws://host[:port]/ws?group=...&member=...`). The blob
- * REST endpoint shares the same origin with `ws`/`wss` swapped for
- * `http`/`https` and the `/ws?...` path stripped. Trailing slashes on
- * the WS URL are normalized.
- *
- * Body cap (`MAX_BLOB_BYTES = 3 MiB`) mirrors `apps/server/src/blob.ts`
- * and includes the 28-byte AES-GCM envelope headroom over the 2 MiB
- * client-side `MAX_FULL_BYTES`.
- */
-
 import { BLOB_KEY_REGEX, MAX_BLOB_BYTES } from '@munkel/shared-wire/wire-constants';
 
-/** Throws if `relayUrl` is not a ws:// or wss:// URL. */
 export function blobBaseUrl(relayUrl: string): string {
 	const u = new URL(relayUrl);
 	if (u.protocol !== 'ws:' && u.protocol !== 'wss:') {
@@ -31,9 +11,6 @@ export function blobBaseUrl(relayUrl: string): string {
 	u.protocol = u.protocol === 'ws:' ? 'http:' : 'https:';
 	u.search = '';
 	u.hash = '';
-	// The relay's WS path is `/ws`; the blob REST endpoint shares the
-	// origin but not the `/ws` segment. Any other path (e.g. a reverse
-	// proxy mounted under `/relay/`) is preserved.
 	if (u.pathname === '/ws' || u.pathname === '/ws/') {
 		u.pathname = '/';
 	}
@@ -41,7 +18,6 @@ export function blobBaseUrl(relayUrl: string): string {
 	return u.toString();
 }
 
-/** Generate a 32-char URL-safe random blob key. */
 export function generateBlobKey(): string {
 	const bytes = crypto.getRandomValues(new Uint8Array(24));
 	return Buffer.from(bytes).toString('base64url');

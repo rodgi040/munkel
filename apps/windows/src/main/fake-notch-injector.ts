@@ -27,57 +27,15 @@ const FAKE_BODIES = [
 const MIN_DELAY_MS = 5_000;
 const MAX_DELAY_MS = 10_000;
 
-/** Returns a float in [0, 1). */
 export type Rng = () => number;
 
 export type ScheduleFn = (fn: () => void, ms: number) => unknown;
 export type ClearScheduleFn = (id: unknown) => void;
 
-/**
- * Build a full fake {@link NotchMessage} for DEV notch QA.
- * No images; `isDirect` is always false in v1.
- */
-export function createFakeNotchMessage(rng: Rng = Math.random): NotchMessage {
-	const sender = FAKE_SENDERS[Math.floor(rng() * FAKE_SENDERS.length)]!;
-	const text = FAKE_BODIES[Math.floor(rng() * FAKE_BODIES.length)]!;
-	const colorIndex = Math.floor(rng() * 8);
-
-	return {
-		sender,
-		senderMemberId: randomUUID(),
-		text,
-		isDirect: false,
-		group: 'dev-fake',
-		groupColor: getCircleColor(colorIndex),
-		receivedAt: new Date().toISOString(),
-	};
-}
-
-export interface FakeNotchInjectorDeps {
-	inject: (message: NotchMessage) => void;
-	random?: Rng;
-	schedule?: ScheduleFn;
-	clearSchedule?: ClearScheduleFn;
-	/** Override UUID for `senderMemberId` (factory default uses crypto.randomUUID). */
-	uuid?: () => string;
-	nowIso?: () => string;
-}
-
-export interface FakeNotchInjector {
-	start(): void;
-	stop(): void;
-	dispose(): void;
-	isRunning(): boolean;
-}
-
-function delayMs(rng: Rng): number {
-	return MIN_DELAY_MS + Math.floor(rng() * (MAX_DELAY_MS - MIN_DELAY_MS + 1));
-}
-
-function buildMessage(
-	rng: Rng,
-	uuid: () => string,
-	nowIso: () => string,
+export function createFakeNotchMessage(
+	rng: Rng = Math.random,
+	uuid: () => string = randomUUID,
+	nowIso: () => string = () => new Date().toISOString(),
 ): NotchMessage {
 	const sender = FAKE_SENDERS[Math.floor(rng() * FAKE_SENDERS.length)]!;
 	const text = FAKE_BODIES[Math.floor(rng() * FAKE_BODIES.length)]!;
@@ -94,10 +52,26 @@ function buildMessage(
 	};
 }
 
-/**
- * Session-only scheduler that injects fake notch messages every 5–10s (jitter).
- * Uses recursive `setTimeout` (not `setInterval`) so stop clears the pending tick.
- */
+export interface FakeNotchInjectorDeps {
+	inject: (message: NotchMessage) => void;
+	random?: Rng;
+	schedule?: ScheduleFn;
+	clearSchedule?: ClearScheduleFn;
+	uuid?: () => string;
+	nowIso?: () => string;
+}
+
+export interface FakeNotchInjector {
+	start(): void;
+	stop(): void;
+	dispose(): void;
+	isRunning(): boolean;
+}
+
+function delayMs(rng: Rng): number {
+	return MIN_DELAY_MS + Math.floor(rng() * (MAX_DELAY_MS - MIN_DELAY_MS + 1));
+}
+
 export function createFakeNotchInjector(deps: FakeNotchInjectorDeps): FakeNotchInjector {
 	const rng = deps.random ?? Math.random;
 	const schedule: ScheduleFn = deps.schedule ?? ((fn, ms) => setTimeout(fn, ms));
@@ -119,7 +93,7 @@ export function createFakeNotchInjector(deps: FakeNotchInjectorDeps): FakeNotchI
 
 	function tick(): void {
 		if (!running || disposed) return;
-		deps.inject(buildMessage(rng, uuid, nowIso));
+		deps.inject(createFakeNotchMessage(rng, uuid, nowIso));
 		timerId = schedule(tick, delayMs(rng));
 	}
 

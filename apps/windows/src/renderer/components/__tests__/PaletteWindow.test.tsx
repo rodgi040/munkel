@@ -57,6 +57,28 @@ function makeState(circles: StateUpdate['circles']): StateUpdate {
 	};
 }
 
+const mountedRoots = new Set<ReturnType<typeof create>>();
+
+function mountTree(element: React.ReactElement) {
+	const root = create(element);
+	mountedRoots.add(root);
+	const originalUnmount = root.unmount.bind(root);
+	root.unmount = () => {
+		mountedRoots.delete(root);
+		originalUnmount();
+	};
+	return root;
+}
+
+afterEach(async () => {
+	for (const root of [...mountedRoots]) {
+		await act(async () => {
+			root.unmount();
+		});
+	}
+	mountedRoots.clear();
+});
+
 describe('PaletteWindow clipboard image paste (Plan 12 P3.4)', () => {
 	let electronApi: ReturnType<typeof createMockElectronApi>;
 
@@ -82,7 +104,7 @@ describe('PaletteWindow clipboard image paste (Plan 12 P3.4)', () => {
 	async function renderPaletteAtCompose() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<PaletteWindow />
 				</AppProvider>,
@@ -252,7 +274,7 @@ describe('PaletteWindow remembered target (issue #125)', () => {
 		electronApi.getLastPaletteTarget = () => Promise.resolve(remembered);
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<PaletteWindow />
 				</AppProvider>,
@@ -404,7 +426,7 @@ describe('PaletteWindow selection persistence and reopen (issue #125 review)', (
 		electronApi.getLastPaletteTarget = () => Promise.resolve(remembered);
 		let root: ReturnType<typeof create>;
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<PaletteWindow />
 				</AppProvider>,
@@ -538,7 +560,7 @@ describe('PaletteWindow M3 parity and hardening', () => {
 
 	async function renderPalette() {
 		await act(async () => {
-			root = create(
+			root = mountTree(
 				<AppProvider>
 					<PaletteWindow />
 				</AppProvider>,

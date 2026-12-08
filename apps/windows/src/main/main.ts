@@ -49,8 +49,6 @@ import { initUpdateService } from './update-service';
 import type { DisplayInfo, NotchMessage, UpdateState } from '../shared/types';
 import { IPC_CHANNELS, PUSH_CHANNELS } from '../shared/ipc-channels';
 
-// Plan 15 (Startup performance) — startup marks (stderr so they show next to
-// Electron logs). Suppress with MUNKEL_STARTUP_MARKS=0.
 const startupT0 = Date.now();
 function startupMark(label: string): void {
 	if (process.env.MUNKEL_STARTUP_MARKS === '0') return;
@@ -58,15 +56,7 @@ function startupMark(label: string): void {
 }
 startupMark('requires.done');
 
-// Pin the app name BEFORE anything reads userData. Without this, `electron`
-// launched directly in dev falls back to the generic "Electron" name, so dev
-// and packaged builds read DIFFERENT state.json stores (userData mismatch) —
-// the root cause of persisted circles silently not loading (presence bug H-D).
 app.setName('munkel');
-// Electron on Linux (unpackaged `dist/main.cjs`) can report getVersion() as
-// `"0.0"` after setName, which makes electron-updater throw
-// ERR_UPDATER_INVALID_VERSION and abort whenReady before IPC registers.
-// Prefer the version from dist/package.json (scripts/write-dist-package.mjs).
 try {
 	const pkgPath = path.join(app.getAppPath(), 'package.json');
 	const raw = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
@@ -75,13 +65,11 @@ try {
 		app.getVersion = () => pinned;
 	}
 } catch {
-	// packaged builds already have a valid version; ignore missing dist pkg
 }
 const pinnedUserData = path.join(app.getPath('appData'), 'munkel');
 fs.mkdirSync(pinnedUserData, { recursive: true });
 app.setPath('userData', pinnedUserData);
 app.setAppUserModelId('app.munkel.windows');
-
 
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
@@ -102,51 +90,13 @@ let disposeHoverCopyDisarm: (() => void) | null = null;
 let activeAppState: AppState | null = null;
 let activePresenceMonitor: PresenceMonitor | null = null;
 let disposeDisplayListeners: (() => void) | null = null;
-// Interactive flag lives in notch-interactive-state.ts so click-through can
-// be shared with the preview overlay (see syncNotchMouseInteractiveState).
-// Combined with `notchWindow?.isVisible()` this is the "visible + interactive"
-// gate the hover-copy controller's `canArm` checks.
-// Rebindable palette-toggle hotkey (Plan 12 P3.1): the accelerator string
-// whose `globalShortcut` registration is CONFIRMED right now, or `null`
-// while the hotkey is unbound (startup registration failed, or the rare
-// rebind double-failure — see palette-hotkey.ts's confirmed-binding
-// invariant, Kimi-Review of 24d6340). Kept in sync by the
-// `set-palette-hotkey` handler, which always mirrors `rebindPaletteHotkey`'s
-// actual outcome (rollback or heal-to-default on a failed rebind) rather
-// than whatever the renderer requested. Never set to a value that isn't
-// actually registered — the renderer displays this and must not claim a
-// binding that doesn't exist.
 let currentPaletteHotkey: string | null = null;
 let githubLoginActive = false;
-// Dev-feature gate (Plan 13 items 5–6). MUST be `!app.isPackaged`, NOT an
-// env var: `process.env.NODE_ENV` can be set by any launcher/shortcut/wrapper
-// (the ELECTRON_RUN_AS_NODE-class leak), which would expose the dev toggles —
-// and let a user turn OFF capture protection — in a shipped release build.
-// `app.isPackaged` reflects the actual build shape and cannot be spoofed via
-// the environment. Every dev-gated consumer (`get-is-dev`, the AppState echo
-// fold, the startup + recreate content-protection apply) reads this one const.
 const isDev = !app.isPackaged;
-// Dev-only fake-notch injector is gated by the same `!app.isPackaged` posture
-// (never active in a packaged/release build) plus the NODE_ENV=development
-// signal that the launcher scripts set for actual bun-dev sessions.
 const allowFakeInjector = process.env.NODE_ENV === 'development' && !app.isPackaged;
 
-// Re-applies the persisted "Allow in screenshots" preference (Plan 13 item 5)
-// to the current window set. Assigned inside `app.whenReady()` once the
-// identity store and windows exist; a no-op before then. Kept as a
-// module-level handle so the `second-instance` recreate path (below) can
-// re-apply it to a freshly recreated menu window. In a packaged build `isDev`
-// is false, so this always resolves to "protected" regardless of the
-// persisted value.
 let reapplyPersistedContentProtection: () => void = () => {};
 
-/**
- * Creates the menu window with the Plan-06 click-away-dismiss suppression
- * callback wired in. Extracted so BOTH the initial `app.whenReady()` create
- * and the `second-instance` recreate below produce an identically-configured
- * window — the recreate previously called `createMenuWindow()` with no
- * options, silently dropping the dismiss guard.
- */
 function makeMenuWindow(): BrowserWindow {
 	return createMenuWindow({
 		isDismissSuppressed: () =>
@@ -163,8 +113,6 @@ function ensureMenuWindow(): BrowserWindow {
 	if (!menuWindow || menuWindow.isDestroyed()) {
 		menuWindow = makeMenuWindow();
 		startupMark('window.menu.created');
-		// Restore the persisted capture-protection state on the new window
-		// (default-protected regardless, but keep dev flips consistent).
 		reapplyPersistedContentProtection();
 	}
 	return menuWindow;
@@ -295,7 +243,6 @@ function relayError(message: string): void {
 }
 
 function pushGitHubLoginState(state: import('../shared/types').GitHubLoginState): void {
-	// Keep the menu open while the user may be in the browser entering the code.
 	githubLoginActive = isGitHubLoginActive(state.phase);
 	menuWindow?.webContents.send(PUSH_CHANNELS.GITHUB_LOGIN_STATE, state);
 }
@@ -309,17 +256,10 @@ function pushUpdateState(state: UpdateState): void {
 app.whenReady().then(async () => {
 	startupMark('whenReady');
 
-	// Plan 15 Phase 1 — fake-notch injector uses `showNotchMessage` (which
-	// lazily ensures the notch window), so it can be constructed before any
-	// BrowserWindow exists. Create it BEFORE the tray so the tray's dev
-	// callbacks can bind to a real injector handle from the start.
 	if (allowFakeInjector) {
 		fakeNotchInjector = createFakeNotchInjector({ inject: showNotchMessage });
 	}
 
-	// Plan 15 Phase 1 — tray first so the app signals life in the shell
-	// before any Chromium window is spun up. Tray callbacks use `ensure*`
-	// so lazy windows still work when opened via the tray.
 	try {
 		tray = createTray({
 			toggleMenu: () => toggleMenuWindow(ensureMenuWindow()),
@@ -348,48 +288,21 @@ app.whenReady().then(async () => {
 		console.error('[munkel] failed to create tray icon:', err);
 	}
 
-	// Menu window is needed for many IPC handlers below (sender guards) and
-	// for the `second-instance` recreate path, so create it eagerly right
-	// after the tray. Notch and palette stay lazy via `ensure*`.
 	menuWindow = makeMenuWindow();
 	startupMark('window.menu');
 
-	// Palette-toggle hotkey registration (Plan 12 P3.1) happens below, once
-	// the persisted accelerator is known — see `currentPaletteHotkey`.
-	// Hover-"C" copy (Plan 12 P3.2): the notch renderer arms this (and keeps
-	// it alive via mousemove activity pings) over NOTCH_SET_HOVER_COPY, but
-	// the MAIN process owns the disarm lifecycle — controller-internal idle
-	// timeout plus the hide / renderer-gone / destroyed / non-interactive
-	// paths wired here. See hover-copy-shortcut.ts for the full rationale.
 	hoverCopyController = createHoverCopyController(
 		() => notchWindow?.webContents.send(PUSH_CHANNELS.NOTCH_COPY_HOVERED),
 		globalShortcut,
 		{
-			// Late-Ping-Race gate (Iteration-5 re-review follow-up): only accept
-			// a fresh arm while the notch window is actually visible AND the
-			// renderer-reported `interactive` flag is current — rejects a late
-			// activity ping that arrives after the notch already hid or went
-			// non-interactive.
 			canArm: () => !!notchWindow?.isVisible() && getNotchInteractive(),
 		},
 	);
-	// The hover-copy disarm wiring needs a real BrowserWindow (it listens for
-	// hide/render-process-gone/destroyed on the notch). Ensure the notch
-	// window is created now — after the tray+menu are already up — so it
-	// stays out of the tray-appear critical path but before any user action
-	// could arm the hover-copy shortcut.
-	//
-	// BrowserWindow's overloaded `on` signatures don't structurally satisfy
-	// the minimal HoverCopyWindowLike slice, hence the cast; the helper only
-	// uses on('hide') and webContents.on('render-process-gone'|'destroyed').
 	disposeHoverCopyDisarm = wireHoverCopyDisarm(
 		hoverCopyController,
 		ensureNotchWindow() as unknown as HoverCopyWindowLike,
 	);
 
-	// Phase-0 diagnostics (presence bug, H-D): the actual userData dir the app
-	// reads state.json from. A mismatch vs the inspected file would mean persisted
-	// circles never load → 0 sessions → 0 relay connections.
 	console.error('[munkel] userData path:', app.getPath('userData'));
 	const identityStore = new IdentityStore(app.getPath('userData'), createSafeStorageCodec(safeStorage));
 	const persisted = identityStore.load();
@@ -435,19 +348,8 @@ app.whenReady().then(async () => {
 	});
 	activePresenceMonitor = presenceMonitor;
 
-	// Apply the persisted opt-in autostart choice (Plan 12 P2.1). Unlike the
-	// macOS release, which auto-registers once on first launch, Windows never
-	// auto-registers — this only ever re-applies what the user chose last.
 	applyLaunchAtLogin(app, persisted.launchAtLogin);
 
-	// Dev-only "Allow in screenshots" (Plan 13 item 5): only ever apply the
-	// persisted opt-in outside protection when this IS a dev build (`isDev` =
-	// `!app.isPackaged`) — a packaged release launched against a dev-populated
-	// userData folder must still start fully capture-protected, matching macOS
-	// having no such code path at all in release builds. Defined here (once the
-	// store + windows exist) so the `second-instance` recreate path can reuse
-	// it; reads the persisted value live so a runtime toggle flip is reflected
-	// on a later recreate.
 	reapplyPersistedContentProtection = () => {
 		applyContentProtection(
 			[menuWindow, notchWindow, paletteWindow],
@@ -456,13 +358,6 @@ app.whenReady().then(async () => {
 	};
 	reapplyPersistedContentProtection();
 
-	// Rebindable palette-toggle hotkey (Plan 12 P3.1): register the persisted
-	// accelerator (default Ctrl+Shift+M). A startup registration failure
-	// (e.g. another app already owns the combo) is logged but never fatal —
-	// and `currentPaletteHotkey` then stays `null` (unbound) rather than
-	// pretending the intended accelerator is bound (confirmed-binding
-	// invariant): the settings recorder shows "Not bound" and a later
-	// successful rebind heals the state without a restart.
 	currentPaletteHotkey = registerPaletteHotkey(globalShortcut, persisted.paletteHotkey, togglePalette)
 		? persisted.paletteHotkey
 		: null;
@@ -706,9 +601,6 @@ app.whenReady().then(async () => {
 	startupMark('restoreCircles');
 	appState.broadcast();
 
-	// Dev diagnostic only — gate on the same unspoofable `isDev`
-	// (`!app.isPackaged`) as everything else, so a release never prints the
-	// smoke log even if launched with NODE_ENV=development.
 	if (isDev) {
 		const { groupId } = await deriveGroupKeys('blue-table-42');
 		console.log('[munkel-smoke] deriveGroupKeys(blue-table-42) =', groupId);
@@ -720,14 +612,11 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-	// The app lives in the tray; windows are only hidden.
 });
 
 app.on('before-quit', () => {
 	fakeNotchInjector?.dispose();
 	fakeNotchInjector = null;
-	// Disarm before the blanket unregisterAll so the controller's internal
-	// state (and pending idle timer) is cleaned up, not just the OS binding.
 	hoverCopyController?.dispose();
 	hoverCopyController = null;
 	disposeHoverCopyDisarm?.();

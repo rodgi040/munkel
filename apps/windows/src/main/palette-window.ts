@@ -1,17 +1,31 @@
-import { BrowserWindow } from 'electron';
+import * as electron from 'electron';
+import type { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getWindowUrl } from './window-url';
 import { hardenWindowNavigation } from './window-security';
-import { resolveTargetDisplay } from './notch-window';
+import {
+	resolveTargetDisplay,
+	type NotchWindowDeps,
+	type NotchWindowDisplay,
+} from './notch-window';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
+
+export type PaletteWindowDeps = NotchWindowDeps;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const PALETTE_WIDTH = 640;
 const PALETTE_HEIGHT = 440;
 
-export function getPalettePosition(display: Electron.Display): { x: number; y: number } {
+function createElectronWindow(
+	options: BrowserWindowConstructorOptions,
+	deps?: Pick<PaletteWindowDeps, 'createWindow'>,
+): BrowserWindow {
+	return deps?.createWindow ? deps.createWindow(options) : new electron.BrowserWindow(options);
+}
+
+export function getPalettePosition(display: NotchWindowDisplay): { x: number; y: number } {
 	const { x: workX, y: workY, width, height } = display.workArea;
 	return {
 		x: Math.round(workX + (width - PALETTE_WIDTH) / 2),
@@ -19,35 +33,45 @@ export function getPalettePosition(display: Electron.Display): { x: number; y: n
 	};
 }
 
-export function positionPaletteWindow(win: BrowserWindow | null, preferredDisplayId?: number | null): void {
+export function positionPaletteWindow(
+	win: BrowserWindow | null,
+	preferredDisplayId?: number | null,
+	deps?: Pick<PaletteWindowDeps, 'screen'>,
+): void {
 	if (!win || win.isDestroyed()) return;
-	const display = resolveTargetDisplay(preferredDisplayId);
+	const display = resolveTargetDisplay(preferredDisplayId, deps);
 	const { x, y } = getPalettePosition(display);
 	win.setPosition(x, y);
 }
 
-export function createPaletteWindow(getPreferredDisplayId?: () => number | null): BrowserWindow {
-	const win = new BrowserWindow({
-		width: PALETTE_WIDTH,
-		height: PALETTE_HEIGHT,
-		show: false,
-		frame: false,
-		transparent: true,
-		backgroundColor: '#00000000',
-		alwaysOnTop: true,
-		skipTaskbar: true,
-		resizable: false,
-		hasShadow: true,
-		thickFrame: true,
-		webPreferences: {
-			preload: path.join(__dirname, 'preload.cjs'),
-			contextIsolation: true,
-			nodeIntegration: false,
+export function createPaletteWindow(
+	getPreferredDisplayId?: () => number | null,
+	deps?: PaletteWindowDeps,
+): BrowserWindow {
+	const win = createElectronWindow(
+		{
+			width: PALETTE_WIDTH,
+			height: PALETTE_HEIGHT,
+			show: false,
+			frame: false,
+			transparent: true,
+			backgroundColor: '#00000000',
+			alwaysOnTop: true,
+			skipTaskbar: true,
+			resizable: false,
+			hasShadow: true,
+			thickFrame: true,
+			webPreferences: {
+				preload: path.join(__dirname, 'preload.cjs'),
+				contextIsolation: true,
+				nodeIntegration: false,
+			},
 		},
-	});
+		deps,
+	);
 
 	win.setContentProtection(true);
-	positionPaletteWindow(win, getPreferredDisplayId?.() ?? null);
+	positionPaletteWindow(win, getPreferredDisplayId?.() ?? null, deps);
 
 	const windowUrl = getWindowUrl('/palette');
 	hardenWindowNavigation(win, windowUrl);
