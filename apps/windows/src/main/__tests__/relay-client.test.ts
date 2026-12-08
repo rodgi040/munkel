@@ -1,6 +1,6 @@
 import { expect, test, describe, beforeEach, afterEach } from 'bun:test';
 import { EventEmitter } from 'node:events';
-import { RelayClient } from '../relay-client';
+import { MAX_INBOUND_FRAME_BYTES, RelayClient } from '../relay-client';
 import type { ServerMessage } from '../../core';
 import type WebSocket from 'ws';
 import { FakeTimers } from '../../test-support/fake-timers';
@@ -332,5 +332,29 @@ describe('RelayClient', () => {
 		expect(frames).toHaveLength(0);
 		expect(errors).toHaveLength(1);
 		expect(errors[0].message).toContain('65536 byte limit');
+	});
+
+	test('default WebSocket creation passes maxPayload equal to MAX_INBOUND_FRAME_BYTES', () => {
+		const captured: Array<{ url: string; options: WebSocket.ClientOptions }> = [];
+		class SpyWebSocket extends MockSocket {
+			constructor(url: string, options: WebSocket.ClientOptions) {
+				super(url);
+				captured.push({ url, options });
+				sockets.push(this);
+			}
+		}
+
+		client = new RelayClient('wss://relay.example.com', 'abc123', 'member-1', {
+			webSocketCtor: SpyWebSocket as unknown as new (
+				url: string,
+				options: WebSocket.ClientOptions,
+			) => WebSocket,
+		});
+		client.connect();
+
+		expect(MAX_INBOUND_FRAME_BYTES).toBe(64 * 1024);
+		expect(captured).toHaveLength(1);
+		expect(captured[0].url).toBe('wss://relay.example.com/ws?group=abc123&member=member-1');
+		expect(captured[0].options).toEqual({ maxPayload: MAX_INBOUND_FRAME_BYTES });
 	});
 });

@@ -16,6 +16,9 @@ export function validateRelayUrl(rawUrl: string, isDev: boolean): string {
 	if (parsed.username || parsed.password) {
 		throw new Error('Relay URL must not include credentials');
 	}
+	if (parsed.search !== '' || parsed.hash !== '') {
+		throw new Error('Relay URL must not include query or hash');
+	}
 	if (parsed.protocol === 'wss:') {
 		return rawUrl;
 	}
@@ -27,6 +30,15 @@ export function validateRelayUrl(rawUrl: string, isDev: boolean): string {
 			? 'Relay URL must use wss:// (or ws:// on localhost/127.0.0.1/[::1] in dev)'
 			: 'Relay URL must use wss://',
 	);
+}
+
+function isLoopbackRelayUrl(rawUrl: string): boolean {
+	try {
+		const parsed = new URL(rawUrl);
+		return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+	} catch {
+		return false;
+	}
 }
 
 function maskCircleCode(code: string): string {
@@ -317,7 +329,7 @@ export class AppState {
 			}),
 		);
 		for (const circle of circles) {
-			const relayUrl = /(?:127\.0\.0\.1|localhost|\[::1\])/i.test(circle.relayUrl)
+			const relayUrl = isLoopbackRelayUrl(circle.relayUrl)
 				? DEFAULT_RELAY_URL
 				: circle.relayUrl;
 			if (relayUrl !== circle.relayUrl) {

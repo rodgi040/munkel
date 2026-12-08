@@ -295,6 +295,7 @@ describe('GitHubDeviceAuth', () => {
 		expect(script.requests[0]?.url).toBe(
 			'https://avatars.githubusercontent.com/u/583231?v=4&s=128',
 		);
+		expect(script.requests[0]?.init?.redirect).toBe('error');
 		expectCommonGitHubRequest(script.requests);
 	});
 
@@ -351,6 +352,32 @@ describe('GitHubDeviceAuth', () => {
 			auth.fetchAvatar('https://avatars.githubusercontent.com/u/2', 128),
 			{ code: 'malformed' },
 		);
+	});
+
+	it('fetchAvatar passes redirect: error and aborts a chunked stream immediately upon exceeding 2 MiB', async () => {
+		let capturedInit: RequestInit | undefined;
+		let pullCount = 0;
+		const chunk = new Uint8Array(1024 * 1024);
+		const stream = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				pullCount += 1;
+				controller.enqueue(chunk);
+			},
+		});
+		const auth = new GitHubDeviceAuth({
+			fetch: (async (_input: string | URL | Request, init?: RequestInit) => {
+				capturedInit = init;
+				return new Response(stream, { status: 200 });
+			}) as typeof fetch,
+		});
+
+		await expectGitHubError(
+			auth.fetchAvatar('https://avatars.githubusercontent.com/u/3', 128),
+			{ code: 'malformed' },
+		);
+		expect(capturedInit?.redirect).toBe('error');
+		expect(capturedInit?.signal?.aborted).toBe(true);
+		expect(pullCount).toBeLessThanOrEqual(4);
 	});
 
 	describe('fetchAvatar timeout', () => {
