@@ -2,6 +2,7 @@ import { normalizeCircleCode } from '../core';
 import { IdentityStore } from './identity-store';
 import { GroupSession, type GroupSessionCallbacks, type SendResult } from './group-session';
 import type { CircleState, IdentityState, NotchMessage, PresenceStatus, SendSource, StateUpdate } from '../shared/types';
+import { normalizeSafeImageMime, type SafeImageMime } from '../shared/image-mime';
 
 const DEFAULT_RELAY_URL = process.env.MUNKEL_RELAY_URL ?? 'wss://relay.munkel.app';
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -16,6 +17,9 @@ export function validateRelayUrl(rawUrl: string, isDev: boolean): string {
 	if (parsed.username || parsed.password) {
 		throw new Error('Relay URL must not include credentials');
 	}
+	if (parsed.search !== '' || parsed.hash !== '') {
+		throw new Error('Relay URL must not include query or hash');
+	}
 	if (parsed.protocol === 'wss:') {
 		return rawUrl;
 	}
@@ -27,6 +31,15 @@ export function validateRelayUrl(rawUrl: string, isDev: boolean): string {
 			? 'Relay URL must use wss:// (or ws:// on localhost/127.0.0.1/[::1] in dev)'
 			: 'Relay URL must use wss://',
 	);
+}
+
+function isLoopbackRelayUrl(rawUrl: string): boolean {
+	try {
+		const parsed = new URL(rawUrl);
+		return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+	} catch {
+		return false;
+	}
 }
 
 function maskCircleCode(code: string): string {
@@ -158,8 +171,13 @@ export class AppState {
 			session.disconnect();
 			return;
 		}
+		try {
+			this.identityStore.addCircle(normalized, url);
+		} catch (err) {
+			session.disconnect();
+			throw err;
+		}
 		this.sessions.set(normalized, session);
-		this.identityStore.addCircle(normalized, url);
 		session.connect();
 		this.broadcast();
 	}
@@ -209,26 +227,19 @@ export class AppState {
 	async fetchFullImage(
 		code: string,
 		r2Key: string,
-	): Promise<{ ok: true; data: Uint8Array; mime: string } | { ok: false; error: string }> {
+	): Promise<{ ok: true; data: Uint8Array; mime: SafeImageMime } | { ok: false; error: string }> {
 		const normalized = normalizeCircleCode(code);
 		const session = this.sessions.get(normalized);
 		if (!session) {
 			return { ok: false, error: 'Circle offline' };
 		}
-		const mime = session.findImageMime(r2Key) ?? 'image/avif';
+		const mime = normalizeSafeImageMime(session.findImageMime(r2Key));
 		try {
 			const data = await session.fetchFullImage(r2Key);
 			return { ok: true, data, mime };
 		} catch (err) {
 			return { ok: false, error: err instanceof Error ? err.message : String(err) };
 		}
-	}
-
-	async loadFullImage(code: string, r2Key: string): Promise<Uint8Array | null> {
-		const normalized = normalizeCircleCode(code);
-		const session = this.sessions.get(normalized);
-		if (!session) return null;
-		return session.loadFullImage(r2Key);
 	}
 
 	updateIdentity(next: IdentityUpdate): void {
@@ -329,7 +340,7 @@ export class AppState {
 			}),
 		);
 		for (const circle of circles) {
-			const relayUrl = /(?:127\.0\.0\.1|localhost|\[::1\])/i.test(circle.relayUrl)
+			const relayUrl = isLoopbackRelayUrl(circle.relayUrl)
 				? DEFAULT_RELAY_URL
 				: circle.relayUrl;
 			if (relayUrl !== circle.relayUrl) {

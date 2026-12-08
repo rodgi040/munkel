@@ -83,12 +83,31 @@ export class IdentityStore {
 
 	private retained: RawCircle[] = [];
 	private knownEncrypted = new Map<string, string>();
+	private retainedLocalSaltEnc: string | null = null;
+	private knownLocalSalt: { plain: string; enc: string } | null = null;
 
 	constructor(
 		userDataPath: string,
 		private readonly codec: CircleCodeCodec | null = null,
 	) {
 		this.filePath = path.join(userDataPath, 'state.json');
+	}
+
+	private nextCorruptBackupPath(): string {
+		const base = `${this.filePath}.corrupt`;
+		if (!fs.existsSync(base)) {
+			return base;
+		}
+		const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+		const dated = `${base}-${stamp}`;
+		if (!fs.existsSync(dated)) {
+			return dated;
+		}
+		let index = 1;
+		while (fs.existsSync(`${dated}-${index}`)) {
+			index += 1;
+		}
+		return `${dated}-${index}`;
 	}
 
 	private sweepStaleTempFiles(): void {
@@ -196,52 +215,112 @@ export class IdentityStore {
 			return state;
 		}
 
+		const raw = fs.readFileSync(this.filePath, 'utf8');
+		let parsed: unknown;
 		try {
-			const raw = fs.readFileSync(this.filePath, 'utf8');
-			const parsed = JSON.parse(raw) as unknown;
-			const migrated = this.migrate(parsed);
-			const decoded = this.decodeCircles(migrated.circles as unknown[], migrated.localSalt);
-			migrated.circles = decoded.circles;
-			this.retained = decoded.retained;
-			if (decoded.retained.length > 0) {
-				console.warn(
-					'[identity] circle codes could not be decrypted — skipped',
-					JSON.stringify({ count: decoded.retained.length }),
-				);
+			parsed = JSON.parse(raw) as unknown;
+			if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+				throw new SyntaxError('State root must be a JSON object');
 			}
-			const parsedObj = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
-			const prevVersion = parsedObj && typeof parsedObj.version === 'number' ? parsedObj.version : 0;
-			const hadLocalSalt = parsedObj && typeof parsedObj.localSalt === 'string' && parsedObj.localSalt.length > 0;
-			const hadLegacyDevEcho = parsedObj !== null && 'devEchoBroadcasts' in parsedObj;
-			if (
-				prevVersion < 4 ||
-				!hadLocalSalt ||
-				hadLegacyDevEcho ||
-				decoded.missingCodeTag ||
-				(decoded.hasPlain && this.codec?.isAvailable())
-			) {
-				this.save(migrated);
-			}
-			return migrated;
 		} catch (err) {
+			if (!(err instanceof SyntaxError)) {
+				throw err;
+			}
 			console.error(
 				'[identity] state unreadable — resetting to default',
-				JSON.stringify({ path: this.filePath, error: err instanceof Error ? err.message : String(err) }),
+				JSON.stringify({ path: this.filePath, error: err.message }),
 			);
+			const backupPath = this.nextCorruptBackupPath();
 			try {
-				fs.renameSync(this.filePath, `${this.filePath}.corrupt`);
+				fs.renameSync(this.filePath, backupPath);
 			} catch {
 				try {
-					fs.copyFileSync(this.filePath, `${this.filePath}.corrupt`);
+					fs.copyFileSync(this.filePath, backupPath);
 				} catch {
 				}
 			}
 			this.retained = [];
 			this.knownEncrypted = new Map();
+			this.retainedLocalSaltEnc = null;
+			this.knownLocalSalt = null;
 			const state = defaultState();
-			this.save(state);
+			try {
+				this.save(state);
+			} catch (saveErr) {
+				console.error(
+					'[identity] recovery save failed',
+					JSON.stringify({ path: this.filePath, error: saveErr instanceof Error ? saveErr.message : String(saveErr) }),
+				);
+			}
 			return state;
 		}
+
+		const parsedObj = parsed as Record<string, unknown>;
+		const migrated = this.migrate(parsed);
+		let hadLocalSalt = false;
+		let hadPlainLocalSalt = false;
+		const hasLocalSaltEnc = typeof parsedObj.localSaltEnc === 'string' && parsedObj.localSaltEnc.length > 0;
+		if (hasLocalSaltEnc) {
+			hadLocalSalt = true;
+			const rawEnc = parsedObj.localSaltEnc as string;
+			let decrypted: string | null = null;
+			try {
+				decrypted = this.codec?.isAvailable() ? this.codec.decrypt(rawEnc) : null;
+			} catch {
+				decrypted = null;
+			}
+			if (typeof decrypted === 'string' && decrypted.length > 0) {
+				migrated.localSalt = decrypted;
+				this.knownLocalSalt = { plain: decrypted, enc: rawEnc };
+				this.retainedLocalSaltEnc = null;
+			} else {
+				this.retainedLocalSaltEnc = rawEnc;
+				this.knownLocalSalt = null;
+				migrated.localSalt = generateLocalSalt();
+			}
+			if (typeof parsedObj.localSalt === 'string' && parsedObj.localSalt.length > 0) {
+				hadPlainLocalSalt = true;
+			}
+		} else if (typeof parsedObj.localSalt === 'string' && parsedObj.localSalt.length > 0) {
+			migrated.localSalt = parsedObj.localSalt;
+			this.retainedLocalSaltEnc = null;
+			this.knownLocalSalt = null;
+			hadLocalSalt = true;
+			hadPlainLocalSalt = true;
+		} else {
+			this.retainedLocalSaltEnc = null;
+			this.knownLocalSalt = null;
+		}
+
+		const decoded = this.decodeCircles(migrated.circles as unknown[], migrated.localSalt);
+		migrated.circles = decoded.circles;
+		this.retained = decoded.retained;
+		if (decoded.retained.length > 0) {
+			console.warn(
+				'[identity] circle codes could not be decrypted — skipped',
+				JSON.stringify({ count: decoded.retained.length }),
+			);
+		}
+		const prevVersion = typeof parsedObj.version === 'number' ? parsedObj.version : 0;
+		const hadLegacyDevEcho = 'devEchoBroadcasts' in parsedObj;
+		if (
+			prevVersion < 4 ||
+			!hadLocalSalt ||
+			(hadPlainLocalSalt && this.codec?.isAvailable()) ||
+			hadLegacyDevEcho ||
+			decoded.missingCodeTag ||
+			(decoded.hasPlain && this.codec?.isAvailable())
+		) {
+			try {
+				this.save(migrated);
+			} catch (err) {
+				console.error(
+					'[identity] migration save failed — keeping in-memory state',
+					JSON.stringify({ path: this.filePath, error: err instanceof Error ? err.message : String(err) }),
+				);
+			}
+		}
+		return migrated;
 	}
 
 	save(state: PersistedState): void {
@@ -251,18 +330,42 @@ export class IdentityStore {
 			: generateLocalSalt();
 		const sanitized = { ...state } as Record<string, unknown>;
 		delete sanitized.devEchoBroadcasts;
-		const onDisk = {
+		delete sanitized.localSaltEnc;
+		let localSaltEnc: string | null = this.retainedLocalSaltEnc;
+		if (!localSaltEnc && this.codec?.isAvailable()) {
+			try {
+				localSaltEnc = this.codec.encrypt(localSalt);
+			} catch {
+				localSaltEnc = null;
+			}
+		}
+		if (!localSaltEnc && this.knownLocalSalt?.plain === localSalt) {
+			localSaltEnc = this.knownLocalSalt.enc;
+		}
+		const onDisk: Record<string, unknown> = {
 			...sanitized,
 			version: 4,
-			localSalt,
 			circles: this.encodeCircles(state.circles, localSalt),
 		};
+		if (localSaltEnc) {
+			onDisk.localSaltEnc = localSaltEnc;
+			delete onDisk.localSalt;
+			if (!this.retainedLocalSaltEnc) {
+				this.knownLocalSalt = { plain: localSalt, enc: localSaltEnc };
+			}
+		} else {
+			onDisk.localSalt = localSalt;
+			delete onDisk.localSaltEnc;
+		}
 		const tmpPath = `${this.filePath}.${process.pid}.tmp`;
 		try {
 			fs.writeFileSync(tmpPath, JSON.stringify(onDisk, null, 2), { mode: 0o600 });
 			fs.renameSync(tmpPath, this.filePath);
 		} catch (err) {
-			fs.rmSync(tmpPath, { force: true });
+			try {
+				fs.rmSync(tmpPath, { force: true });
+			} catch {
+			}
 			throw err;
 		}
 	}
@@ -340,6 +443,7 @@ export class IdentityStore {
 		const raw = parsed as Record<string, unknown>;
 		const draft = { ...defaultState(), ...raw } as Record<string, unknown>;
 		delete draft.devEchoBroadcasts;
+		delete draft.localSaltEnc;
 
 		if (typeof draft.memberId !== 'string' || draft.memberId.length === 0) {
 			draft.memberId = crypto.randomUUID().toLowerCase();

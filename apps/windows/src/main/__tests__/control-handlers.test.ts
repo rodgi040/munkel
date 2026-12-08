@@ -358,7 +358,9 @@ describe('control-handlers', () => {
 				imagePaths: [await makeFile('a.png')],
 			});
 			expect(response.ok).toBe(false);
-			expect(response.error).toMatch(/Broadcast needs a channel/);
+			expect(response.error).toBe(
+				'Image broadcast needs a channel — say `munkel <channel> <recipient> …` or use the app',
+			);
 		});
 
 		it('resolves a unique recipient across circles when image has no group', async () => {
@@ -443,7 +445,9 @@ describe('control-handlers', () => {
 				imagePaths: [await makeFile('a.png')],
 			});
 			expect(response.ok).toBe(false);
-			expect(response.error).toMatch(/Broadcast needs a channel/);
+			expect(response.error).toBe(
+				'Image broadcast needs a channel — say `munkel <channel> <recipient> …` or use the app',
+			);
 		});
 
 		it('passes source: "cli" to sendImages', async () => {

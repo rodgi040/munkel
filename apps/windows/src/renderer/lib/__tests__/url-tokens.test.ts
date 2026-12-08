@@ -32,4 +32,26 @@ describe('tokenizeUrls', () => {
 			{ type: 'text', text: '!' },
 		]);
 	});
+
+	it('does not linkify URLs containing Bidi override or zero-width format characters', () => {
+		const bidiText = 'Check https://munkel.app/\u202eevil.exe now';
+		expect(tokenizeUrls(bidiText)).toEqual([{ type: 'text', text: bidiText }]);
+
+		const zwspText = 'Check https://munkel.app/\u200bpath now';
+		expect(tokenizeUrls(zwspText)).toEqual([{ type: 'text', text: zwspText }]);
+	});
+
+	it('handles thousands of trailing closing parentheses in linear time', () => {
+		const trailing = ')'.repeat(3000);
+		const input = `https://example.com/path${trailing}`;
+		const start = performance.now();
+		const tokens = tokenizeUrls(input);
+		const elapsedMs = performance.now() - start;
+
+		expect(tokens).toEqual([
+			{ type: 'url', url: 'https://example.com/path' },
+			{ type: 'text', text: trailing },
+		]);
+		expect(elapsedMs).toBeLessThan(100);
+	});
 });

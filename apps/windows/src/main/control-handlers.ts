@@ -1,14 +1,3 @@
-/**
- * Wire-protocol handlers for the named-pipe control server.
- *
- * Mirrors `apps/macos/Sources/MunkelApp/AppModel.swift` `handleControl` so the
- * `munkel` CLI can talk to the Windows system-tray app the same way it talks
- * to the macOS menu-bar app. The request/response shape (newline-delimited
- * JSON over a single connection) and the action names (`groups`, `send`) are
- * intentionally identical — both apps own a `ControlGroupInfo`-shaped list
- * and the same error semantics for ambiguous recipients.
- */
-
 import { normalizeCircleCode, MAX_IMAGES_PER_MESSAGE } from '../core';
 import type { CircleState, SendSource } from '../shared/types';
 import { formatSkippedImages } from '../shared/send-result';
@@ -38,14 +27,6 @@ function recipientMatches(
 	return memberLabel(member).toLowerCase() === q || member.memberId.toLowerCase().startsWith(q);
 }
 
-/**
- * Resolve `query` against the list of connected circles.
- *
- * Mirrors `AppModel.resolveGroup` in the macOS app: an exact normalized
- * match wins; otherwise a unique prefix match wins; otherwise the query is
- * unknown or ambiguous. Returns `null` in both failure cases — the caller
- * formats the error message.
- */
 function resolveGroup(
 	circles: CircleState[],
 	query: string,
@@ -75,6 +56,7 @@ function resolveCircleAndRecipient(
 	circles: CircleState[],
 	group?: string,
 	to?: string,
+	isImage = false,
 ): ResolveRecipientResult {
 	const isBroadcast = to ? BROADCAST_ALIASES.has(to.toLowerCase()) : false;
 
@@ -112,7 +94,9 @@ function resolveCircleAndRecipient(
 			ok: false,
 			response: {
 				ok: false,
-				error: 'Broadcast needs a channel — say `munkel <channel> all …`',
+				error: isImage
+					? 'Image broadcast needs a channel — say `munkel <channel> <recipient> …` or use the app'
+					: 'Broadcast needs a channel — say `munkel <channel> all …`',
 			},
 		};
 	}
@@ -195,6 +179,7 @@ export function buildControlHandler(
 						appState.getState().circles,
 						request.group,
 						request.to,
+						true,
 					);
 					if (!resolved.ok) {
 						return resolved.response;

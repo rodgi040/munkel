@@ -1401,7 +1401,7 @@ describe('NotchWidget "Sent to …" reply confirmation (Plan 12)', () => {
 	}
 
 	function sendButton(root: ReturnType<typeof create>) {
-		return root.root.findByProps({ title: 'Send' });
+		return root.root.findByProps({ 'aria-label': 'Send' });
 	}
 
 	function findSentConfirmation(root: ReturnType<typeof create>) {
@@ -1436,7 +1436,7 @@ describe('NotchWidget "Sent to …" reply confirmation (Plan 12)', () => {
 		expect(chip!.props.role).toBe('status');
 		expect(chip!.props['aria-live']).toBe('polite');
 		// The reply field itself is gone while the chip is shown.
-		expect(root.root.findAllByProps({ title: 'Send' }).length).toBe(0);
+		expect(root.root.findAllByProps({ 'aria-label': 'Send' }).length).toBe(0);
 
 		await act(async () => {
 			root.unmount();
@@ -1493,7 +1493,7 @@ describe('NotchWidget "Sent to …" reply confirmation (Plan 12)', () => {
 
 		expect(findSentConfirmation(root)).toBeUndefined();
 		// The reply field did not reappear either — the reply is fully closed.
-		expect(root.root.findAllByProps({ title: 'Send' }).length).toBe(0);
+		expect(root.root.findAllByProps({ 'aria-label': 'Send' }).length).toBe(0);
 
 		await act(async () => {
 			root.unmount();
@@ -1521,7 +1521,7 @@ describe('NotchWidget "Sent to …" reply confirmation (Plan 12)', () => {
 
 		expect(findSentConfirmation(root)).toBeUndefined();
 		// The reply field is still there (not replaced by a chip).
-		expect(root.root.findAllByProps({ title: 'Send' }).length).toBe(1);
+		expect(root.root.findAllByProps({ 'aria-label': 'Send' }).length).toBe(1);
 		expect(root.root.findByProps({ className: 'reply-error' })).toBeDefined();
 
 		await act(async () => {
@@ -1653,7 +1653,7 @@ describe('NotchWidget "Sent to …" reply confirmation (Plan 12)', () => {
 		});
 
 		// A's reply field is still open (its Send button is present).
-		expect(root.root.findAllByProps({ title: 'Send' }).length).toBe(1);
+		expect(root.root.findAllByProps({ 'aria-label': 'Send' }).length).toBe(1);
 
 		await act(async () => {
 			root.unmount();
@@ -1769,7 +1769,7 @@ describe('NotchWidget reply-prune stale-timer guard (Plan 13 items 3–4)', () =
 				.findByProps({ 'aria-label': 'Reply' })
 				.props.onClick({ stopPropagation: () => {} });
 		});
-		expect(root.root.findAllByProps({ title: 'Send' }).length).toBe(1);
+		expect(root.root.findAllByProps({ 'aria-label': 'Send' }).length).toBe(1);
 
 		// Cross the 60s history boundary — the prune effect should close the
 		// reply exactly once (no duplicate closeReply()/setState calls, no
@@ -1779,7 +1779,7 @@ describe('NotchWidget reply-prune stale-timer guard (Plan 13 items 3–4)', () =
 		});
 
 		expect(() => entryByText(root, 'expiring reply target')).toThrow();
-		expect(root.root.findAllByProps({ title: 'Send' }).length).toBe(0);
+		expect(root.root.findAllByProps({ 'aria-label': 'Send' }).length).toBe(0);
 		expect(findSentConfirmation(root)).toBeUndefined();
 
 		// Unmounting afterward must not throw or warn about a leaked timer —
@@ -1817,7 +1817,7 @@ describe('NotchWidget reply-prune stale-timer guard (Plan 13 items 3–4)', () =
 				.props.onChange({ target: { value: 'reply to A' } });
 		});
 		await act(async () => {
-			entryByText(root, 'message A').findByProps({ title: 'Send' }).props.onClick();
+			entryByText(root, 'message A').findByProps({ 'aria-label': 'Send' }).props.onClick();
 			await Promise.resolve();
 			await Promise.resolve();
 			await Promise.resolve();
@@ -1845,14 +1845,14 @@ describe('NotchWidget reply-prune stale-timer guard (Plan 13 items 3–4)', () =
 				.findByProps({ 'aria-label': 'Reply' })
 				.props.onClick({ stopPropagation: () => {} });
 		});
-		expect(root.root.findAllByProps({ title: 'Send' }).length).toBe(1);
+		expect(root.root.findAllByProps({ 'aria-label': 'Send' }).length).toBe(1);
 
 		// A's long-dead timer (had it not been cancelled) would fire again
 		// around this point in wall-clock terms; confirm B's reply survives.
 		await act(async () => {
 			timers.advance(2_000);
 		});
-		expect(root.root.findAllByProps({ title: 'Send' }).length).toBe(1);
+		expect(root.root.findAllByProps({ 'aria-label': 'Send' }).length).toBe(1);
 
 		await act(async () => {
 			root.unmount();
@@ -2673,7 +2673,7 @@ describe('NotchWidget own private messages (#123)', () => {
 			root.root.findByProps({ className: 'frosted-field' }).props.onChange({ target: { value: 'hi bob' } });
 		});
 		await act(async () => {
-			root.root.findByProps({ title: 'Send' }).props.onClick();
+			root.root.findByProps({ 'aria-label': 'Send' }).props.onClick();
 			await Promise.resolve();
 			await Promise.resolve();
 			await Promise.resolve();
@@ -2718,7 +2718,7 @@ describe('NotchWidget own private messages (#123)', () => {
 			root.root.findByProps({ className: 'frosted-field' }).props.onChange({ target: { value: 'hi all' } });
 		});
 		await act(async () => {
-			root.root.findByProps({ title: 'Send' }).props.onClick();
+			root.root.findByProps({ 'aria-label': 'Send' }).props.onClick();
 			await Promise.resolve();
 			await Promise.resolve();
 			await Promise.resolve();
@@ -2760,7 +2760,7 @@ describe('NotchWidget own private messages (#123)', () => {
 			root.root.findByProps({ className: 'frosted-field' }).props.onChange({ target: { value: 'hi bob' } });
 		});
 		await act(async () => {
-			root.root.findByProps({ title: 'Send' }).props.onClick();
+			root.root.findByProps({ 'aria-label': 'Send' }).props.onClick();
 			await Promise.resolve();
 			await Promise.resolve();
 			await Promise.resolve();
@@ -2806,7 +2806,7 @@ describe('NotchWidget own private messages (#123)', () => {
 			root.root.findByProps({ className: 'frosted-field' }).props.onChange({ target: { value: 'hi all' } });
 		});
 		await act(async () => {
-			root.root.findByProps({ title: 'Send' }).props.onClick();
+			root.root.findByProps({ 'aria-label': 'Send' }).props.onClick();
 			await Promise.resolve();
 			await Promise.resolve();
 			await Promise.resolve();
@@ -3013,12 +3013,12 @@ describe('NotchWidget M3 parity and hardening', () => {
 		await act(async () => {
 			root.root.findByProps({ 'aria-label': 'Reply' }).props.onClick({ stopPropagation: () => {} });
 		});
-		expect(root.root.findByProps({ className: 'channel-toggle' }).props.title).toBe('Reply to all');
+		expect(root.root.findByProps({ className: 'channel-toggle' }).props['aria-label']).toBe('Reply to all');
 
 		await act(async () => {
 			electronApi.simulateNotchUpdate({ isDirect: true });
 		});
-		expect(root.root.findByProps({ className: 'channel-toggle' }).props.title).toBe('Reply to all');
+		expect(root.root.findByProps({ className: 'channel-toggle' }).props['aria-label']).toBe('Reply to all');
 
 		await act(async () => {
 			root.root.findByProps({ className: 'frosted-field' }).props.onKeyDown({ key: 'Escape' });
@@ -3029,7 +3029,7 @@ describe('NotchWidget M3 parity and hardening', () => {
 		await act(async () => {
 			root.root.findByProps({ 'aria-label': 'Reply' }).props.onClick({ stopPropagation: () => {} });
 		});
-		expect(root.root.findByProps({ className: 'channel-toggle' }).props.title).toBe('Reply to all');
+		expect(root.root.findByProps({ className: 'channel-toggle' }).props['aria-label']).toBe('Reply to all');
 
 		await act(async () => {
 			root.unmount();
@@ -3213,6 +3213,81 @@ describe('NotchWidget M3 parity and hardening', () => {
 			});
 		});
 		expect(openedUrls).toEqual(['https://munkel.app/release']);
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('coerces untrusted MIME types like image/svg+xml to image/avif in lightbox data URLs', async () => {
+		electronApi.fetchFullImage = () =>
+			Promise.resolve({ ok: true as const, data: 'UNTRUSTED_B64', mime: 'image/svg+xml' });
+
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(
+				makeMessage({
+					images: [{ id: 'svg-key-00000001', thumb: 'THUMB', width: 200, height: 150, mime: 'image/svg+xml' }],
+				}),
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		const thumb = root.root.findByProps({ className: 'image-preview-thumb' });
+		await act(async () => {
+			thumb.props.onClick({ stopPropagation: () => {} });
+		});
+		const lightboxImg = root.root.findByProps({ className: 'image-lightbox-card' }).findByType('img');
+		expect(lightboxImg.props.src).toBe('data:image/avif;base64,UNTRUSTED_B64');
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('does not prefetch fetchFullImage automatically when an own image message arrives', async () => {
+		let fetchCalls = 0;
+		electronApi.fetchFullImage = () => {
+			fetchCalls += 1;
+			return Promise.resolve({ ok: true as const, data: 'OWN_B64', mime: 'image/avif' });
+		};
+
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(
+				makeMessage({
+					isOwn: true,
+					silent: false,
+					images: [{ id: 'own-img-00000001', thumb: 'OWN_THUMB', width: 120, height: 90 }],
+				}),
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		expect(fetchCalls).toBe(0);
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('renders zero title attributes inside NotchWidget (capture-proof tooltip policy)', async () => {
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(
+				makeMessage({
+					images: [{ id: 'no-title-img-001', thumb: 'THUMB', width: 100, height: 100 }],
+				}),
+			);
+		});
+		await act(async () => {
+			root.root.findByProps({ 'aria-label': 'Reply' }).props.onClick({ stopPropagation: () => {} });
+		});
+
+		const nodesWithTitle = root.root.findAll((node) => typeof node.props.title === 'string');
+		expect(nodesWithTitle).toHaveLength(0);
 
 		await act(async () => {
 			root.unmount();

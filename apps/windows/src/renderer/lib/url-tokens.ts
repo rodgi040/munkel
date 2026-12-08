@@ -4,16 +4,20 @@ export type UrlToken =
 
 const URL_PATTERN = /https?:\/\/[^\s<>"'`]+/gi;
 const TRAILING_PUNCTUATION = new Set(['.', ',', ';', ':', '!', '?', "'", '"', '}']);
-
-function countChar(str: string, ch: string): number {
-	let count = 0;
-	for (let i = 0; i < str.length; i++) {
-		if (str[i] === ch) count += 1;
-	}
-	return count;
-}
+const BIDI_OR_FORMAT_REGEX = /\p{Cf}/u;
 
 function trimTrailingUrlPunctuation(raw: string): { url: string; trailing: string } {
+	let openParen = 0;
+	let closeParen = 0;
+	let openBracket = 0;
+	let closeBracket = 0;
+	for (let i = 0; i < raw.length; i++) {
+		const ch = raw[i]!;
+		if (ch === '(') openParen += 1;
+		else if (ch === ')') closeParen += 1;
+		else if (ch === '[') openBracket += 1;
+		else if (ch === ']') closeBracket += 1;
+	}
 	let end = raw.length;
 	while (end > 0) {
 		const ch = raw[end - 1]!;
@@ -21,11 +25,13 @@ function trimTrailingUrlPunctuation(raw: string): { url: string; trailing: strin
 			end -= 1;
 			continue;
 		}
-		if (ch === ')' && countChar(raw.slice(0, end), ')') > countChar(raw.slice(0, end), '(')) {
+		if (ch === ')' && closeParen > openParen) {
+			closeParen -= 1;
 			end -= 1;
 			continue;
 		}
-		if (ch === ']' && countChar(raw.slice(0, end), ']') > countChar(raw.slice(0, end), '[')) {
+		if (ch === ']' && closeBracket > openBracket) {
+			closeBracket -= 1;
 			end -= 1;
 			continue;
 		}
@@ -38,6 +44,7 @@ function trimTrailingUrlPunctuation(raw: string): { url: string; trailing: strin
 }
 
 function isValidHttpUrl(candidate: string): boolean {
+	if (BIDI_OR_FORMAT_REGEX.test(candidate)) return false;
 	try {
 		const parsed = new URL(candidate);
 		return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname.length > 0;
@@ -68,7 +75,7 @@ export function tokenizeUrls(text: string): UrlToken[] {
 		const raw = match[0];
 		pushText(tokens, text.slice(lastIndex, start));
 		const { url, trailing } = trimTrailingUrlPunctuation(raw);
-		if (isValidHttpUrl(url)) {
+		if (!BIDI_OR_FORMAT_REGEX.test(raw) && isValidHttpUrl(url)) {
 			tokens.push({ type: 'url', url });
 			pushText(tokens, trailing);
 		} else {

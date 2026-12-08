@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { IncomingImage } from '../../shared/types';
+import { normalizeSafeImageMime } from '../../shared/image-mime';
 
 export interface ImagePreviewOverlayProps {
 	previewImageID: string;
@@ -13,12 +14,6 @@ export interface ImagePreviewOverlayProps {
 const MIN_FITTED_DIMENSION_PX = 80;
 const MIN_GUTTER_PX = 24;
 
-/**
- * Fit `image`'s native pixel size into `available` (the window's client
- * area) minus a `max(notchHeight, 24)` gutter on each axis, capped at scale 1
- * so a small image never gets blown up past its own resolution — mirrors
- * macOS `PreviewCard.fittedSize`.
- */
 export function fittedPreviewSize(
 	image: Pick<IncomingImage, 'width' | 'height'>,
 	available: { width: number; height: number },
@@ -33,13 +28,6 @@ export function fittedPreviewSize(
 	return { width: Math.max(1, w * scale), height: Math.max(1, h * scale) };
 }
 
-/**
- * The large centered Quick-Look card + dimmed backdrop, mirroring macOS
- * `ImagePreviewOverlay.swift`. Rendered as a full-window sibling of
- * `.notch-widget` only while `previewImageID` is set (see `NotchWidget.tsx`);
- * `pointer-events: none` throughout (see `global.css`) so it never steals
- * hover/click from the thumbs underneath.
- */
 export default function ImagePreviewOverlay({
 	previewImageID,
 	image,
@@ -58,7 +46,7 @@ export default function ImagePreviewOverlay({
 
 	const size = fittedPreviewSize(image, available, notchHeight);
 	const loading = !fullDataBase64 && !failed;
-	const resolvedMime = fullDataBase64 && mime === 'image/gif' ? 'image/gif' : 'image/avif';
+	const resolvedMime = fullDataBase64 ? normalizeSafeImageMime(mime) : 'image/avif';
 	const src = `data:${resolvedMime};base64,${fullDataBase64 ?? image.thumb}`;
 
 	return (

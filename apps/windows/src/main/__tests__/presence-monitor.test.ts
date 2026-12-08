@@ -196,4 +196,17 @@ describe('PresenceMonitor', () => {
 		monitor!.pollIdle();
 		expect(sessionStore.broadcasts.length).toBe(initialLength);
 	});
+
+	it('keeps localStatus and effectiveStatus unchanged if setPresenceStatus throws', () => {
+		const changes: PresenceStatus[] = [];
+		createMonitor({ onStatusChange: (status) => changes.push(status) });
+		sessionStore.setPresenceStatus = () => {
+			throw new Error('disk write failed');
+		};
+
+		expect(() => monitor!.chooseStatus('dnd')).toThrow('disk write failed');
+		expect(monitor!.localStatus).toBe('online');
+		expect(monitor!.effectiveStatus).toBe('online');
+		expect(changes).toEqual([]);
+	});
 });

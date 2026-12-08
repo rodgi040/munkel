@@ -1,11 +1,12 @@
-import { expect, test, describe, beforeEach, afterEach } from 'bun:test';
+import { expect, test, describe, beforeEach, afterEach, spyOn } from 'bun:test';
 import { WebSocketServer, WebSocket } from 'ws';
-import { deriveGroupKeys, seal, open, sealRaw, encodeChat, encodeProfile, MAX_CHAT_CHARS } from '../../core';
+import * as core from '../../core';
+import { deriveGroupKeys, seal, open, encodeChat, encodeProfile, MAX_CHAT_CHARS } from '../../core';
 import { GroupSession, buildEchoImages, RECEIVED_IMAGES_LRU_CAP } from '../group-session';
 import { getCircleColor } from '../../shared/group-color';
 import type { CircleState, NotchMessage } from '../../shared/types';
 import type { ImageItem } from '../../core';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -1053,6 +1054,25 @@ describe('GroupSession', () => {
 			states.some((s) => s.members.some((m) => m.memberId === 'peer-1' && m.avatarURL === goodUrl)),
 		);
 
+		const lookalikeUrlProfile = encodeProfile('Alice', {
+			avatarURL: 'https://evilgithubusercontent.com/avatar.png',
+		});
+		const sealedLookalike = await seal(JSON.stringify(lookalikeUrlProfile), messageKey);
+		serverSocket!.send(JSON.stringify({ type: 'message', from: 'peer-1', payload: sealedLookalike }));
+
+		await states.until(() =>
+			states.some((s) => s.members.some((m) => m.memberId === 'peer-1' && m.avatarURL === undefined)),
+		);
+
+		const shardUrl = 'https://avatars0.githubusercontent.com/u/583231?v=4';
+		const shardProfile = encodeProfile('Alice', { avatarURL: shardUrl });
+		const sealedShard = await seal(JSON.stringify(shardProfile), messageKey);
+		serverSocket!.send(JSON.stringify({ type: 'message', from: 'peer-1', payload: sealedShard }));
+
+		await states.until(() =>
+			states.some((s) => s.members.some((m) => m.memberId === 'peer-1' && m.avatarURL === shardUrl)),
+		);
+
 		session.disconnect();
 	});
 
@@ -1092,98 +1112,159 @@ async function decrypt(payload: string, messageKey: CryptoKey): Promise<{ kind: 
 	return JSON.parse(plaintext) as { kind: string; text?: string };
 }
 
-describe('GroupSession.loadFullImage (Plan 14 task 2 — download+openRaw path)', () => {
+describe('GroupSession.fetchFullImage and own-send cache', () => {
 	const originalFetch = globalThis.fetch;
+	const stubs: Array<{ mockRestore(): void }> = [];
+	const tempDirs: string[] = [];
+	let server: WebSocketServer | null = null;
+	const sessions: GroupSession[] = [];
 
-	afterEach(() => {
+	afterEach(async () => {
+		while (stubs.length > 0) {
+			stubs.pop()?.mockRestore();
+		}
+		for (const s of sessions) {
+			s.disconnect();
+		}
+		sessions.length = 0;
+		server?.close();
+		server = null;
 		globalThis.fetch = originalFetch;
+		while (tempDirs.length > 0) {
+			await rm(tempDirs.pop()!, { recursive: true, force: true });
+		}
 	});
 
-	async function createSession(code: string): Promise<GroupSession> {
-		return GroupSession.create(code, 'wss://relay.invalid/ws', 'windows-member', { displayName: 'Windows User' }, {
-			onStateChange: () => {},
-			onChat: () => {},
-			onNotch: () => {},
-			getColorIndex: () => 0,
-		});
-	}
-
-	test('downloads and decrypts the blob, returning the original plaintext bytes', async () => {
-		const code = 'preview-happy-path';
-		const { messageKey } = await deriveGroupKeys(code);
-		const session = await createSession(code);
-
-		const plaintext = new Uint8Array([1, 2, 3, 4, 5, 250]);
-		const sealed = await sealRaw(plaintext, messageKey);
-		globalThis.fetch = (async () => new Response(sealed, { status: 200 })) as typeof fetch;
-
-		const result = await session.loadFullImage('r2-key-abc-valid16');
-
-		expect(result).toEqual(plaintext);
-	});
-
-	test('returns null (never throws) when the relay download fails (e.g. 404)', async () => {
-		const code = 'preview-download-404';
-		const session = await createSession(code);
-
-		globalThis.fetch = (async () => new Response('not found', { status: 404 })) as typeof fetch;
-
-		const result = await session.loadFullImage('missing-key-00000');
-
-		expect(result).toBeNull();
-	});
-
-	test('returns null (never throws) on a network error', async () => {
-		const code = 'preview-network-error';
-		const session = await createSession(code);
-
-		globalThis.fetch = (async () => {
-			throw new Error('ECONNREFUSED');
-		}) as typeof fetch;
-
-		const result = await session.loadFullImage('any-key-00000000');
-
-		expect(result).toBeNull();
-	});
-
-	test('returns null (never throws) when the ciphertext cannot be opened with this session\'s key (wrong/corrupted blob)', async () => {
-		const code = 'preview-bad-ciphertext';
-		const { messageKey: wrongKey } = await deriveGroupKeys('a-completely-different-circle');
-		const session = await createSession(code);
-
-		// Sealed with a different circle's key — openRaw must fail to decrypt.
-		const sealedWithWrongKey = await sealRaw(new Uint8Array([9, 9, 9]), wrongKey);
-		globalThis.fetch = (async () => new Response(sealedWithWrongKey, { status: 200 })) as typeof fetch;
-
-		const result = await session.loadFullImage('any-key-00000000');
-
-		expect(result).toBeNull();
-	});
-
-	test('returns null when the relay responds 200 with an empty body', async () => {
-		const code = 'preview-empty-body';
-		const session = await createSession(code);
-
-		globalThis.fetch = (async () => new Response(new Uint8Array(0), { status: 200 })) as typeof fetch;
-
-		const result = await session.loadFullImage('any-key-00000000');
-
-		expect(result).toBeNull();
-	});
-
-	test('rejects malformed r2Key in loadFullImage and fetchFullImage without fetching', async () => {
-		const code = 'preview-malformed-key';
-		const session = await createSession(code);
+	test('rejects malformed r2Key in fetchFullImage without fetching', async () => {
+		const session = await GroupSession.create(
+			'preview-malformed-key',
+			'wss://relay.invalid/ws',
+			'windows-member',
+			{ displayName: 'Windows User', presenceStatus: 'online' },
+			{
+				onStateChange: () => {},
+				onChat: () => {},
+				onNotch: () => {},
+				getColorIndex: () => 0,
+			},
+		);
 		let called = false;
 		globalThis.fetch = (async () => {
 			called = true;
 			return new Response(new Uint8Array([1]), { status: 200 });
 		}) as typeof fetch;
 
-		expect(await session.loadFullImage('../etc/passwd-000')).toBeNull();
 		await expect(session.fetchFullImage('../etc/passwd-000')).rejects.toThrow(/Invalid r2Key/);
-		expect(await session.loadFullImage('short')).toBeNull();
 		expect(called).toBe(false);
+	});
+
+	test('coerces untrusted peer MIME to image/avif in findImageMime and incoming NotchMessage', async () => {
+		const wss = new WebSocketServer({ port: 0 });
+		server = wss;
+		const connected = new Promise<WebSocket>((resolve) => {
+			wss.once('connection', (ws) => resolve(ws));
+		});
+		const code = 'mime-coerce-test';
+		const { messageKey } = await deriveGroupKeys(code);
+		const notches = new Collector<NotchMessage>();
+		const session = await GroupSession.create(
+			code,
+			`ws://127.0.0.1:${getPort(wss)}`,
+			'windows-member',
+			{ displayName: 'Windows User', presenceStatus: 'online' },
+			{
+				onStateChange: () => {},
+				onChat: () => {},
+				onNotch: (m) => notches.push(m),
+				getColorIndex: () => 0,
+			},
+		);
+		sessions.push(session);
+		session.connect();
+
+		const ws = await connected;
+		ws.send(JSON.stringify({ type: 'welcome', members: ['peer-1'] }));
+		const payload = {
+			kind: 'image',
+			items: [
+				{ r2Key: 'svg-r2-key-00001', mime: 'image/svg+xml', width: 10, height: 10, byteLen: 4, thumb: 'AA' },
+				{ r2Key: 'gif-r2-key-00001', mime: 'image/gif', width: 10, height: 10, byteLen: 4, thumb: 'BB' },
+			],
+			caption: '',
+			sentAt: '2026-01-01T00:00:00.000Z',
+		};
+		ws.send(JSON.stringify({ type: 'message', from: 'peer-1', payload: await seal(JSON.stringify(payload), messageKey) }));
+		await notches.until(() => notches.length === 1);
+
+		expect(session.findImageMime('svg-r2-key-00001')).toBe('image/avif');
+		expect(session.findImageMime('gif-r2-key-00001')).toBe('image/gif');
+		expect(notches[0]!.images![0]!.mime).toBe('image/avif');
+		expect(notches[0]!.images![1]!.mime).toBe('image/gif');
+	});
+
+	test('own sendImages caches full bytes locally and serves fetchFullImage with zero downloadBlob calls', async () => {
+		const wss = new WebSocketServer({ port: 0 });
+		server = wss;
+		const connected = new Promise<WebSocket>((resolve) => {
+			wss.once('connection', (ws) => resolve(ws));
+		});
+
+		const tempDir = await mkdtemp(join(tmpdir(), 'munkel-own-image-cache-'));
+		tempDirs.push(tempDir);
+		const imgPath = join(tempDir, 'photo.png');
+		await writeFile(imgPath, new Uint8Array([1, 2, 3, 4]));
+
+		const encodedFull = new Uint8Array([9, 8, 7, 6]);
+		const r2Key = 'own-sent-r2-key1';
+		stubs.push(
+			spyOn(core, 'isSourceSafe').mockImplementation(() => true),
+			spyOn(core.imageCodec, 'prepareFull').mockImplementation(async () => ({
+				data: encodedFull,
+				width: 100,
+				height: 80,
+			})),
+			spyOn(core.imageCodec, 'makeThumbnail').mockImplementation(async () => ({
+				data: new Uint8Array([5, 5]),
+			})),
+			spyOn(core, 'sealRaw').mockImplementation(async () => new Uint8Array([1, 1, 1])),
+			spyOn(core, 'uploadBlob').mockImplementation(async () => ({ ok: true as const })),
+			spyOn(core, 'generateBlobKey').mockImplementation(() => r2Key),
+		);
+		const downloadSpy = spyOn(core, 'downloadBlob').mockImplementation(async () => {
+			throw new Error('downloadBlob must not be called for own sent images');
+		});
+		stubs.push(downloadSpy);
+
+		const notches = new Collector<NotchMessage>();
+		const session = await GroupSession.create(
+			'own-send-cache-test',
+			`ws://127.0.0.1:${getPort(wss)}`,
+			'windows-member',
+			{ displayName: 'Windows User', presenceStatus: 'online' },
+			{
+				onStateChange: () => {},
+				onChat: () => {},
+				onNotch: (m) => notches.push(m),
+				getColorIndex: () => 0,
+			},
+		);
+		sessions.push(session);
+		session.connect();
+
+		const ws = await connected;
+		const frames = collectFrames(ws);
+		ws.send(JSON.stringify({ type: 'welcome', members: [] }));
+		await frames.until(() => frames.length >= 1);
+
+		const result = await session.sendImages([imgPath], 'my photo');
+		expect(result).toEqual({ ok: true });
+		expect(notches).toHaveLength(1);
+		expect(notches[0]!.isOwn).toBe(true);
+		expect(session.findImageMime(r2Key)).toBe('image/avif');
+
+		const fetched = await session.fetchFullImage(r2Key);
+		expect(fetched).toEqual(encodedFull);
+		expect(downloadSpy).toHaveBeenCalledTimes(0);
 	});
 });
 

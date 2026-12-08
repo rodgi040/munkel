@@ -1114,6 +1114,35 @@ describe('MenuWindow M3 parity and hardening', () => {
 		expect(menu.root.findByProps({ 'data-testid': 'leave-error' }).props.children).toBe('Failed to disconnect');
 	});
 
+	it('strips Electron IPC invoke prefix from join and leave errors', async () => {
+		electronApi.joinCircle = () =>
+			Promise.reject(new Error("Error invoking remote method 'join-circle': Error: Relay URL must use wss://"));
+		electronApi.leaveCircle = () =>
+			Promise.reject(new Error("Error invoking remote method 'leave-circle': Network error"));
+		const menu = await renderMenu();
+
+		const joinInput = menu.root.findByProps({ placeholder: 'Your channel' });
+		await act(async () => {
+			joinInput.props.onChange({ target: { value: 'bad-room-11' } });
+		});
+		await act(async () => {
+			menu.root.findByProps({ className: 'join-area' }).props.onSubmit({ preventDefault: () => {} });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(menu.root.findByProps({ 'data-testid': 'join-error' }).props.children).toBe('Relay URL must use wss://');
+
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'leave-circle-button' }).props.onClick();
+		});
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'leave-dialog-confirm' }).props.onClick();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(menu.root.findByProps({ 'data-testid': 'leave-error' }).props.children).toBe('Network error');
+	});
+
 	it('L1: protects focused displayName input from external state updates and syncs when unfocused', async () => {
 		const menu = await renderMenu();
 		await act(async () => {
@@ -1155,7 +1184,7 @@ describe('MenuWindow M3 parity and hardening', () => {
 			rollButton.props.onClick();
 		});
 		const joinInput = menu.root.findByProps({ placeholder: 'Your channel' });
-		expect(joinInput.props.value).toMatch(/^[a-z]+-[a-z]+-[1-9][0-9]$/);
+		expect(joinInput.props.value).toMatch(/^[a-z]+-[a-z]+-[a-z]+-[a-z]+-[1-9][0-9]$/);
 	});
 
 	it('renders Preferred display options, updates preferred display, and triggers About Munkel', async () => {
@@ -2714,6 +2743,35 @@ describe('MenuWindow M3 parity and hardening', () => {
 		expect(menu.root.findByProps({ 'data-testid': 'leave-error' }).props.children).toBe('Failed to disconnect');
 	});
 
+	it('strips Electron IPC invoke prefix from join and leave errors', async () => {
+		electronApi.joinCircle = () =>
+			Promise.reject(new Error("Error invoking remote method 'join-circle': Error: Relay URL must use wss://"));
+		electronApi.leaveCircle = () =>
+			Promise.reject(new Error("Error invoking remote method 'leave-circle': Network error"));
+		const menu = await renderMenu();
+
+		const joinInput = menu.root.findByProps({ placeholder: 'Your channel' });
+		await act(async () => {
+			joinInput.props.onChange({ target: { value: 'bad-room-11' } });
+		});
+		await act(async () => {
+			menu.root.findByProps({ className: 'join-area' }).props.onSubmit({ preventDefault: () => {} });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(menu.root.findByProps({ 'data-testid': 'join-error' }).props.children).toBe('Relay URL must use wss://');
+
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'leave-circle-button' }).props.onClick();
+		});
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'leave-dialog-confirm' }).props.onClick();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(menu.root.findByProps({ 'data-testid': 'leave-error' }).props.children).toBe('Network error');
+	});
+
 	it('L1: protects focused displayName input from external state updates and syncs when unfocused', async () => {
 		const menu = await renderMenu();
 		await act(async () => {
@@ -2755,7 +2813,7 @@ describe('MenuWindow M3 parity and hardening', () => {
 			rollButton.props.onClick();
 		});
 		const joinInput = menu.root.findByProps({ placeholder: 'Your channel' });
-		expect(joinInput.props.value).toMatch(/^[a-z]+-[a-z]+-[1-9][0-9]$/);
+		expect(joinInput.props.value).toMatch(/^[a-z]+-[a-z]+-[a-z]+-[a-z]+-[1-9][0-9]$/);
 	});
 
 	it('renders Preferred display options, updates preferred display, and triggers About Munkel', async () => {
