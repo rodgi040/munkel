@@ -1,7 +1,7 @@
 import { normalizeCircleCode } from '../core';
 import { IdentityStore } from './identity-store';
 import { GroupSession, type GroupSessionCallbacks, type SendResult } from './group-session';
-import type { CircleState, IdentityState, NotchMessage, PresenceStatus, StateUpdate } from '../shared/types';
+import type { CircleState, IdentityState, NotchMessage, PresenceStatus, SendSource, StateUpdate } from '../shared/types';
 
 const DEFAULT_RELAY_URL = process.env.MUNKEL_RELAY_URL ?? 'wss://relay.munkel.app';
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -51,6 +51,7 @@ export class AppState {
 	private profileTimer: ReturnType<typeof setTimeout> | null = null;
 	private readonly isDev: boolean;
 	private showOwnNotchMessages: boolean;
+	private preferredDisplayId: number | null;
 	private disposed = false;
 
 	constructor(
@@ -73,17 +74,12 @@ export class AppState {
 		};
 		this.isDev = !!options?.isDev;
 		this.showOwnNotchMessages = persisted.showOwnNotchMessages ?? true;
+		this.preferredDisplayId = persisted.preferredDisplayId ?? null;
 	}
 
 	get localPresenceStatus(): PresenceStatus {
 		return this.identity.presenceStatus;
 	}
-
-	getDevEchoBroadcasts(): boolean {
-		return false;
-	}
-
-	setDevEchoBroadcasts(_enabled: boolean): void {}
 
 	getShowOwnNotchMessages(): boolean {
 		return this.showOwnNotchMessages;
@@ -93,6 +89,16 @@ export class AppState {
 		const value = !!enabled;
 		this.identityStore.patch({ showOwnNotchMessages: value });
 		this.showOwnNotchMessages = value;
+	}
+
+	getPreferredDisplayId(): number | null {
+		return this.preferredDisplayId;
+	}
+
+	setPreferredDisplayId(displayId: number | null): void {
+		const normalized = typeof displayId === 'number' && Number.isFinite(displayId) ? displayId : null;
+		this.identityStore.patch({ preferredDisplayId: normalized });
+		this.preferredDisplayId = normalized;
 	}
 
 	private async withCircleLock<T>(normalized: string, fn: () => Promise<T>): Promise<T> {
@@ -122,7 +128,7 @@ export class AppState {
 			onNotch: (message) => this.onNotch(message),
 			onError: (message) => this.onRelayError?.(message),
 			getColorIndex: () => this.getState().circles.findIndex((c) => c.code === normalized),
-			shouldEchoBroadcasts: () => this.showOwnNotchMessages,
+			shouldShowOwnNotchMessages: () => this.showOwnNotchMessages,
 		};
 	}
 
@@ -176,22 +182,28 @@ export class AppState {
 		});
 	}
 
-	async sendChat(code: string, text: string, to?: string): Promise<SendResult> {
+	async sendChat(code: string, text: string, to?: string, source: SendSource = 'gui'): Promise<SendResult> {
 		const normalized = normalizeCircleCode(code);
 		const session = this.sessions.get(normalized);
 		if (!session) {
 			return { ok: false, error: 'Circle offline — message not sent.' };
 		}
-		return session.sendChat(text, to);
+		return session.sendChat(text, to, source);
 	}
 
-	async sendImages(code: string, paths: string[], caption: string, to?: string): Promise<SendResult> {
+	async sendImages(
+		code: string,
+		paths: string[],
+		caption: string,
+		to?: string,
+		source: SendSource = 'gui',
+	): Promise<SendResult> {
 		const normalized = normalizeCircleCode(code);
 		const session = this.sessions.get(normalized);
 		if (!session) {
 			return { ok: false, error: 'Circle offline — message not sent.' };
 		}
-		return session.sendImages(paths, caption, to);
+		return session.sendImages(paths, caption, to, source);
 	}
 
 	async fetchFullImage(

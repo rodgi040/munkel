@@ -6,7 +6,7 @@ import NotchWidget, { RESIZE_REPORT_DEBOUNCE_MS } from '../NotchWidget';
 import type { NotchMessage } from '../../../shared/types';
 import { PREVIEW_DEBOUNCE_MS } from '../../lib/image-preview-state';
 import { FakeTimers } from '../../../test-support/fake-timers';
-import { NOTCH_HISTORY_MS } from '../../lib/notch-phase';
+import { NOTCH_HISTORY_MS, NOTCH_RETRACT_AT_MS } from '../../lib/notch-phase';
 import {
 	clearFullImageCache,
 	fullImageCacheHas,
@@ -18,6 +18,7 @@ import {
 // its own dependency surface explicitly.
 function createMockElectronApi() {
 	let notchMessageCb: ((data: NotchMessage) => void) | null = null;
+	let notchUpdateCb: ((data: { isDirect: boolean }) => void) | null = null;
 	let notchHideCbs: Array<() => void> = [];
 	let copyHoveredCb: (() => void) | null = null;
 	let copyHoveredRemoved = false;
@@ -27,12 +28,20 @@ function createMockElectronApi() {
 		notchResize: (_contentHeight: number) => Promise.resolve(),
 		notchSetInteractive: (_interactive: boolean) => Promise.resolve(),
 		notchSetHoverCopyActive: (_active: boolean) => Promise.resolve(true),
-		notchLoadFullImage: (_group: string, _r2Key: string) => Promise.resolve({ ok: false as const }),
 		notchSetPreviewActive: (_active: boolean) => Promise.resolve(),
-		fetchFullImage: (_code: string, _r2Key: string) => Promise.resolve({ ok: false as const, error: 'not available in test' }),
+		fetchFullImage: (_code: string, _r2Key: string) =>
+			Promise.resolve({ ok: false as const, error: 'not available in test' }),
 		notchEmpty: () => Promise.resolve(),
 		beginNotchReply: () => Promise.resolve(),
 		endNotchReply: () => Promise.resolve(),
+		openExternalUrl: (_url: string) => Promise.resolve({ ok: true }),
+		getShowOwnMessages: () => Promise.resolve(true),
+		setShowOwnMessages: (_enabled: boolean) => Promise.resolve(),
+		getDisplays: () => Promise.resolve([]),
+		getPreferredDisplay: () => Promise.resolve(null),
+		setPreferredDisplay: (_displayId: number | null) => Promise.resolve(),
+		showAbout: () => Promise.resolve(),
+		discardClipboardImage: (_filePath: string) => Promise.resolve(),
 		sendChat: (_code: string, _text: string, _to?: string) => Promise.resolve({ ok: true }),
 		onNotchMessage: (cb: (data: NotchMessage) => void) => {
 			notchMessageCb = cb;
@@ -40,7 +49,12 @@ function createMockElectronApi() {
 				notchMessageCb = null;
 			};
 		},
-		onNotchUpdate: (_cb: unknown) => () => {},
+		onNotchUpdate: (cb: (data: { isDirect: boolean }) => void) => {
+			notchUpdateCb = cb;
+			return () => {
+				notchUpdateCb = null;
+			};
+		},
 		onNotchShow: (_cb: unknown) => () => {},
 		onNotchHide: (cb: () => void) => {
 			notchHideCbs.push(cb);
@@ -60,8 +74,12 @@ function createMockElectronApi() {
 		onStateUpdate: (_cb: unknown) => () => {},
 		onGitHubLoginState: (_cb: unknown) => () => {},
 		onUpdateState: (_cb: unknown) => () => {},
+		onRelayError: (_cb: unknown) => () => {},
+		onPaletteShow: (_cb: unknown) => () => {},
+		onPaletteHide: (_cb: unknown) => () => {},
 
 		simulateNotchMessage: (message: NotchMessage) => notchMessageCb?.(message),
+		simulateNotchUpdate: (data: { isDirect: boolean }) => notchUpdateCb?.(data),
 		simulateNotchHide: () => notchHideCbs.forEach((cb) => cb()),
 		triggerCopyHovered: () => copyHoveredCb?.(),
 		isCopyHoveredRemoved: () => copyHoveredRemoved,
@@ -1485,7 +1503,7 @@ describe('NotchWidget "Sent to …" reply confirmation (Plan 12)', () => {
 	it('does not show a confirmation chip when the send fails, and keeps the reply field open with the error', async () => {
 		const root = await renderWidget();
 		electronApi.sendChat = (_code: string, _text: string, _to?: string) =>
-			Promise.resolve({ ok: false, error: 'Circle offline — reply not sent.' });
+			Promise.resolve({ ok: false, error: 'Channel offline — reply not sent.' });
 		await act(async () => {
 			electronApi.simulateNotchMessage(makeMessage({ isDirect: false }));
 		});
@@ -2679,6 +2697,20 @@ describe('NotchWidget own private messages (#123)', () => {
 		await act(async () => {
 			electronApi.simulateNotchMessage(makeMessage({ text: 'incoming' }));
 		});
+		electronApi.sendChat = (code: string, text: string, to?: string) => {
+			sentCalls.push([code, text, to]);
+			electronApi.simulateNotchMessage(
+				makeMessage({
+					text,
+					sender: 'Rodgi',
+					senderMemberId: 'me-uuid',
+					isDirect: false,
+					isOwn: true,
+					silent: true,
+				}),
+			);
+			return Promise.resolve({ ok: true });
+		};
 		await act(async () => {
 			root.root.findByProps({ 'aria-label': 'Reply' }).props.onClick({ stopPropagation: () => {} });
 		});
@@ -2701,7 +2733,7 @@ describe('NotchWidget own private messages (#123)', () => {
 		});
 	});
 
-	it('does not show a private notch reply twice when the main process already echoed it', async () => {
+	it('does not show a private notch reply twice when main emits the silent own echo (D2)', async () => {
 		const root = await renderWidget();
 		await act(async () => {
 			electronApi.simulateNotchMessage(makeMessage({ text: 'incoming', isDirect: true }));
@@ -2709,9 +2741,17 @@ describe('NotchWidget own private messages (#123)', () => {
 		electronApi.sendChat = (code: string, text: string, to?: string) => {
 			sentCalls.push([code, text, to]);
 			electronApi.simulateNotchMessage(
-				makeMessage({ text, sender: 'Rodgi', senderMemberId: 'me-uuid', isDirect: true, recipientMemberId: to, isOwn: true }),
+				makeMessage({
+					text,
+					sender: 'Rodgi',
+					senderMemberId: 'me-uuid',
+					isDirect: true,
+					recipientMemberId: to,
+					isOwn: true,
+					silent: true,
+				}),
 			);
-			return Promise.resolve({ ok: true, echoed: true });
+			return Promise.resolve({ ok: true });
 		};
 		await act(async () => {
 			root.root.findByProps({ 'aria-label': 'Reply' }).props.onClick({ stopPropagation: () => {} });
@@ -2739,7 +2779,8 @@ describe('NotchWidget own private messages (#123)', () => {
 			root.unmount();
 		});
 	});
-	it('keeps a broadcast reply in history exactly once in dev: the broadcast echo is discarded, the renderer appends', async () => {
+
+	it('keeps a broadcast reply in history exactly once from main silent own echo (D2)', async () => {
 		const root = await renderWidget();
 		await act(async () => {
 			electronApi.simulateNotchMessage(makeMessage({ text: 'incoming' }));
@@ -2747,7 +2788,14 @@ describe('NotchWidget own private messages (#123)', () => {
 		electronApi.sendChat = (code: string, text: string, to?: string) => {
 			sentCalls.push([code, text, to]);
 			electronApi.simulateNotchMessage(
-				makeMessage({ text, sender: 'Rodgi', senderMemberId: 'me-uuid', isDirect: false, isOwn: true }),
+				makeMessage({
+					text,
+					sender: 'Rodgi',
+					senderMemberId: 'me-uuid',
+					isDirect: false,
+					isOwn: true,
+					silent: true,
+				}),
 			);
 			return Promise.resolve({ ok: true });
 		};
@@ -2772,6 +2820,399 @@ describe('NotchWidget own private messages (#123)', () => {
 				node.findAllByType('p').some((p) => p.props.children === 'hi all'),
 		);
 		expect(copies.length).toBe(1);
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+});
+
+describe('NotchWidget M3 parity and hardening', () => {
+	let electronApi: ReturnType<typeof createMockElectronApi>;
+	let originalResizeObserver: unknown;
+	let originalDocument: unknown;
+	let originalImage: unknown;
+	let originalClipboardItem: unknown;
+	let timers: FakeTimers;
+
+	function makeMessage(overrides: Partial<NotchMessage> = {}): NotchMessage {
+		return {
+			sender: 'Alice',
+			senderMemberId: 'alice-uuid',
+			text: 'Hello from Alice',
+			isDirect: false,
+			group: 'test-circle',
+			groupColor: '#3b82f6',
+			receivedAt: new Date().toISOString(),
+			...overrides,
+		};
+	}
+
+	beforeEach(() => {
+		clearFullImageCache();
+		timers = new FakeTimers();
+		timers.install();
+		electronApi = createMockElectronApi();
+
+		const windowListeners = new Map<string, EventListenerOrEventListenerObject[]>();
+		const addListener = (type: string, listener: EventListenerOrEventListenerObject) => {
+			windowListeners.set(type, [...(windowListeners.get(type) ?? []), listener]);
+		};
+		const removeListener = (type: string, listener: EventListenerOrEventListenerObject) => {
+			windowListeners.set(type, (windowListeners.get(type) ?? []).filter((l) => l !== listener));
+		};
+
+		(globalThis as unknown as {
+			window: {
+				electronAPI: typeof electronApi;
+				innerWidth: number;
+				innerHeight: number;
+				addEventListener: typeof addListener;
+				removeEventListener: typeof removeListener;
+				dispatchEvent: (e: Event) => boolean;
+				getSelection: () => { toString: () => string } | null;
+			};
+		}).window = {
+			electronAPI: electronApi,
+			innerWidth: 1200,
+			innerHeight: 800,
+			addEventListener: addListener as unknown as typeof window.addEventListener,
+			removeEventListener: removeListener as unknown as typeof window.removeEventListener,
+			dispatchEvent: (e: Event) => {
+				for (const listener of windowListeners.get(e.type) ?? []) {
+					if (typeof listener === 'function') listener(e);
+					else listener.handleEvent(e);
+				}
+				return true;
+			},
+			getSelection: () => null,
+		};
+		(globalThis as unknown as { navigator: unknown }).navigator = {
+			clipboard: { writeText: () => Promise.resolve(), write: () => Promise.resolve() },
+		};
+		originalResizeObserver = (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+		FakeResizeObserver.instances = [];
+		(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = FakeResizeObserver;
+		originalDocument = (globalThis as unknown as { document?: unknown }).document;
+		originalImage = (globalThis as unknown as { Image?: unknown }).Image;
+		originalClipboardItem = (globalThis as unknown as { ClipboardItem?: unknown }).ClipboardItem;
+	});
+
+	afterEach(() => {
+		timers.restore();
+		clearFullImageCache();
+		delete (globalThis as unknown as { window?: unknown }).window;
+		delete (globalThis as unknown as { navigator?: unknown }).navigator;
+		(globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver = originalResizeObserver;
+		(globalThis as unknown as { document?: unknown }).document = originalDocument;
+		(globalThis as unknown as { Image?: unknown }).Image = originalImage;
+		(globalThis as unknown as { ClipboardItem?: unknown }).ClipboardItem = originalClipboardItem;
+	});
+
+	async function renderWidget(mockEl: { offsetHeight: number } = { offsetHeight: 140 }) {
+		let root: ReturnType<typeof create>;
+		await act(async () => {
+			root = create(
+				<AppProvider>
+					<NotchWidget />
+				</AppProvider>,
+				{ createNodeMock: () => mockEl },
+			);
+			await Promise.resolve();
+		});
+		return root!;
+	}
+
+	it('H1: uses unified fetchFullImage, renders image/avif thumbnails, image/gif lightbox, and catches rejection cleanly', async () => {
+		electronApi.fetchFullImage = (_code: string, r2Key: string) => {
+			if (r2Key === 'gif-key-00000001') {
+				return Promise.resolve({ ok: true as const, data: 'GIF_FULL_B64', mime: 'image/gif' });
+			}
+			return Promise.reject(new Error('network down'));
+		};
+
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(
+				makeMessage({
+					images: [
+						{ id: 'gif-key-00000001', thumb: 'AVIF_THUMB_1', width: 200, height: 150, mime: 'image/gif' },
+						{ id: 'fail-key-0000001', thumb: 'AVIF_THUMB_2', width: 200, height: 150 },
+					],
+				}),
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		const thumbs = root.root.findAllByProps({ className: 'image-preview-thumb' });
+		expect(thumbs[0]!.props.src).toBe('data:image/avif;base64,AVIF_THUMB_1');
+		expect(thumbs[1]!.props.src).toBe('data:image/avif;base64,AVIF_THUMB_2');
+
+		await act(async () => {
+			thumbs[0]!.props.onClick({ stopPropagation: () => {} });
+		});
+		const lightboxImg = root.root.findByProps({ className: 'image-lightbox-card' }).findByType('img');
+		expect(lightboxImg.props.src).toBe('data:image/gif;base64,GIF_FULL_B64');
+
+		await act(async () => {
+			root.root.findByProps({ className: 'image-lightbox-overlay' }).props.onClick();
+		});
+
+		await act(async () => {
+			thumbs[1]!.props.onClick({ stopPropagation: () => {} });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(root.root.findByProps({ className: 'image-lightbox-error' }).props.children).toEqual([
+			'⚠️ ',
+			'network down',
+		]);
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('H2: updates ImagePreviewOverlay notchHeight when ResizeObserver measures a changed offsetHeight', async () => {
+		const mockEl = { offsetHeight: 110 };
+		const root = await renderWidget(mockEl);
+		await act(async () => {
+			electronApi.simulateNotchMessage(
+				makeMessage({
+					images: [{ id: 'hover-img-000001', thumb: 'THUMB', width: 200, height: 150 }],
+				}),
+			);
+		});
+
+		const thumb = root.root.findByProps({ className: 'image-preview-thumb' });
+		await act(async () => {
+			thumb.props.onMouseEnter();
+			timers.advance(PREVIEW_DEBOUNCE_MS);
+		});
+		expect(root.root.findByProps({ previewImageID: 'hover-img-000001' }).props.notchHeight).toBe(110);
+
+		mockEl.offsetHeight = 230;
+		await act(async () => {
+			FakeResizeObserver.instances[0]!.fire();
+			timers.advance(RESIZE_REPORT_DEBOUNCE_MS);
+		});
+		expect(root.root.findByProps({ previewImageID: 'hover-img-000001' }).props.notchHeight).toBe(230);
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('H4: preserves replyPrivate while replyingTo is active when onNotchUpdate fires, and updates it when idle', async () => {
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(makeMessage({ text: 'broadcast', isDirect: false }));
+		});
+
+		await act(async () => {
+			root.root.findByProps({ 'aria-label': 'Reply' }).props.onClick({ stopPropagation: () => {} });
+		});
+		expect(root.root.findByProps({ className: 'channel-toggle' }).props.title).toBe('Reply to all');
+
+		await act(async () => {
+			electronApi.simulateNotchUpdate({ isDirect: true });
+		});
+		expect(root.root.findByProps({ className: 'channel-toggle' }).props.title).toBe('Reply to all');
+
+		await act(async () => {
+			root.root.findByProps({ className: 'frosted-field' }).props.onKeyDown({ key: 'Escape' });
+		});
+		await act(async () => {
+			electronApi.simulateNotchUpdate({ isDirect: true });
+		});
+		await act(async () => {
+			root.root.findByProps({ 'aria-label': 'Reply' }).props.onClick({ stopPropagation: () => {} });
+		});
+		expect(root.root.findByProps({ className: 'channel-toggle' }).props.title).toBe('Reply to all');
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('M1: renders .notch-unread-dot in the sliver when retracted unread and clears it on hover reopen', async () => {
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(makeMessage({ text: 'unread test' }));
+		});
+		expect(root.root.findAllByProps({ 'data-testid': 'notch-unread-dot' })).toHaveLength(0);
+
+		await act(async () => {
+			timers.advance(NOTCH_RETRACT_AT_MS);
+		});
+		expect(root.root.findAllByProps({ 'data-testid': 'notch-unread-dot' })).toHaveLength(1);
+
+		await act(async () => {
+			root.root.findByProps({ className: 'notch-hover-target' }).props.onMouseEnter();
+		});
+		expect(root.root.findAllByProps({ 'data-testid': 'notch-unread-dot' })).toHaveLength(0);
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('M6: Escape key closes hover-overlay and disarms notchSetPreviewActive', async () => {
+		const previewCalls: boolean[] = [];
+		electronApi.notchSetPreviewActive = (active: boolean) => {
+			previewCalls.push(active);
+			return Promise.resolve();
+		};
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(
+				makeMessage({
+					images: [{ id: 'hover-esc-000001', thumb: 'THUMB', width: 200, height: 150 }],
+				}),
+			);
+		});
+
+		const thumb = root.root.findByProps({ className: 'image-preview-thumb' });
+		await act(async () => {
+			thumb.props.onMouseEnter();
+			timers.advance(PREVIEW_DEBOUNCE_MS);
+		});
+		expect(root.root.findAllByProps({ 'data-testid': 'image-preview-overlay' })).toHaveLength(1);
+		expect(previewCalls.at(-1)).toBe(true);
+
+		let stopped = false;
+		await act(async () => {
+			(globalThis as unknown as { window: { dispatchEvent: (e: unknown) => void } }).window.dispatchEvent({
+				type: 'keydown',
+				key: 'Escape',
+				stopPropagation: () => {
+					stopped = true;
+				},
+			});
+		});
+
+		expect(stopped).toBe(true);
+		expect(root.root.findAllByProps({ 'data-testid': 'image-preview-overlay' })).toHaveLength(0);
+		expect(previewCalls.at(-1)).toBe(false);
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('L4: copies hovered thumbnail image via hover-"C" and per-thumbnail copy button', async () => {
+		const decodedSrcs: string[] = [];
+		const clipboardWrites: unknown[] = [];
+
+		(globalThis as unknown as { ClipboardItem: unknown }).ClipboardItem = class MockClipboardItem {
+			items: Record<string, Blob>;
+			constructor(items: Record<string, Blob>) {
+				this.items = items;
+			}
+		};
+		(globalThis as unknown as { Image: unknown }).Image = class MockImage {
+			naturalWidth = 10;
+			naturalHeight = 10;
+			onload: (() => void) | null = null;
+			set src(value: string) {
+				decodedSrcs.push(value);
+				queueMicrotask(() => this.onload?.());
+			}
+		};
+		(globalThis as unknown as { document: unknown }).document = {
+			createElement: () => ({
+				width: 0,
+				height: 0,
+				getContext: () => ({ drawImage: () => {} }),
+				toBlob: (cb: (b: Blob) => void) => cb(new Blob(['png'])),
+			}),
+		};
+		(globalThis as unknown as { navigator: unknown }).navigator = {
+			clipboard: {
+				writeText: () => Promise.resolve(),
+				write: (items: unknown[]) => {
+					clipboardWrites.push(items);
+					return Promise.resolve();
+				},
+			},
+		};
+
+		electronApi.fetchFullImage = (_code: string, r2Key: string) =>
+			Promise.resolve({ ok: true as const, data: `FULL_${r2Key}`, mime: 'image/gif' });
+
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(
+				makeMessage({
+					images: [
+						{ id: 'img-first-000001', thumb: 'T1', width: 100, height: 100 },
+						{ id: 'img-second-00002', thumb: 'T2', width: 100, height: 100, mime: 'image/gif' },
+					],
+				}),
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		await act(async () => {
+			root.root.findByProps({ 'data-testid': 'notch-widget' }).props.onMouseEnter();
+		});
+		const thumbs = root.root.findAllByProps({ className: 'image-preview-thumb' });
+		await act(async () => {
+			thumbs[1]!.props.onMouseEnter();
+		});
+		await act(async () => {
+			electronApi.triggerCopyHovered();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(decodedSrcs).toContain('data:image/gif;base64,FULL_img-second-00002');
+		expect(clipboardWrites).toHaveLength(1);
+
+		const copyBtn = root.root.findByProps({ 'data-testid': 'image-thumb-copy-img-first-000001' });
+		await act(async () => {
+			copyBtn.props.onClick({ stopPropagation: () => {} });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(decodedSrcs).toContain('data:image/gif;base64,FULL_img-first-000001');
+		expect(root.root.findByProps({ 'data-testid': 'image-thumb-copy-img-first-000001' }).props.children).toBe('✓');
+
+		await act(async () => {
+			root.unmount();
+		});
+	});
+
+	it('opens clickable URLs in reopened history via electronAPI.openExternalUrl', async () => {
+		const openedUrls: string[] = [];
+		electronApi.openExternalUrl = (url: string) => {
+			openedUrls.push(url);
+			return Promise.resolve({ ok: true });
+		};
+		const root = await renderWidget();
+		await act(async () => {
+			electronApi.simulateNotchMessage(makeMessage({ text: 'Visit https://munkel.app/release now!' }));
+		});
+		await act(async () => {
+			root.root.findByProps({ 'data-testid': 'notch-widget' }).props.onMouseEnter();
+		});
+		await act(async () => {
+			root.root.findByProps({ className: 'notch-hover-target' }).props.onMouseEnter();
+		});
+
+		const link = root.root.findByProps({ className: 'message-link' });
+		expect(link.props.href).toBe('https://munkel.app/release');
+		await act(async () => {
+			link.props.onPointerDown({ clientX: 10, clientY: 10 });
+			link.props.onClick({
+				clientX: 10,
+				clientY: 10,
+				preventDefault: () => {},
+				stopPropagation: () => {},
+			});
+		});
+		expect(openedUrls).toEqual(['https://munkel.app/release']);
 
 		await act(async () => {
 			root.unmount();

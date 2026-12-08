@@ -8,7 +8,8 @@ import { resolveNotchRecipient, resolveNotchSender } from '../lib/resolve-notch-
 import { shouldOpenReplyOnMessageClick } from '../lib/should-open-reply-on-message-click';
 import { useNotchLifecycle, type NotchHistoryEntry } from '../lib/useNotchLifecycle';
 import { resolveNotchResizeHeight } from '../lib/notch-resize-height';
-import { memberLabel } from '../../shared/member-label';
+import { copyAvifBase64ToClipboardAsPng } from '../lib/copy-image-to-clipboard';
+import { tokenizeUrls } from '../lib/url-tokens';
 import type { IncomingImage } from '../../shared/types';
 import { useImagePreview } from '../lib/useImagePreview';
 import {
@@ -17,6 +18,7 @@ import {
 	resolveNotchPreviewOwner,
 } from '../lib/resolve-notch-preview-owner';
 import {
+	type FullImageCacheEntry,
 	getFullImageCacheEntry,
 	pruneFullImageCache,
 	setFullImageCacheEntry,
@@ -53,19 +55,18 @@ const HOVER_COPY_PING_THROTTLE_MS = 1_000;
 // longer dwell gives the confirmation text time to actually be read.
 const SENT_CONFIRMATION_MS = 1_500;
 
-// Fallback gutter basis for `ImagePreviewOverlay` before the widget's first
-// layout pass has happened (mirrors `main/notch-window.ts`'s
-// `NOTCH_DEFAULT_HEIGHT` — not imported directly since that module pulls in
-// `electron`, which isn't available in the renderer bundle).
 const NOTCH_DEFAULT_HEIGHT_FALLBACK = 180;
+const COPY_IMAGE_FEEDBACK_MS = 1_500;
 
-/**
- * The loaded full-resolution bytes for an entry's first image, if any is
- * cached — used to make "copy" prefer the full-res picture (Plan 14 task 7)
- * over the message text. `undefined` (not cached, or the entry has no
- * images) tells `copyText` to fall back to its existing text-only copy.
- */
-function firstLoadedImageBase64(entry: NotchHistoryEntry, fullImages: Map<string, string>): string | undefined {
+function resolveCopyImage(
+	entry: NotchHistoryEntry,
+	fullImages: Map<string, FullImageCacheEntry>,
+	preferredImageId: string | null,
+): FullImageCacheEntry | undefined {
+	if (preferredImageId && entry.images?.some((img) => img.id === preferredImageId)) {
+		const preferred = fullImages.get(preferredImageId);
+		if (preferred) return preferred;
+	}
 	const firstImageId = entry.images?.[0]?.id;
 	return firstImageId ? fullImages.get(firstImageId) : undefined;
 }
@@ -79,6 +80,22 @@ export default function NotchWidget() {
 	const [error, setError] = useState<string | null>(null);
 	const replyInputRef = useRef<HTMLInputElement>(null);
 	const widgetRef = useRef<HTMLDivElement>(null);
+	const mountedRef = useRef(true);
+	const [notchHeight, setNotchHeight] = useState(NOTCH_DEFAULT_HEIGHT_FALLBACK);
+	const [copiedImageId, setCopiedImageId] = useState<string | null>(null);
+	const copyImageFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const linkPointerDownRef = useRef<{ x: number; y: number } | null>(null);
+
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+			if (copyImageFeedbackTimerRef.current) {
+				clearTimeout(copyImageFeedbackTimerRef.current);
+				copyImageFeedbackTimerRef.current = null;
+			}
+		};
+	}, []);
 
 	// "Sent to …" confirmation chip (macOS `sentConfirmation`). Set on a
 	// successful reply send; rendered in place of the reply field for the
@@ -160,14 +177,20 @@ export default function NotchWidget() {
 		});
 	}, []);
 
-	// Image Quick-Look hover preview (Plan 14 / OQ4 macOS-parity overlay).
-	// `clearPreview` is one of the teardown paths below (notch hide, reply
-	// open, notch mouseleave) — see `useImagePreview.ts` for the debounce /
-	// instant-hand-off / owner-check semantics.
-	const { previewImageID, requestPreview: requestImagePreview, endPreview: endImagePreview, clearPreview } = useImagePreview();
+	const {
+		previewImageID,
+		hoveredImageID,
+		requestPreview: requestImagePreview,
+		endPreview: endImagePreview,
+		clearPreview,
+	} = useImagePreview();
+	const hoveredImageIDRef = useRef<string | null>(null);
+	useEffect(() => {
+		hoveredImageIDRef.current = hoveredImageID;
+	}, [hoveredImageID]);
 
 	const [previewImage, setPreviewImage] = useState<IncomingImage | null>(null);
-	const [fullImage, setFullImage] = useState<{ data: string; mime: string } | null>(null);
+	const [fullImage, setFullImage] = useState<FullImageCacheEntry | null>(null);
 	const [previewLoading, setPreviewLoading] = useState(false);
 	const [previewError, setPreviewError] = useState<string | null>(null);
 	const [imagePreviewOpen, setImagePreviewOpen] = useState(false);
@@ -177,26 +200,15 @@ export default function NotchWidget() {
 		setReplyText('');
 		setError(null);
 		clearSentConfirmation();
-		// The window is hiding — no mouseleave will ever arrive for the
-		// pointer that may have armed the hover-copy shortcut, so reset the
-		// hover state here (the main process also disarms on its own 'hide'
-		// event as the authoritative backstop).
 		setNotchHovered(false);
 		setHoveredEntryId(null);
-		// Each reopen of the notch starts every history row collapsed again
-		// (macOS parity: `historyExpanded` is a transient view toggle, not
-		// persisted per message).
 		setExpandedHistoryIds(new Set());
-		// A cell's hover-out doesn't reliably fire when the notch is torn
-		// down — hard-clear the Quick-Look preview here too (mirrors macOS
-		// NotchPresenter's hide handler calling `clearPreview()`).
+		setCopiedImageId(null);
 		clearPreview();
 	}, [clearSentConfirmation, clearPreview]);
 	const lifecycle = useNotchLifecycle({
 		onNotchHide: handleNotchHide,
 	});
-	// Pointer-down position on the message body, so a click that was really a
-	// drag-to-select gesture does not open the reply field (see openReply).
 	const messagePointerDown = useRef<{ id: string; x: number; y: number } | null>(null);
 
 	const {
@@ -212,17 +224,17 @@ export default function NotchWidget() {
 		openReply: openReplyLifecycle,
 		closeReply,
 		onNotchMessage,
-		appendOwnMessage,
 		copyText,
 		scheduleHoverLeave,
 		cancelHoverLeave,
 		reopenFromHoverTarget,
 	} = lifecycle;
 
-	// Report layout height so the BrowserWindow shrinks/grows to content
-	// (WIN-NOTCH-004). Collapsed peek/retract uses a fixed footprint so hover-leave
-	// cannot leave a tall transparent window masking retract. `reopening` is
-	// `ui === 'open'` from useNotchLifecycle.
+	const replyingToRef = useRef<string | null>(null);
+	useEffect(() => {
+		replyingToRef.current = replyingTo;
+	}, [replyingTo]);
+
 	useEffect(() => {
 		const el = widgetRef.current;
 		if (!el || typeof ResizeObserver === 'undefined') return;
@@ -233,6 +245,9 @@ export default function NotchWidget() {
 			!replyOpen &&
 			(phase === 'peek' || phase === 'retracted');
 		const report = (immediate = false) => {
+			if (el.offsetHeight > 0) {
+				setNotchHeight((prev) => (prev === el.offsetHeight ? prev : el.offsetHeight));
+			}
 			const height = resolveNotchResizeHeight({
 				offsetHeight: el.offsetHeight,
 				historyLength: history.length,
@@ -274,25 +289,29 @@ export default function NotchWidget() {
 			: `notch-${phase}`
 		: 'notch-retracted';
 
-	// Full-resolution image cache (Plan 14 / OQ4), keyed by r2Key and shared
-	// between the current message and history rows — mirrors macOS
-	// `MessageDisplayModel.fullImages` / `failedImages`. Unlike macOS's
-	// strictly per-cell mount-time fetch, this Windows implementation kicks
-	// the fetch off as soon as an album enters `history` (a superset of
-	// "mounted": every history entry is reachable via hover-reopen within
-	// its 60s window) — simpler to implement/test than gating on each row's
-	// actual DOM mount, and means the preview never has to wait on a fetch
-	// that could have started earlier.
-	const [fullImages, setFullImages] = useState<Map<string, string>>(new Map());
+	const [fullImages, setFullImages] = useState<Map<string, FullImageCacheEntry>>(new Map());
 	const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
 	const fullImagesRef = useRef(fullImages);
 	useEffect(() => {
 		fullImagesRef.current = fullImages;
 	}, [fullImages]);
-	// r2Keys already requested (in flight or resolved) — guards against
-	// re-fetching on every `history` re-render (pruning, a new message
-	// arriving, etc.) once a given image's fetch has been kicked off.
 	const requestedImagesRef = useRef<Set<string>>(new Set());
+
+	useEffect(() => {
+		if (!copiedImageId) return;
+		if (copyImageFeedbackTimerRef.current) {
+			clearTimeout(copyImageFeedbackTimerRef.current);
+		}
+		copyImageFeedbackTimerRef.current = setTimeout(() => {
+			setCopiedImageId(null);
+			copyImageFeedbackTimerRef.current = null;
+		}, COPY_IMAGE_FEEDBACK_MS);
+		return () => {
+			if (copyImageFeedbackTimerRef.current) {
+				clearTimeout(copyImageFeedbackTimerRef.current);
+			}
+		};
+	}, [copiedImageId]);
 
 	useEffect(() => {
 		const liveIds = new Set<string>();
@@ -300,16 +319,12 @@ export default function NotchWidget() {
 			for (const img of entry.images ?? []) liveIds.add(img.id);
 		}
 
-		// Prune the cache/failed-set/request-tracking for images that aged
-		// out of the 60s history window (mirrors macOS's 1Hz prune of
-		// `fullImages`/`imageLoaders` in `NotchPresenter.pruneImageCache`),
-		// so a long-lived notch session doesn't retain every album forever.
 		requestedImagesRef.current.forEach((id) => {
 			if (!liveIds.has(id)) requestedImagesRef.current.delete(id);
 		});
 		setFullImages((current) => {
 			let changed = false;
-			const next = new Map<string, string>();
+			const next = new Map<string, FullImageCacheEntry>();
 			current.forEach((value, id) => {
 				if (liveIds.has(id)) next.set(id, value);
 				else changed = true;
@@ -331,22 +346,45 @@ export default function NotchWidget() {
 			for (const img of entry.images ?? []) {
 				if (requestedImagesRef.current.has(img.id)) continue;
 				requestedImagesRef.current.add(img.id);
-				void window.electronAPI.notchLoadFullImage(entry.group, img.id).then((result) => {
-					if (result.ok) {
-						setFullImages((current) => {
-							const next = new Map(current);
-							next.set(img.id, result.data);
-							return next;
-						});
-					} else {
+				const cached = getFullImageCacheEntry(img.id);
+				if (cached) {
+					setFullImages((current) => {
+						const next = new Map(current);
+						next.set(img.id, cached);
+						return next;
+					});
+					continue;
+				}
+				void window.electronAPI
+					.fetchFullImage(entry.group, img.id)
+					.then((result) => {
+						if (!mountedRef.current) return;
+						if (result.ok) {
+							const cacheEntry: FullImageCacheEntry = { data: result.data, mime: result.mime };
+							setFullImageCacheEntry(img.id, cacheEntry);
+							setFullImages((current) => {
+								const next = new Map(current);
+								next.set(img.id, cacheEntry);
+								return next;
+							});
+						} else {
+							setFailedImages((current) => {
+								if (current.has(img.id)) return current;
+								const next = new Set(current);
+								next.add(img.id);
+								return next;
+							});
+						}
+					})
+					.catch(() => {
+						if (!mountedRef.current) return;
 						setFailedImages((current) => {
 							if (current.has(img.id)) return current;
 							const next = new Set(current);
 							next.add(img.id);
 							return next;
 						});
-					}
-				});
+					});
 			}
 		}
 	}, [history]);
@@ -438,20 +476,19 @@ export default function NotchWidget() {
 		sendHoverCopyHint(true);
 	}, [sendHoverCopyHint]);
 
-	// Perform the actual copy when the main process reports the hover-"C"
-	// shortcut fired. Subscribed once; all state is read through refs so the
-	// handler can never act on a stale history snapshot. Re-checks
-	// hover/reply state itself rather than trusting the main process's
-	// gating alone — belt and suspenders, since the IPC arming call and a
-	// fast mouseleave could theoretically race.
 	useEffect(() => {
 		return window.electronAPI.onNotchCopyHovered(() => {
 			if (!notchHoveredRef.current || replyOpenRef.current) return;
 			const hoveredId = hoveredEntryIdRef.current;
 			const hovered = hoveredId ? historyRef.current.find((entry) => entry.id === hoveredId) : undefined;
-			const target = hovered ?? newestRef.current;
+			const hoveredImgId = hoveredImageIDRef.current;
+			const imgOwner = hoveredImgId
+				? historyRef.current.find((entry) => entry.images?.some((img) => img.id === hoveredImgId))
+				: undefined;
+			const target = hovered ?? imgOwner ?? newestRef.current;
 			if (!target) return;
-			copyText(target, firstLoadedImageBase64(target, fullImagesRef.current));
+			const imageToCopy = resolveCopyImage(target, fullImagesRef.current, hoveredImgId);
+			copyText(target, imageToCopy?.data, imageToCopy?.mime);
 		});
 	}, [copyText]);
 
@@ -478,19 +515,25 @@ export default function NotchWidget() {
 	useEffect(() => {
 		const removeMessage = window.electronAPI.onNotchMessage((data) => {
 			onNotchMessage(data);
-			clearSentConfirmation();
-			if (replyingTo) return;
-			setReplyText('');
-			setError(null);
+			if (data.isOwn && data.silent) return;
+			if (!data.isOwn) {
+				clearSentConfirmation();
+			}
+			if (replyingToRef.current) return;
+			if (!data.isOwn || !sentConfirmationRef.current) {
+				setReplyText('');
+				setError(null);
+			}
 		});
 		const removeUpdate = window.electronAPI.onNotchUpdate((data) => {
+			if (replyingToRef.current) return;
 			setReplyPrivate(data.isDirect);
 		});
 		return () => {
 			removeMessage();
 			removeUpdate();
 		};
-	}, [onNotchMessage, clearSentConfirmation, replyingTo]);
+	}, [onNotchMessage, clearSentConfirmation]);
 
 	useEffect(() => {
 		if (!newest || replyingTo) return;
@@ -522,16 +565,20 @@ export default function NotchWidget() {
 	}, [history, previewImage]);
 
 	useEffect(() => {
-		if (!previewImage) return;
+		if (previewOwner === 'none') return;
 		function onKeyDown(e: KeyboardEvent) {
 			if (e.key === 'Escape') {
 				e.stopPropagation();
-				closePreview();
+				if (previewOwner === 'click-lightbox') {
+					closePreview();
+				} else {
+					clearPreview();
+				}
 			}
 		}
 		window.addEventListener('keydown', onKeyDown);
 		return () => window.removeEventListener('keydown', onKeyDown);
-	}, [previewImage]);
+	}, [previewOwner, clearPreview]);
 
 	function openPreview(group: string, img: IncomingImage, e: React.MouseEvent) {
 		const epoch = ++previewEpoch.current;
@@ -550,9 +597,17 @@ export default function NotchWidget() {
 			.fetchFullImage(group, img.id)
 			.then((res) => {
 				if (res.ok) {
-					setFullImageCacheEntry(img.id, { data: res.data, mime: res.mime });
+					const cacheEntry: FullImageCacheEntry = { data: res.data, mime: res.mime };
+					setFullImageCacheEntry(img.id, cacheEntry);
+					if (mountedRef.current) {
+						setFullImages((current) => {
+							const next = new Map(current);
+							next.set(img.id, cacheEntry);
+							return next;
+						});
+					}
 				}
-				if (epoch !== previewEpoch.current) return;
+				if (!mountedRef.current || epoch !== previewEpoch.current) return;
 				setPreviewLoading(false);
 				if (res.ok) {
 					setFullImage({ data: res.data, mime: res.mime });
@@ -561,7 +616,7 @@ export default function NotchWidget() {
 				}
 			})
 			.catch((err) => {
-				if (epoch !== previewEpoch.current) return;
+				if (!mountedRef.current || epoch !== previewEpoch.current) return;
 				setPreviewLoading(false);
 				setPreviewError(err instanceof Error ? err.message : String(err));
 			});
@@ -597,7 +652,8 @@ export default function NotchWidget() {
 
 	function handleCopyText(entry: NotchHistoryEntry, e: React.MouseEvent) {
 		e.stopPropagation();
-		copyText(entry, firstLoadedImageBase64(entry, fullImages));
+		const imageToCopy = resolveCopyImage(entry, fullImages, null);
+		copyText(entry, imageToCopy?.data, imageToCopy?.mime);
 	}
 
 	/**
@@ -643,34 +699,10 @@ export default function NotchWidget() {
 			}
 			const result = await sendChat(entry.group, text, recipient.to);
 			if (!result.ok) {
-				setError(result.error ?? 'Circle offline — reply not sent.');
-				return; // keep text, leave field open
+				setError(result.error ?? 'Channel offline — reply not sent.');
+				return;
 			}
 			setReplyText('');
-			if (!result.echoed) {
-				appendOwnMessage({
-					sender: state.identity
-						? memberLabel({
-								memberId: state.identity.memberId,
-								displayName: state.identity.displayName,
-							})
-						: '',
-					senderMemberId: state.identity?.memberId,
-					text,
-					isDirect: replyPrivate,
-					recipientMemberId: recipient.to,
-					group: entry.group,
-					groupColor: entry.groupColor,
-					receivedAt: new Date().toISOString(),
-					silent: true,
-				});
-			}
-			// Show the "Sent to …" chip in place of the reply field, then close
-			// the reply field once it's had time to be read (macOS parity — see
-			// SENT_CONFIRMATION_MS above). `recipient.to !== undefined` is the
-			// same private/broadcast distinction `resolveReplyRecipient` already
-			// resolved for the send itself, so the label can't disagree with
-			// where the reply actually went.
 			if (sentConfirmationTimerRef.current) clearTimeout(sentConfirmationTimerRef.current);
 			setSentConfirmation({
 				entryId: entry.id,
@@ -735,12 +767,38 @@ export default function NotchWidget() {
 		return resolveNotchRecipient(entry, state.circles) ?? senderFor(entry);
 	}
 
+	function handleExternalLinkClick(url: string, e: React.MouseEvent<HTMLAnchorElement>) {
+		e.preventDefault();
+		e.stopPropagation();
+		const down = linkPointerDownRef.current;
+		const movedPx = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) : 0;
+		const selection = typeof window !== 'undefined' ? window.getSelection?.() : null;
+		const hasSelection = !!selection && selection.toString().length > 0;
+		if (movedPx > 6 || hasSelection) return;
+		void window.electronAPI.openExternalUrl(url);
+	}
+
+	function handleCopyImage(img: IncomingImage, e: React.MouseEvent) {
+		e.stopPropagation();
+		const loaded = fullImages.get(img.id);
+		const data = loaded?.data ?? img.thumb;
+		const mime = loaded?.mime ?? 'image/avif';
+		void copyAvifBase64ToClipboardAsPng(data, mime)
+			.then(() => {
+				if (!mountedRef.current) return;
+				setCopiedImageId(img.id);
+			})
+			.catch(() => {});
+	}
+
 	function renderMessageRow(entry: NotchHistoryEntry, options?: { pulse?: boolean; collapsible?: boolean }) {
 		const hasImages = !!entry.images?.length;
 		const replying = replyingTo === entry.id;
 		const collapsible = options?.collapsible ?? false;
 		const collapsed = collapsible && !expandedHistoryIds.has(entry.id);
 		const sender = senderFor(entry);
+		const tokens = collapsible ? tokenizeUrls(entry.text) : null;
+		const hasUrls = !!tokens?.some((token) => token.type === 'url');
 
 		return (
 			<div
@@ -767,25 +825,56 @@ export default function NotchWidget() {
 							<span className="circle-name">{entry.group}</span>
 						</div>
 						{collapsible ? (
-							<p className={collapsed ? 'message-text message-text-collapsed' : 'message-text'}>{entry.text}</p>
+							<p className={collapsed ? 'message-text message-text-collapsed' : 'message-text'}>
+								{hasUrls
+									? tokens!.map((token, idx) =>
+											token.type === 'url' ? (
+												<a
+													key={idx}
+													href={token.url}
+													className="message-link"
+													onPointerDown={(e) => {
+														linkPointerDownRef.current = { x: e.clientX, y: e.clientY };
+													}}
+													onClick={(e) => handleExternalLinkClick(token.url, e)}
+												>
+													{token.url}
+												</a>
+											) : (
+												token.text
+											),
+										)
+									: entry.text}
+							</p>
 						) : (
 							<TickerText text={entry.text} className="message-text" />
 						)}
 						{hasImages && (
 							<div className="image-preview-row" onClick={(e) => e.stopPropagation()}>
 								{entry.images!.map((img) => (
-									<img
-										key={img.id}
-										className="image-preview-thumb"
-										src={`data:${img.mime ?? 'image/avif'};base64,${img.thumb}`}
-										alt={`${img.width}×${img.height}`}
-										title={`${img.width}×${img.height}`}
-										onMouseEnter={() => {
-											if (!replyOpen) requestImagePreview(img.id);
-										}}
-										onMouseLeave={() => endImagePreview(img.id)}
-										onClick={(e) => openPreview(entry.group, img, e)}
-									/>
+									<div key={img.id} className="image-preview-thumb-wrap">
+										<img
+											className="image-preview-thumb"
+											src={`data:image/avif;base64,${img.thumb}`}
+											alt={`${img.width}×${img.height}`}
+											title={`${img.width}×${img.height}`}
+											onMouseEnter={() => {
+												if (!replyOpen) requestImagePreview(img.id);
+											}}
+											onMouseLeave={() => endImagePreview(img.id)}
+											onClick={(e) => openPreview(entry.group, img, e)}
+										/>
+										<button
+											type="button"
+											className="image-thumb-copy-button"
+											data-testid={`image-thumb-copy-${img.id}`}
+											aria-label="Copy image"
+											title="Copy image"
+											onClick={(e) => handleCopyImage(img, e)}
+										>
+											{copiedImageId === img.id ? '✓' : '📋'}
+										</button>
+									</div>
 								))}
 							</div>
 						)}
@@ -902,6 +991,9 @@ export default function NotchWidget() {
 				<div className="notch-hover-target" onMouseEnter={reopenFromHoverTarget} />
 			)}
 			<div className="notch-sliver" aria-hidden="true">
+				{unread && !expanded && (
+					<span className="notch-unread-dot" data-testid="notch-unread-dot" />
+				)}
 				{phase === 'peek' && !expanded && (
 					<svg className="notch-ring" width="20" height="20" viewBox="0 0 20 20" style={ringStyle}>
 						<circle className="track" cx="10" cy="10" r={RING_RADIUS} />
@@ -955,9 +1047,10 @@ export default function NotchWidget() {
 				<ImagePreviewOverlay
 					previewImageID={previewImageID}
 					image={hoveredPreviewImage}
-					fullDataBase64={fullImages.get(previewImageID) ?? null}
+					fullDataBase64={fullImages.get(previewImageID)?.data ?? null}
+					mime={fullImages.get(previewImageID)?.mime}
 					failed={failedImages.has(previewImageID)}
-					notchHeight={widgetRef.current?.offsetHeight ?? NOTCH_DEFAULT_HEIGHT_FALLBACK}
+					notchHeight={notchHeight}
 				/>
 			)}
 		</div>

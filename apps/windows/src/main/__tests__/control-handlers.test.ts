@@ -9,8 +9,8 @@ import type { SendResult } from '../group-session';
 
 function fakeState(opts: {
 	circles?: CircleState[];
-	sendChat?: (code: string, text: string, to?: string) => Promise<SendResult>;
-	sendImages?: (code: string, paths: string[], caption: string, to?: string) => Promise<SendResult>;
+	sendChat?: ControlAppState['sendChat'];
+	sendImages?: ControlAppState['sendImages'];
 }): ControlAppState {
 	return {
 		getState: () => ({ circles: opts.circles ?? [] }),
@@ -133,7 +133,7 @@ describe('control-handlers', () => {
 				text: 'hi',
 			});
 			expect(response.ok).toBe(false);
-			expect(response.error).toContain('Unknown or ambiguous circle "kaffee"');
+			expect(response.error).toContain('Unknown or ambiguous channel "kaffee"');
 		});
 
 		it('rejects an ambiguous circle prefix', async () => {
@@ -146,7 +146,7 @@ describe('control-handlers', () => {
 				text: 'hi',
 			});
 			expect(response.ok).toBe(false);
-			expect(response.error).toContain('Unknown or ambiguous circle "blue"');
+			expect(response.error).toContain('Unknown or ambiguous channel "blue"');
 		});
 
 		it('maps a missing recipient to a broadcast (no `to` on the wire)', async () => {
@@ -299,7 +299,7 @@ describe('control-handlers', () => {
 				text: 'hi',
 			});
 			expect(response.ok).toBe(false);
-			expect(response.error).toContain('Broadcast needs a circle');
+			expect(response.error).toContain('Broadcast needs a channel');
 		});
 	});
 
@@ -358,7 +358,7 @@ describe('control-handlers', () => {
 				imagePaths: [await makeFile('a.png')],
 			});
 			expect(response.ok).toBe(false);
-			expect(response.error).toMatch(/Broadcast needs a circle/);
+			expect(response.error).toMatch(/Broadcast needs a channel/);
 		});
 
 		it('resolves a unique recipient across circles when image has no group', async () => {
@@ -443,7 +443,26 @@ describe('control-handlers', () => {
 				imagePaths: [await makeFile('a.png')],
 			});
 			expect(response.ok).toBe(false);
-			expect(response.error).toMatch(/Broadcast needs a circle/);
+			expect(response.error).toMatch(/Broadcast needs a channel/);
+		});
+
+		it('passes source: "cli" to sendImages', async () => {
+			let capturedSource: string | undefined;
+			const state = fakeState({
+				circles: [circle('blue-table-42', [{ memberId: 'a1', displayName: 'Alice' }])],
+				sendImages: async (_group, _paths, _caption, _to, source) => {
+					capturedSource = source;
+					return { ok: true };
+				},
+			});
+			const response = await call(state, {
+				action: 'send',
+				group: 'blue-table-42',
+				text: 'shot',
+				imagePaths: [await makeFile('a.png')],
+			});
+			expect(response).toEqual({ ok: true });
+			expect(capturedSource).toBe('cli');
 		});
 
 		it('defers missing image files to sendImages', async () => {
@@ -582,6 +601,24 @@ describe('control-handlers', () => {
 			});
 			expect(response.ok).toBe(false);
 			expect(response.error).toBe('Empty message');
+		});
+
+		it('passes source: "cli" to sendChat', async () => {
+			let capturedSource: string | undefined;
+			const state = fakeState({
+				circles: [circle('blue-table-42')],
+				sendChat: async (_code, _text, _to, source) => {
+					capturedSource = source;
+					return { ok: true };
+				},
+			});
+			const response = await call(state, {
+				action: 'send',
+				group: 'blue-table-42',
+				text: 'hello',
+			});
+			expect(response).toEqual({ ok: true });
+			expect(capturedSource).toBe('cli');
 		});
 	});
 

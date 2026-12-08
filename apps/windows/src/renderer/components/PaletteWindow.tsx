@@ -3,14 +3,11 @@ import { useAppStore } from '../store/app-store';
 import { Avatar } from './Avatar';
 import { clipboardEventHasImage, pasteClipboardImage } from '../lib/clipboard-image';
 import { formatSkippedImages } from '../../shared/send-result';
-import type { LastPaletteTarget } from '../../shared/types';
+import { memberLabel } from '../../shared/member-label';
+import type { LastPaletteTarget, PresenceStatus } from '../../shared/types';
 import { resolvePaletteStartIndex } from '../lib/resolve-palette-start-index';
+import { MAX_MESSAGE_CHARS, clampMessageText } from '@munkel/shared-wire/message-limits';
 
-// Mirrors `MAX_IMAGES_PER_MESSAGE` in `core/image-codec.ts` — not imported
-// directly to avoid pulling that module's Node-oriented deps (`image-size`,
-// `@jsquash/avif`) into the renderer bundle for a single constant; the main
-// process (`group-session.ts`) is the actual source of truth and already
-// clamps the album server-side regardless of what the UI caps at.
 const MAX_IMAGES_PER_MESSAGE = 8;
 
 interface Recipient {
@@ -20,6 +17,9 @@ interface Recipient {
 	isEveryone: boolean;
 	memberId?: string;
 	circleCode: string;
+	imageBase64?: string;
+	imageURL?: string;
+	status?: PresenceStatus;
 }
 
 export default function PaletteWindow() {
@@ -37,6 +37,7 @@ export default function PaletteWindow() {
 
 	const recipients = useMemo<Recipient[]>(() => {
 		const out: Recipient[] = [];
+		const selfMemberId = state.identity?.memberId;
 		for (const c of state.circles) {
 			out.push({
 				id: `all-${c.code}`,
@@ -46,18 +47,22 @@ export default function PaletteWindow() {
 				circleCode: c.code,
 			});
 			for (const m of c.members) {
+				if (selfMemberId && m.memberId === selfMemberId) continue;
 				out.push({
 					id: m.memberId,
-					label: m.displayName ?? m.memberId.slice(0, 8),
+					label: memberLabel(m),
 					circle: c.code,
 					isEveryone: false,
 					memberId: m.memberId,
 					circleCode: c.code,
+					imageBase64: m.avatar,
+					imageURL: m.avatarURL,
+					status: m.status,
 				});
 			}
 		}
 		return out;
-	}, [state.circles]);
+	}, [state.circles, state.identity?.memberId]);
 
 	const filtered = useMemo(() => {
 		const q = query.toLowerCase();
@@ -68,13 +73,27 @@ export default function PaletteWindow() {
 
 	const safeSelectedIndex = filtered.length === 0 ? -1 : Math.min(selectedIndex, filtered.length - 1);
 
+	function clearCompose() {
+		setTarget(null);
+		setMessage('');
+		setImagePaths([]);
+		setError(null);
+	}
+
 	useEffect(() => {
 		void window.electronAPI.getLastPaletteTarget().then(setRemembered);
-		return window.electronAPI.onPaletteShow(() => {
+		const removeShow = window.electronAPI.onPaletteShow(() => {
 			selectionPendingRef.current = true;
 			setQuery('');
 			setOpenToken((n) => n + 1);
 		});
+		const removeHide = window.electronAPI.onPaletteHide(() => {
+			clearCompose();
+		});
+		return () => {
+			removeShow();
+			removeHide();
+		};
 	}, []);
 
 	useEffect(() => {
@@ -99,9 +118,7 @@ export default function PaletteWindow() {
 	function handleKeyDown(e: React.KeyboardEvent) {
 		if (target) {
 			if (e.key === 'Escape') {
-				setTarget(null);
-				setMessage('');
-				setImagePaths([]);
+				clearCompose();
 			}
 			return;
 		}
@@ -164,11 +181,13 @@ export default function PaletteWindow() {
 		if (path) {
 			setImagePaths((prev) => [...prev, path].slice(0, MAX_IMAGES_PER_MESSAGE));
 		} else if (fallbackText) {
-			setMessage((prev) =>
-				selStart === null
-					? prev + fallbackText
-					: prev.slice(0, selStart) + fallbackText + prev.slice(selEnd ?? selStart),
-			);
+			setMessage((prev) => {
+				const next =
+					selStart === null
+						? prev + fallbackText
+						: prev.slice(0, selStart) + fallbackText + prev.slice(selEnd ?? selStart);
+				return clampMessageText(next);
+			});
 		}
 	}
 
@@ -184,7 +203,7 @@ export default function PaletteWindow() {
 			if (imagePaths.length > 0) {
 				const result = await sendImages(target.circleCode, imagePaths, text, to);
 				if (!result.ok) {
-					setError(result.error ?? 'Circle offline — message not sent.');
+					setError(result.error ?? 'Channel offline — message not sent.');
 					return;
 				}
 				setMessage('');
@@ -196,13 +215,13 @@ export default function PaletteWindow() {
 			} else {
 				const result = await sendChat(target.circleCode, text, to);
 				if (!result.ok) {
-					setError(result.error ?? 'Circle offline — message not sent.');
+					setError(result.error ?? 'Channel offline — message not sent.');
 					return;
 				}
 				setMessage('');
 				setImagePaths([]);
 			}
-			setTarget(null);
+			clearCompose();
 			setQuery('');
 			setSelectedIndex(0);
 			window.electronAPI.hideWindow();
@@ -217,10 +236,17 @@ export default function PaletteWindow() {
 		return (
 			<div className="palette glass">
 				<div className="palette-header">
-					<button className="icon-button" onClick={() => setTarget(null)} title="Back">
+					<button className="icon-button" onClick={clearCompose} title="Back">
 						←
 					</button>
-					<Avatar name={target.label} size={22} isEveryone={target.isEveryone} />
+					<Avatar
+						name={target.label}
+						size={22}
+						isEveryone={target.isEveryone}
+						imageBase64={target.imageBase64}
+						imageURL={target.imageURL}
+						status={target.status}
+					/>
 					<span className="target-name">{target.label}</span>
 					<span className="circle-name">{target.circle}</span>
 				</div>
@@ -242,15 +268,16 @@ export default function PaletteWindow() {
 								: `Message ${target.label}…`
 						}
 						value={message}
+						maxLength={MAX_MESSAGE_CHARS}
 						onChange={(e) => {
-							setMessage(e.target.value);
+							setMessage(clampMessageText(e.target.value));
 							if (error) setError(null);
 						}}
 						onKeyDown={(e) => {
 							if (e.key === 'Enter' && canSend) {
 								void handleSend();
 							}
-							if (e.key === 'Escape') setTarget(null);
+							if (e.key === 'Escape') clearCompose();
 						}}
 						onPaste={(e) => void handleMessagePaste(e)}
 						autoFocus
@@ -271,7 +298,10 @@ export default function PaletteWindow() {
 								{path.split(/[/\\]/).pop()}
 								<button
 									className="icon-button"
-									onClick={() => setImagePaths((prev) => prev.filter((_, idx) => idx !== i))}
+									onClick={() => {
+										void window.electronAPI.discardClipboardImage(path);
+										setImagePaths((prev) => prev.filter((_, idx) => idx !== i));
+									}}
 									title="Remove"
 									disabled={sending}
 								>
@@ -292,7 +322,7 @@ export default function PaletteWindow() {
 				<span className="search-icon">➤</span>
 				<input
 					className="frosted-field"
-					placeholder="Send to… (name or circle)"
+					placeholder="Send to… (name or channel)"
 					value={query}
 					onChange={(e) => {
 						setQuery(e.target.value);
@@ -308,7 +338,7 @@ export default function PaletteWindow() {
 				{state.circles.length === 0 ? (
 					<div className="empty-state">
 						<span className="caption">
-							No circles joined yet. Open the Munkel menu and join or create one.
+							No channels joined yet. Open the Munkel menu and join or create one.
 						</span>
 					</div>
 				) : filtered.length === 0 ? (
@@ -327,7 +357,14 @@ export default function PaletteWindow() {
 							}}
 							onMouseEnter={() => setSelectedIndex(i)}
 						>
-							<Avatar name={r.label} size={24} isEveryone={r.isEveryone} />
+							<Avatar
+								name={r.label}
+								size={24}
+								isEveryone={r.isEveryone}
+								imageBase64={r.imageBase64}
+								imageURL={r.imageURL}
+								status={r.status}
+							/>
 							<span className="recipient-label">{r.label}</span>
 							<span className="recipient-circle">{r.circle}</span>
 						</div>

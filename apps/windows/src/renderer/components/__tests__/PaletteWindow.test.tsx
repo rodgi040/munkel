@@ -9,17 +9,33 @@ import type { LastPaletteTarget, StateUpdate } from '../../../shared/types';
 // touches. Kept separate from MenuWindow's/NotchWidget's mocks so this file
 // states its own dependency surface explicitly.
 function createMockElectronApi(initialState: StateUpdate) {
+	let paletteHideCb: (() => void) | null = null;
+
 	return {
 		getState: () => Promise.resolve(initialState),
 		hideWindow: () => Promise.resolve(),
 		sendChat: (_code: string, _text: string, _to?: string) => Promise.resolve({ ok: true }),
 		sendImages: (_code: string, _paths: string[], _caption: string, _to?: string) =>
 			Promise.resolve({ ok: true }),
-		selectImages: () => Promise.resolve(undefined),
+		selectImages: () => Promise.resolve(undefined as string[] | undefined),
 		saveClipboardImage: () => Promise.resolve(null as string | null),
+		discardClipboardImage: (_filePath: string) => Promise.resolve(),
+		openExternalUrl: (_url: string) => Promise.resolve({ ok: true }),
+		getShowOwnMessages: () => Promise.resolve(true),
+		setShowOwnMessages: (_enabled: boolean) => Promise.resolve(true),
+		getDisplays: () => Promise.resolve([]),
+		getPreferredDisplay: () => Promise.resolve(null as number | null),
+		setPreferredDisplay: (_displayId: number | null) => Promise.resolve(true),
+		showAbout: () => Promise.resolve(),
 		getLastPaletteTarget: () => Promise.resolve({ channel: null, member: null } as LastPaletteTarget),
 		setLastPaletteTarget: (_target: LastPaletteTarget) => Promise.resolve(),
 		onPaletteShow: (_cb: unknown) => () => {},
+		onPaletteHide: (cb: () => void) => {
+			paletteHideCb = cb;
+			return () => {
+				paletteHideCb = null;
+			};
+		},
 		onStateUpdate: (_cb: unknown) => () => {},
 		onGitHubLoginState: (_cb: unknown) => () => {},
 		onUpdateState: (_cb: unknown) => () => {},
@@ -29,6 +45,8 @@ function createMockElectronApi(initialState: StateUpdate) {
 		onNotchHide: (_cb: unknown) => () => {},
 		onNotchUpdate: (_cb: unknown) => () => {},
 		onNotchReopen: (_cb: unknown) => () => {},
+
+		simulatePaletteHide: () => paletteHideCb?.(),
 	};
 }
 
@@ -471,5 +489,156 @@ describe('PaletteWindow selection persistence and reopen (issue #125 review)', (
 			await flush();
 		});
 		expect(selectedLabel(root)).toBe('Alice');
+	});
+});
+
+describe('PaletteWindow M3 parity and hardening', () => {
+	let electronApi: ReturnType<typeof createMockElectronApi>;
+	let root: ReturnType<typeof create> | undefined;
+
+	beforeEach(() => {
+		electronApi = createMockElectronApi({
+			identity: { memberId: 'self-id', displayName: 'Self User' },
+			circles: [
+				{
+					code: 'blue-table-42',
+					groupId: 'group-1',
+					isConnected: true,
+					members: [
+						{ memberId: 'self-id', displayName: 'Self User', joinedAt: '2026-01-01T00:00:00.000Z' },
+						{
+							memberId: 'peer-named',
+							displayName: 'Bob',
+							avatarURL: 'https://avatars.githubusercontent.com/u/583231?v=4',
+							status: 'dnd',
+							joinedAt: '2026-01-01T00:00:00.000Z',
+						},
+						{
+							memberId: '12345678-dead-beef-0000',
+							status: 'away',
+							joinedAt: '2026-01-01T00:00:00.000Z',
+						},
+					],
+					relayUrl: 'wss://relay.example',
+				},
+			],
+		});
+		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+	});
+
+	afterEach(async () => {
+		if (root) {
+			await act(async () => {
+				root!.unmount();
+			});
+			root = undefined;
+		}
+		delete (globalThis as unknown as { window?: unknown }).window;
+	});
+
+	async function renderPalette() {
+		await act(async () => {
+			root = create(
+				<AppProvider>
+					<PaletteWindow />
+				</AppProvider>,
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		return root!;
+	}
+
+	it('L3: excludes self, resolves memberLabel via displayName or 8-char memberId prefix, and forwards status and imageURL', async () => {
+		const view = await renderPalette();
+		const labels = view.root
+			.findAllByProps({ className: 'recipient-label' })
+			.map((node) => node.props.children);
+
+		expect(labels).toEqual(['Everyone in blue-table-42', 'Bob', '12345678']);
+
+		const avatars = view.root.findAll((node) => typeof node.props.status === 'string');
+		expect(avatars.map((a) => a.props.status)).toEqual(['dnd', 'away']);
+		expect(avatars[0]!.props.imageURL).toBe('https://avatars.githubusercontent.com/u/583231?v=4');
+	});
+
+	it('M2: clamps compose message text at 2048 characters and sets maxLength=2048', async () => {
+		const view = await renderPalette();
+		await act(async () => {
+			view.root.findByProps({ className: 'recipient-row selected' }).props.onClick();
+		});
+		const input = () => view.root.findByProps({ className: 'frosted-field' });
+		expect(input().props.maxLength).toBe(2048);
+
+		await act(async () => {
+			input().props.onChange({ target: { value: 'm'.repeat(2500) } });
+		});
+		expect(input().props.value).toHaveLength(2048);
+	});
+
+	it('M3: clearCompose clears target, draft, attachments, and error on Back, Escape, and onPaletteHide', async () => {
+		electronApi.selectImages = () => Promise.resolve(['C:\\temp\\a.png']);
+		electronApi.sendChat = () => Promise.resolve({ ok: false, error: 'Offline' });
+		const view = await renderPalette();
+
+		const enterComposeWithDraft = async () => {
+			await act(async () => {
+				view.root.findByProps({ className: 'recipient-row selected' }).props.onClick();
+			});
+			await act(async () => {
+				view.root.findByProps({ className: 'frosted-field' }).props.onChange({ target: { value: 'draft' } });
+			});
+		};
+
+		await enterComposeWithDraft();
+		await act(async () => {
+			view.root.findByProps({ title: 'Send' }).props.onClick();
+			await Promise.resolve();
+		});
+		expect(view.root.findByProps({ className: 'compose-error' }).props.children).toBe('Offline');
+		await act(async () => {
+			view.root.findByProps({ title: 'Back' }).props.onClick();
+		});
+		expect(view.root.findAllByProps({ className: 'compose-row' })).toHaveLength(0);
+
+		await enterComposeWithDraft();
+		await act(async () => {
+			view.root.findByProps({ className: 'frosted-field' }).props.onKeyDown({ key: 'Escape' });
+		});
+		expect(view.root.findAllByProps({ className: 'compose-row' })).toHaveLength(0);
+
+		await enterComposeWithDraft();
+		await act(async () => {
+			view.root.findByProps({ title: 'Attach images' }).props.onClick();
+			await Promise.resolve();
+		});
+		expect(view.root.findAllByProps({ className: 'image-attachment-chip' })).toHaveLength(1);
+		await act(async () => {
+			electronApi.simulatePaletteHide();
+		});
+		expect(view.root.findAllByProps({ className: 'compose-row' })).toHaveLength(0);
+		await act(async () => {
+			view.root.findByProps({ className: 'recipient-row selected' }).props.onClick();
+		});
+		expect(view.root.findByProps({ className: 'frosted-field' }).props.value).toBe('');
+		expect(view.root.findAllByProps({ className: 'image-attachment-chip' })).toHaveLength(0);
+	});
+
+	it('calls discardClipboardImage when removing an attached image in compose view', async () => {
+		electronApi.selectImages = () => Promise.resolve(['C:\\temp\\palette-clip.png']);
+		const discardSpy = spyOn(electronApi, 'discardClipboardImage');
+		const view = await renderPalette();
+
+		await act(async () => {
+			view.root.findByProps({ className: 'recipient-row selected' }).props.onClick();
+		});
+		await act(async () => {
+			view.root.findByProps({ title: 'Attach images' }).props.onClick();
+			await Promise.resolve();
+		});
+		await act(async () => {
+			view.root.findByProps({ title: 'Remove' }).props.onClick();
+		});
+		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\palette-clip.png');
 	});
 });

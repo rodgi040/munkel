@@ -553,7 +553,7 @@ describe('GroupSession', () => {
 		session.disconnect();
 	});
 
-	test('dev-echo (Plan 13 item 6): echoes a successful broadcast chat into onNotch when shouldEchoBroadcasts() is enabled', async () => {
+	test('own-echo: emits a non-silent own NotchMessage when source is gui and shouldShowOwnNotchMessages() is true', async () => {
 		const wss = startServer();
 		const relayUrl = `ws://127.0.0.1:${getPort(wss)}`;
 		const code = 'echo-broadcast-on';
@@ -569,7 +569,7 @@ describe('GroupSession', () => {
 				onChat: () => {},
 				onNotch: (message) => notches.push(message),
 				getColorIndex: () => 2,
-				shouldEchoBroadcasts: () => true,
+				shouldShowOwnNotchMessages: () => true,
 			},
 		);
 		session.connect();
@@ -583,6 +583,8 @@ describe('GroupSession', () => {
 		expect(notches[0]!.senderMemberId).toBe(memberId);
 		expect(notches[0]!.text).toBe('Hello myself');
 		expect(notches[0]!.isDirect).toBe(false);
+		expect(notches[0]!.isOwn).toBe(true);
+		expect(notches[0]!.silent).toBe(false);
 		expect(notches[0]!.sentAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 		expect(notches[0]!.group).toBe(code);
 		expect(notches[0]!.groupColor).toBe(getCircleColor(2));
@@ -591,7 +593,7 @@ describe('GroupSession', () => {
 		session.disconnect();
 	});
 
-	test('dev-echo (Plan 13 item 6): does not echo when shouldEchoBroadcasts() is disabled', async () => {
+	test('own-echo: emits a silent own NotchMessage when shouldShowOwnNotchMessages() is false', async () => {
 		const wss = startServer();
 		const relayUrl = `ws://127.0.0.1:${getPort(wss)}`;
 		const code = 'echo-broadcast-off';
@@ -607,20 +609,23 @@ describe('GroupSession', () => {
 				onChat: () => {},
 				onNotch: (message) => notches.push(message),
 				getColorIndex: () => 0,
-				shouldEchoBroadcasts: () => false,
+				shouldShowOwnNotchMessages: () => false,
 			},
 		);
 		session.connect();
 		await handshake();
 
-		const sent = await session.sendChat('Should not echo');
+		const sent = await session.sendChat('Silent in notch');
 		expect(sent).toEqual({ ok: true });
-		expect(notches).toHaveLength(0);
+		expect(notches).toHaveLength(1);
+		expect(notches[0]!.isOwn).toBe(true);
+		expect(notches[0]!.silent).toBe(true);
+		expect(notches[0]!.text).toBe('Silent in notch');
 
 		session.disconnect();
 	});
 
-	test('dev-echo (Plan 13 item 6): does not echo when shouldEchoBroadcasts is omitted entirely (default off)', async () => {
+	test('own-echo: defaults shouldShowOwnNotchMessages to true for gui sends and sets silent: true for notch-reply and cli', async () => {
 		const wss = startServer();
 		const relayUrl = `ws://127.0.0.1:${getPort(wss)}`;
 		const code = 'echo-broadcast-omitted';
@@ -641,14 +646,22 @@ describe('GroupSession', () => {
 		session.connect();
 		await handshake();
 
-		const sent = await session.sendChat('No echo callback at all');
-		expect(sent).toEqual({ ok: true });
-		expect(notches).toHaveLength(0);
+		expect(await session.sendChat('GUI default')).toEqual({ ok: true });
+		expect(await session.sendChat('Reply send', 'peer-1', 'notch-reply')).toEqual({ ok: true });
+		expect(await session.sendChat('CLI send', undefined, 'cli')).toEqual({ ok: true });
+
+		expect(notches).toHaveLength(3);
+		expect(notches[0]!.isOwn).toBe(true);
+		expect(notches[0]!.silent).toBe(false);
+		expect(notches[1]!.isOwn).toBe(true);
+		expect(notches[1]!.silent).toBe(true);
+		expect(notches[2]!.isOwn).toBe(true);
+		expect(notches[2]!.silent).toBe(true);
 
 		session.disconnect();
 	});
 
-	test('dev-echo (#123): echoes a private (to: memberId) chat with recipientMemberId when shouldEchoBroadcasts() is enabled', async () => {
+	test('own-echo: emits a private (to: memberId) chat with recipientMemberId and isOwn/silent flags', async () => {
 		const wss = startServer();
 		const relayUrl = `ws://127.0.0.1:${getPort(wss)}`;
 		const code = 'echo-private-not-echoed';
@@ -664,25 +677,27 @@ describe('GroupSession', () => {
 				onChat: () => {},
 				onNotch: (message) => notches.push(message),
 				getColorIndex: () => 0,
-				shouldEchoBroadcasts: () => true,
+				shouldShowOwnNotchMessages: () => true,
 			},
 		);
 		session.connect();
 		await handshake();
 
 		const sent = await session.sendChat('Just for peer-1', 'peer-1');
-		expect(sent).toEqual({ ok: true, echoed: true });
+		expect(sent).toEqual({ ok: true });
 		expect(notches).toHaveLength(1);
 		expect(notches[0]!.sender).toBe('Windows User');
 		expect(notches[0]!.senderMemberId).toBe(memberId);
 		expect(notches[0]!.text).toBe('Just for peer-1');
 		expect(notches[0]!.isDirect).toBe(true);
+		expect(notches[0]!.isOwn).toBe(true);
+		expect(notches[0]!.silent).toBe(false);
 		expect(notches[0]!.recipientMemberId).toBe('peer-1');
 
 		session.disconnect();
 	});
 
-	test('dev-echo (Plan 13 item 6): does not echo a failed send even when shouldEchoBroadcasts() is enabled', async () => {
+	test('own-echo: does not emit onNotch on a failed send', async () => {
 		const wss = startServer();
 		const relayUrl = `ws://127.0.0.1:${getPort(wss)}`;
 		const code = 'echo-failed-send';
@@ -698,7 +713,7 @@ describe('GroupSession', () => {
 				onChat: () => {},
 				onNotch: (message) => notches.push(message),
 				getColorIndex: () => 0,
-				shouldEchoBroadcasts: () => true,
+				shouldShowOwnNotchMessages: () => true,
 			},
 		);
 		session.connect();

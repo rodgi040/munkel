@@ -3,17 +3,9 @@ import type { GitHubLoginState, IpcApi, NotchMessage, PresenceStatus, StateUpdat
 import { IPC_CHANNELS, PUSH_CHANNELS } from '../shared/ipc-channels';
 
 const api: IpcApi = {
-	getWindowType: () => ipcRenderer.invoke(IPC_CHANNELS.GET_WINDOW_TYPE),
 	hideWindow: () => ipcRenderer.invoke(IPC_CHANNELS.HIDE_WINDOW),
 	showPalette: () => ipcRenderer.invoke(IPC_CHANNELS.SHOW_PALETTE),
-	toggleMenu: () => ipcRenderer.invoke(IPC_CHANNELS.TOGGLE_MENU),
-	setMenuPickerOpen: (open) => ipcRenderer.invoke(IPC_CHANNELS.MENU_PICKER_STATE, open),
 	quitApp: () => ipcRenderer.invoke(IPC_CHANNELS.QUIT_APP),
-	onGlobalShortcut: (callback) => {
-		const handler = () => callback();
-		ipcRenderer.on(PUSH_CHANNELS.GLOBAL_SHORTCUT, handler);
-		return () => ipcRenderer.removeListener(PUSH_CHANNELS.GLOBAL_SHORTCUT, handler);
-	},
 
 	joinCircle: (code, relayUrl) => ipcRenderer.invoke(IPC_CHANNELS.JOIN_CIRCLE, code, relayUrl),
 	leaveCircle: (code) => ipcRenderer.invoke(IPC_CHANNELS.LEAVE_CIRCLE, code),
@@ -45,7 +37,6 @@ const api: IpcApi = {
 	notchEmpty: () => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_EMPTY),
 	notchResize: (contentHeight) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_RESIZE, contentHeight),
 	notchSetHoverCopyActive: (active) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_SET_HOVER_COPY, active),
-	notchLoadFullImage: (group, r2Key) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_LOAD_FULL_IMAGE, group, r2Key),
 	notchSetPreviewActive: (active) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_SET_PREVIEW_ACTIVE, active),
 
 	getAutoUpdateCheck: () => ipcRenderer.invoke(IPC_CHANNELS.GET_AUTO_UPDATE_CHECK),
@@ -61,16 +52,28 @@ const api: IpcApi = {
 		ipcRenderer.on(PUSH_CHANNELS.PALETTE_SHOW, handler);
 		return () => ipcRenderer.removeListener(PUSH_CHANNELS.PALETTE_SHOW, handler);
 	},
+	onPaletteHide: (callback) => {
+		const handler = () => callback();
+		ipcRenderer.on(PUSH_CHANNELS.PALETTE_HIDE, handler);
+		return () => ipcRenderer.removeListener(PUSH_CHANNELS.PALETTE_HIDE, handler);
+	},
 
 	isDev: () => ipcRenderer.invoke(IPC_CHANNELS.GET_IS_DEV),
 
 	getAllowInScreenshots: () => ipcRenderer.invoke(IPC_CHANNELS.GET_ALLOW_IN_SCREENSHOTS),
 	setAllowInScreenshots: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.SET_ALLOW_IN_SCREENSHOTS, enabled),
 
-	getDevEchoBroadcasts: () => ipcRenderer.invoke(IPC_CHANNELS.GET_DEV_ECHO_BROADCASTS),
-	setDevEchoBroadcasts: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.SET_DEV_ECHO_BROADCASTS, enabled),
+	getShowOwnMessages: () => ipcRenderer.invoke(IPC_CHANNELS.GET_SHOW_OWN_MESSAGES),
+	setShowOwnMessages: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.SET_SHOW_OWN_MESSAGES, enabled),
+
+	getDisplays: () => ipcRenderer.invoke(IPC_CHANNELS.GET_DISPLAYS),
+	getPreferredDisplay: () => ipcRenderer.invoke(IPC_CHANNELS.GET_PREFERRED_DISPLAY),
+	setPreferredDisplay: (displayId) => ipcRenderer.invoke(IPC_CHANNELS.SET_PREFERRED_DISPLAY, displayId),
+
+	showAbout: () => ipcRenderer.invoke(IPC_CHANNELS.SHOW_ABOUT),
 
 	fetchFullImage: (code, r2Key) => ipcRenderer.invoke(IPC_CHANNELS.FETCH_FULL_IMAGE, code, r2Key),
+	openExternalUrl: (url) => ipcRenderer.invoke(IPC_CHANNELS.OPEN_EXTERNAL_URL, url),
 
 	onStateUpdate: (callback) => {
 		const handler = (_event: Electron.IpcRendererEvent, data: StateUpdate) => callback(data);

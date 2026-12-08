@@ -5,6 +5,14 @@ export type { PresenceStatus, SendResult };
 
 export type WindowType = 'menu' | 'notch' | 'palette';
 
+export type SendSource = 'gui' | 'notch-reply' | 'cli';
+
+export interface DisplayInfo {
+	id: number;
+	label: string;
+	isPrimary: boolean;
+}
+
 export interface LastPaletteTarget {
 	channel: string | null;
 	member: string | null;
@@ -93,14 +101,11 @@ export interface NotchMessage {
 }
 
 export interface IpcApi {
-	getWindowType: () => Promise<WindowType>;
 	hideWindow: () => Promise<void>;
 	showPalette: () => Promise<void>;
-	toggleMenu: () => Promise<void>;
-	setMenuPickerOpen: (open: boolean) => Promise<void>;
 	quitApp: () => Promise<void>;
-	onGlobalShortcut: (callback: () => void) => () => void;
 	onPaletteShow: (callback: () => void) => () => void;
+	onPaletteHide: (callback: () => void) => () => void;
 	getLastPaletteTarget: () => Promise<LastPaletteTarget>;
 	setLastPaletteTarget: (target: LastPaletteTarget) => Promise<void>;
 
@@ -145,13 +150,6 @@ export interface IpcApi {
 	// (OS registration rejected) so the renderer can disable the feature.
 	notchSetHoverCopyActive: (active: boolean) => Promise<boolean>;
 
-	// Image Quick-Look overlay (Plan 14, macOS-parity hover preview). The
-	// main process owns the R2 download + decrypt (the renderer never sees
-	// `messageKey`); `data` is the decrypted full-res bytes, base64-encoded
-	// for IPC transit. `notchSetPreviewActive` widens/restores the notch
-	// window (main/notch-window.ts) so the overlay can paint outside the
-	// compact 280px canvas — sender-guarded to the notch window only.
-	notchLoadFullImage: (group: string, r2Key: string) => Promise<{ ok: true; data: string } | { ok: false }>;
 	notchSetPreviewActive: (active: boolean) => Promise<void>;
 
 	fetchFullImage: (
@@ -161,6 +159,7 @@ export interface IpcApi {
 		| { ok: true; data: string; mime: string }
 		| { ok: false; error: string }
 	>;
+	openExternalUrl: (url: string) => Promise<boolean>;
 
 	checkForUpdates: () => Promise<{ ok: boolean }>;
 	installUpdate: () => Promise<{ ok: boolean }>;
@@ -211,12 +210,14 @@ export interface IpcApi {
 	getAllowInScreenshots: () => Promise<boolean>;
 	setAllowInScreenshots: (enabled: boolean) => Promise<boolean>;
 
-	// Dev-only "Echo my broadcasts" toggle (Plan 13 item 6). Opt-in (default
-	// `false`); when enabled, a successful broadcast send is also dispatched
-	// locally through the same `onNotch` path used for real incoming messages
-	// (the relay only delivers broadcasts to *other* members).
-	getDevEchoBroadcasts: () => Promise<boolean>;
-	setDevEchoBroadcasts: (enabled: boolean) => Promise<boolean>;
+	getShowOwnMessages: () => Promise<boolean>;
+	setShowOwnMessages: (enabled: boolean) => Promise<boolean>;
+
+	getDisplays: () => Promise<DisplayInfo[]>;
+	getPreferredDisplay: () => Promise<number | null>;
+	setPreferredDisplay: (displayId: number | null) => Promise<boolean>;
+
+	showAbout: () => Promise<void>;
 
 	// Main → renderer push channels.
 	onStateUpdate: (callback: (update: StateUpdate) => void) => () => void;

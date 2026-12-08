@@ -137,12 +137,53 @@ function clearPendingHide(): void {
 	pendingHide = null;
 }
 
-export function createNotchWindow(): BrowserWindow {
+export function resolveTargetDisplay(preferredDisplayId?: number | null): Electron.Display {
+	if (
+		typeof preferredDisplayId === 'number' &&
+		Number.isFinite(preferredDisplayId) &&
+		typeof screen.getAllDisplays === 'function'
+	) {
+		const match = screen.getAllDisplays().find((d) => d.id === preferredDisplayId);
+		if (match) return match;
+	}
+	return screen.getPrimaryDisplay();
+}
+
+export function getNotchPosition(display: Electron.Display, width = NOTCH_WIDTH): { x: number; y: number } {
+	const { x: workX, y: workY, width: workWidth } = display.workArea;
+	return {
+		x: Math.round(workX + (workWidth - width) / 2),
+		y: workY,
+	};
+}
+
+export function repositionNotchWindow(win: BrowserWindow | null, preferredDisplayId?: number | null): void {
+	if (!win || win.isDestroyed()) return;
+	const display = resolveTargetDisplay(preferredDisplayId);
+	const { x, y } = getNotchPosition(display);
+	if (previewActive) {
+		compactBounds = {
+			x,
+			y,
+			width: compactBounds?.width ?? NOTCH_WIDTH,
+			height: compactBounds?.height ?? NOTCH_DEFAULT_HEIGHT,
+		};
+		const wasResizable = win.isResizable();
+		if (!wasResizable) win.setResizable(true);
+		win.setBounds(display.workArea);
+		if (!wasResizable) win.setResizable(false);
+		return;
+	}
+	win.setPosition(x, y);
+}
+
+export function createNotchWindow(getPreferredDisplayId?: () => number | null): BrowserWindow {
 	clearPendingHide();
 	previewActive = false;
 	compactBounds = null;
 	resetNotchInteractiveState();
-	const { width } = screen.getPrimaryDisplay().workAreaSize;
+	const initialDisplay = resolveTargetDisplay(getPreferredDisplayId?.() ?? null);
+	const initialPos = getNotchPosition(initialDisplay);
 
 	const win = new BrowserWindow({
 		width: NOTCH_WIDTH,
@@ -165,15 +206,15 @@ export function createNotchWindow(): BrowserWindow {
 	});
 
 	win.setContentProtection(true);
-
-	const x = Math.round((width - NOTCH_WIDTH) / 2);
-	win.setPosition(x, 0);
+	win.setPosition(initialPos.x, initialPos.y);
 
 	const windowUrl = getWindowUrl('/notch');
 	hardenWindowNavigation(win, windowUrl);
 	win.loadURL(windowUrl);
 	win.on('ready-to-show', () => {
-		win.setPosition(x, 0);
+		const readyDisplay = resolveTargetDisplay(getPreferredDisplayId?.() ?? null);
+		const readyPos = getNotchPosition(readyDisplay);
+		win.setPosition(readyPos.x, readyPos.y);
 	});
 	return win;
 }

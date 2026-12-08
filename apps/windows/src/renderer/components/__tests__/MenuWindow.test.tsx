@@ -10,21 +10,19 @@ function createMockElectronApi(initialState: StateUpdate) {
 	let stateUpdateCb: ((update: StateUpdate) => void) | null = null;
 	let githubLoginStateCb: ((state: unknown) => void) | null = null;
 	let updateStateCb: ((state: UpdateState) => void) | null = null;
+	let relayErrorCb: ((message: string) => void) | null = null;
 
 	const api = {
-		getWindowType: () => Promise.resolve('menu' as const),
 		hideWindow: () => Promise.resolve(),
 		showPalette: () => Promise.resolve(),
-		toggleMenu: () => Promise.resolve(),
-		setMenuPickerOpen: (_open: boolean) => Promise.resolve(),
 		quitApp: () => Promise.resolve(),
-		onGlobalShortcut: (_cb: () => void) => () => {},
 		joinCircle: (_code: string, _relayUrl?: string) => Promise.resolve(),
 		leaveCircle: (_code: string) => Promise.resolve(),
 		sendChat: (_code: string, _text: string, _to?: string) => Promise.resolve({ ok: true }),
 		sendImages: (_code: string, _paths: string[], _caption: string, _to?: string) =>
 			Promise.resolve({ ok: true }),
 		updateProfile: (_displayName: string, _avatar?: string) => Promise.resolve(),
+		setPresenceStatus: (_status: 'online' | 'dnd' | 'away') => Promise.resolve(),
 		setRelayUrl: (_code: string, _relayUrl: string) => Promise.resolve(),
 		getState: () => Promise.resolve(initialState),
 		startGitHubLogin: () => Promise.resolve(),
@@ -43,10 +41,16 @@ function createMockElectronApi(initialState: StateUpdate) {
 		isDev: () => Promise.resolve(false),
 		getAllowInScreenshots: () => Promise.resolve(false),
 		setAllowInScreenshots: (_enabled: boolean) => Promise.resolve(true),
-		getDevEchoBroadcasts: () => Promise.resolve(true),
-		setDevEchoBroadcasts: (_enabled: boolean) => Promise.resolve(true),
-		selectImages: () => Promise.resolve(undefined),
-		saveClipboardImage: () => Promise.resolve(null),
+		getShowOwnMessages: () => Promise.resolve(true),
+		setShowOwnMessages: (_enabled: boolean) => Promise.resolve(true),
+		getDisplays: () => Promise.resolve([] as Array<{ id: number; label: string; isPrimary: boolean }>),
+		getPreferredDisplay: () => Promise.resolve(null as number | null),
+		setPreferredDisplay: (_displayId: number | null) => Promise.resolve(true),
+		showAbout: () => Promise.resolve(),
+		openExternalUrl: (_url: string) => Promise.resolve({ ok: true }),
+		selectImages: () => Promise.resolve(undefined as string[] | undefined),
+		saveClipboardImage: () => Promise.resolve(null as string | null),
+		discardClipboardImage: (_filePath: string) => Promise.resolve(),
 		beginNotchReply: () => Promise.resolve(),
 		endNotchReply: () => Promise.resolve(),
 		notchSetInteractive: (_interactive: boolean) => Promise.resolve(),
@@ -71,15 +75,23 @@ function createMockElectronApi(initialState: StateUpdate) {
 			};
 		},
 		onNotchMessage: (_cb: unknown) => () => {},
-		onRelayError: (_cb: unknown) => () => {},
+		onRelayError: (cb: (message: string) => void) => {
+			relayErrorCb = cb;
+			return () => {
+				relayErrorCb = null;
+			};
+		},
 		onNotchShow: (_cb: unknown) => () => {},
 		onNotchHide: (_cb: unknown) => () => {},
 		onNotchUpdate: (_cb: unknown) => () => {},
 		onNotchReopen: (_cb: unknown) => () => {},
+		onPaletteShow: (_cb: unknown) => () => {},
+		onPaletteHide: (_cb: unknown) => () => {},
 
 		simulateStateUpdate: (update: StateUpdate) => stateUpdateCb?.(update),
 		simulateGitHubLoginState: (state: unknown) => githubLoginStateCb?.(state),
 		simulateUpdateState: (state: UpdateState) => updateStateCb?.(state),
+		simulateRelayError: (message: string) => relayErrorCb?.(message),
 	};
 
 	return api;
@@ -1011,6 +1023,218 @@ describe('MenuWindow launch-at-login toggle (P2.1)', () => {
 	});
 });
 
+describe('MenuWindow M3 parity and hardening', () => {
+	let electronApi: ReturnType<typeof createMockElectronApi>;
+	let root: ReturnType<typeof create> | undefined;
+	let timers: FakeTimers;
+
+	beforeEach(() => {
+		timers = new FakeTimers();
+		timers.install();
+		electronApi = createMockElectronApi(
+			makeState([
+				{
+					code: 'blue-table-42',
+					groupId: 'group-1',
+					isConnected: true,
+					members: [{ memberId: 'peer-1', displayName: 'Alice', joinedAt: '2026-01-01T00:00:00.000Z' }],
+					relayUrl: 'wss://relay.example',
+				},
+			]),
+		);
+		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+	});
+
+	afterEach(async () => {
+		timers.restore();
+		if (root) {
+			await act(async () => {
+				root!.unmount();
+			});
+			root = undefined;
+		}
+		delete (globalThis as unknown as { window?: unknown }).window;
+		delete (globalThis as unknown as { navigator?: unknown }).navigator;
+	});
+
+	async function renderMenu() {
+		await act(async () => {
+			root = create(
+				<AppProvider>
+					<MenuWindow />
+				</AppProvider>,
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		return root!;
+	}
+
+	it('M4: displays and dismisses relayError banner', async () => {
+		const menu = await renderMenu();
+		expect(menu.root.findAllByProps({ 'data-testid': 'relay-error-banner' })).toHaveLength(0);
+
+		await act(async () => {
+			electronApi.simulateRelayError('Relay rejected connection');
+		});
+		const banner = menu.root.findByProps({ 'data-testid': 'relay-error-banner' });
+		expect(banner.findByProps({ className: 'relay-error-text' }).props.children).toBe('Relay rejected connection');
+
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'relay-error-dismiss' }).props.onClick();
+		});
+		expect(menu.root.findAllByProps({ 'data-testid': 'relay-error-banner' })).toHaveLength(0);
+	});
+
+	it('M5: surfaces join and leave errors inline without crashing', async () => {
+		electronApi.joinCircle = () => Promise.reject(new Error('Invalid relay host'));
+		electronApi.leaveCircle = () => Promise.reject(new Error('Failed to disconnect'));
+		const menu = await renderMenu();
+
+		const joinInput = menu.root.findByProps({ placeholder: 'Your channel' });
+		await act(async () => {
+			joinInput.props.onChange({ target: { value: 'bad-room-11' } });
+		});
+		const form = menu.root.findByProps({ className: 'join-area' });
+		await act(async () => {
+			form.props.onSubmit({ preventDefault: () => {} });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(menu.root.findByProps({ 'data-testid': 'join-error' }).props.children).toBe('Invalid relay host');
+
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'leave-circle-button' }).props.onClick();
+		});
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'leave-dialog-confirm' }).props.onClick();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(menu.root.findByProps({ 'data-testid': 'leave-error' }).props.children).toBe('Failed to disconnect');
+	});
+
+	it('L1: protects focused displayName input from external state updates and syncs when unfocused', async () => {
+		const menu = await renderMenu();
+		await act(async () => {
+			menu.root.findByProps({ title: 'Settings' }).props.onClick({ stopPropagation: () => {} });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		const input = () => menu.root.findByProps({ 'data-testid': 'display-name-input' });
+		await act(async () => {
+			input().props.onFocus();
+			input().props.onChange({ target: { value: 'Typing Draft' } });
+		});
+		await act(async () => {
+			electronApi.simulateStateUpdate({
+				identity: { memberId: 'test-member', displayName: 'Remote Update' },
+				circles: [],
+			});
+		});
+		expect(input().props.value).toBe('Typing Draft');
+
+		await act(async () => {
+			input().props.onBlur();
+			await Promise.resolve();
+		});
+		await act(async () => {
+			electronApi.simulateStateUpdate({
+				identity: { memberId: 'test-member', displayName: 'Synced Name' },
+				circles: [],
+			});
+		});
+		expect(input().props.value).toBe('Synced Name');
+	});
+
+	it('rolls a valid word-word-NN code when clicking the random code button', async () => {
+		const menu = await renderMenu();
+		const rollButton = menu.root.findByProps({ title: 'Roll a random code' });
+		await act(async () => {
+			rollButton.props.onClick();
+		});
+		const joinInput = menu.root.findByProps({ placeholder: 'Your channel' });
+		expect(joinInput.props.value).toMatch(/^[a-z]+-[a-z]+-[1-9][0-9]$/);
+	});
+
+	it('renders Preferred display options, updates preferred display, and triggers About Munkel', async () => {
+		electronApi.getDisplays = () =>
+			Promise.resolve([
+				{ id: 1, label: 'Display 1 (Primary)', isPrimary: true },
+				{ id: 2, label: 'Display 2', isPrimary: false },
+			]);
+		const setPreferredSpy = spyOn(electronApi, 'setPreferredDisplay');
+		const showAboutSpy = spyOn(electronApi, 'showAbout');
+		const menu = await renderMenu();
+
+		await act(async () => {
+			menu.root.findByProps({ title: 'Settings' }).props.onClick({ stopPropagation: () => {} });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		expect(menu.root.findByProps({ 'data-testid': 'preferred-display-auto' }).props['aria-checked']).toBe(true);
+		const displayTwo = menu.root.findByProps({ 'data-testid': 'preferred-display-2' });
+		await act(async () => {
+			displayTwo.props.onClick();
+			await Promise.resolve();
+		});
+		expect(setPreferredSpy).toHaveBeenCalledWith(2);
+		expect(menu.root.findByProps({ 'data-testid': 'preferred-display-2' }).props['aria-checked']).toBe(true);
+
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'about-munkel-button' }).props.onClick();
+		});
+		expect(showAboutSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it('copies GitHub device user code via the Copy button and shows Copied feedback', async () => {
+		const copied: string[] = [];
+		(globalThis as unknown as { navigator: unknown }).navigator = {
+			clipboard: {
+				writeText: (text: string) => {
+					copied.push(text);
+					return Promise.resolve();
+				},
+			},
+		};
+		const menu = await renderMenu();
+		await act(async () => {
+			electronApi.simulateGitHubLoginState({
+				phase: 'awaiting',
+				userCode: 'ABCD-1234',
+				verificationUri: 'https://github.com/login/device',
+			});
+		});
+
+		const copyBtn = () => menu.root.findByProps({ 'data-testid': 'github-copy-code-button' });
+		expect(copyBtn().props.children).toBe('Copy');
+		await act(async () => {
+			copyBtn().props.onClick();
+			await Promise.resolve();
+		});
+		expect(copied).toEqual(['ABCD-1234']);
+		expect(copyBtn().props.children).toBe('Copied');
+	});
+
+	it('calls discardClipboardImage when removing an attached image', async () => {
+		electronApi.selectImages = () => Promise.resolve(['C:\\temp\\clip-1.png']);
+		const discardSpy = spyOn(electronApi, 'discardClipboardImage');
+		const menu = await renderMenu();
+
+		await act(async () => {
+			menu.root.findByProps({ title: 'Attach images' }).props.onClick();
+			await Promise.resolve();
+		});
+		const removeBtn = menu.root.findByProps({ title: 'Remove' });
+		await act(async () => {
+			removeBtn.props.onClick();
+		});
+		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\clip-1.png');
+	});
+});
+
 describe('MenuWindow auto-update "Check Automatically" toggle (P3.7)', () => {
 	let electronApi: ReturnType<typeof createMockElectronApi>;
 
@@ -1873,11 +2097,11 @@ describe('MenuWindow copy circle code button', () => {
 		expect(button().children).toEqual(['📋']);
 	});
 
-	it('exposes an aria-label naming the circle code for screen readers', async () => {
+	it('exposes an aria-label naming the channel code for screen readers', async () => {
 		const root = await renderMenu();
 
 		const button = root.root.findByProps({ 'data-testid': 'copy-code-button-blue-table-42' });
-		expect(button.props['aria-label']).toBe('Copy circle code blue-table-42');
+		expect(button.props['aria-label']).toBe('Copy channel code blue-table-42');
 	});
 });
 
@@ -2277,33 +2501,33 @@ describe('MenuWindow dev-only settings toggles (Plan 13 items 5–6)', () => {
 		return root!;
 	}
 
-	it('does not render either dev-only checkbox when isDev() resolves false (packaged build)', async () => {
+	it('does not render allow-in-screenshots when isDev() resolves false, while always rendering show-own-messages', async () => {
 		electronApi.isDev = () => Promise.resolve(false);
 		const menu = await renderMenuWithSettingsOpen();
 
-		expect(menu.root.findAllByProps({ 'data-testid': 'dev-echo-broadcasts-checkbox' }).length).toBe(0);
+		expect(menu.root.findAllByProps({ 'data-testid': 'show-own-messages-checkbox' }).length).toBe(1);
 		expect(menu.root.findAllByProps({ 'data-testid': 'allow-in-screenshots-checkbox' }).length).toBe(0);
 	});
 
-	it('does not call getAllowInScreenshots/getDevEchoBroadcasts at all when isDev() resolves false', async () => {
+	it('does not call getAllowInScreenshots when isDev() resolves false, while calling getShowOwnMessages', async () => {
 		electronApi.isDev = () => Promise.resolve(false);
 		const allowSpy = spyOn(electronApi, 'getAllowInScreenshots');
-		const echoSpy = spyOn(electronApi, 'getDevEchoBroadcasts');
+		const showOwnSpy = spyOn(electronApi, 'getShowOwnMessages');
 		await renderMenuWithSettingsOpen();
 
 		expect(allowSpy).not.toHaveBeenCalled();
-		expect(echoSpy).not.toHaveBeenCalled();
+		expect(showOwnSpy).toHaveBeenCalled();
 	});
 
-	it('renders both dev-only checkboxes, reflecting their persisted values, when isDev() resolves true', async () => {
+	it('renders both checkboxes reflecting their persisted values when isDev() resolves true', async () => {
 		electronApi.isDev = () => Promise.resolve(true);
 		electronApi.getAllowInScreenshots = () => Promise.resolve(true);
-		electronApi.getDevEchoBroadcasts = () => Promise.resolve(false);
+		electronApi.getShowOwnMessages = () => Promise.resolve(false);
 		const menu = await renderMenuWithSettingsOpen();
 
-		const echoCheckbox = menu.root.findByProps({ 'data-testid': 'dev-echo-broadcasts-checkbox' });
+		const showOwnCheckbox = menu.root.findByProps({ 'data-testid': 'show-own-messages-checkbox' });
 		const screenshotsCheckbox = menu.root.findByProps({ 'data-testid': 'allow-in-screenshots-checkbox' });
-		expect(echoCheckbox.props.checked).toBe(false);
+		expect(showOwnCheckbox.props.checked).toBe(false);
 		expect(screenshotsCheckbox.props.checked).toBe(true);
 	});
 
@@ -2336,35 +2560,33 @@ describe('MenuWindow dev-only settings toggles (Plan 13 items 5–6)', () => {
 		expect(menu.root.findByProps({ 'data-testid': 'allow-in-screenshots-checkbox' }).props.checked).toBe(false);
 	});
 
-	it('toggling "Echo my broadcasts to me" off calls setDevEchoBroadcasts(false) and reflects the new checked state', async () => {
-		electronApi.isDev = () => Promise.resolve(true);
-		electronApi.getDevEchoBroadcasts = () => Promise.resolve(true);
-		const setSpy = spyOn(electronApi, 'setDevEchoBroadcasts');
+	it('toggling "Show sent messages in notch" calls setShowOwnMessages(false) and reflects the new checked state', async () => {
+		electronApi.getShowOwnMessages = () => Promise.resolve(true);
+		const setSpy = spyOn(electronApi, 'setShowOwnMessages');
 		const menu = await renderMenuWithSettingsOpen();
 
 		await act(async () => {
-			menu.root.findByProps({ 'data-testid': 'dev-echo-broadcasts-checkbox' }).props.onChange();
+			menu.root.findByProps({ 'data-testid': 'show-own-messages-checkbox' }).props.onChange();
 			await Promise.resolve();
 		});
 
 		expect(setSpy).toHaveBeenCalledTimes(1);
 		expect(setSpy).toHaveBeenCalledWith(false);
-		expect(menu.root.findByProps({ 'data-testid': 'dev-echo-broadcasts-checkbox' }).props.checked).toBe(false);
+		expect(menu.root.findByProps({ 'data-testid': 'show-own-messages-checkbox' }).props.checked).toBe(false);
 	});
 
-	it('snaps "Echo my broadcasts to me" back to its previous state when setDevEchoBroadcasts fails', async () => {
-		electronApi.isDev = () => Promise.resolve(true);
-		electronApi.getDevEchoBroadcasts = () => Promise.resolve(true);
-		electronApi.setDevEchoBroadcasts = (_enabled: boolean) => Promise.resolve(false);
+	it('snaps "Show sent messages in notch" back to its previous state when setShowOwnMessages fails', async () => {
+		electronApi.getShowOwnMessages = () => Promise.resolve(true);
+		electronApi.setShowOwnMessages = (_enabled: boolean) => Promise.resolve(false);
 		const menu = await renderMenuWithSettingsOpen();
 
 		await act(async () => {
-			menu.root.findByProps({ 'data-testid': 'dev-echo-broadcasts-checkbox' }).props.onChange();
+			menu.root.findByProps({ 'data-testid': 'show-own-messages-checkbox' }).props.onChange();
 			await Promise.resolve();
 			await Promise.resolve();
 		});
 
-		expect(menu.root.findByProps({ 'data-testid': 'dev-echo-broadcasts-checkbox' }).props.checked).toBe(true);
+		expect(menu.root.findByProps({ 'data-testid': 'show-own-messages-checkbox' }).props.checked).toBe(true);
 	});
 
 	it('ignores a second toggle of "Allow in screenshots" while the first call is still in flight', async () => {
@@ -2398,5 +2620,217 @@ describe('MenuWindow dev-only settings toggles (Plan 13 items 5–6)', () => {
 		});
 
 		expect(calls).toEqual([true, false]);
+	});
+});
+
+describe('MenuWindow M3 parity and hardening', () => {
+	let electronApi: ReturnType<typeof createMockElectronApi>;
+	let root: ReturnType<typeof create> | undefined;
+	let timers: FakeTimers;
+
+	beforeEach(() => {
+		timers = new FakeTimers();
+		timers.install();
+		electronApi = createMockElectronApi(
+			makeState([
+				{
+					code: 'blue-table-42',
+					groupId: 'group-1',
+					isConnected: true,
+					members: [{ memberId: 'peer-1', displayName: 'Alice', joinedAt: '2026-01-01T00:00:00.000Z' }],
+					relayUrl: 'wss://relay.example',
+				},
+			]),
+		);
+		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+	});
+
+	afterEach(async () => {
+		timers.restore();
+		if (root) {
+			await act(async () => {
+				root!.unmount();
+			});
+			root = undefined;
+		}
+		delete (globalThis as unknown as { window?: unknown }).window;
+		delete (globalThis as unknown as { navigator?: unknown }).navigator;
+	});
+
+	async function renderMenu() {
+		await act(async () => {
+			root = create(
+				<AppProvider>
+					<MenuWindow />
+				</AppProvider>,
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		return root!;
+	}
+
+	it('M4: displays and dismisses relayError banner', async () => {
+		const menu = await renderMenu();
+		expect(menu.root.findAllByProps({ 'data-testid': 'relay-error-banner' })).toHaveLength(0);
+
+		await act(async () => {
+			electronApi.simulateRelayError('Relay rejected connection');
+		});
+		const banner = menu.root.findByProps({ 'data-testid': 'relay-error-banner' });
+		expect(banner.findByProps({ className: 'relay-error-text' }).props.children).toBe('Relay rejected connection');
+
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'relay-error-dismiss' }).props.onClick();
+		});
+		expect(menu.root.findAllByProps({ 'data-testid': 'relay-error-banner' })).toHaveLength(0);
+	});
+
+	it('M5: surfaces join and leave errors inline without crashing', async () => {
+		electronApi.joinCircle = () => Promise.reject(new Error('Invalid relay host'));
+		electronApi.leaveCircle = () => Promise.reject(new Error('Failed to disconnect'));
+		const menu = await renderMenu();
+
+		const joinInput = menu.root.findByProps({ placeholder: 'Your channel' });
+		await act(async () => {
+			joinInput.props.onChange({ target: { value: 'bad-room-11' } });
+		});
+		const form = menu.root.findByProps({ className: 'join-area' });
+		await act(async () => {
+			form.props.onSubmit({ preventDefault: () => {} });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(menu.root.findByProps({ 'data-testid': 'join-error' }).props.children).toBe('Invalid relay host');
+
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'leave-circle-button' }).props.onClick();
+		});
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'leave-dialog-confirm' }).props.onClick();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(menu.root.findByProps({ 'data-testid': 'leave-error' }).props.children).toBe('Failed to disconnect');
+	});
+
+	it('L1: protects focused displayName input from external state updates and syncs when unfocused', async () => {
+		const menu = await renderMenu();
+		await act(async () => {
+			menu.root.findByProps({ title: 'Settings' }).props.onClick({ stopPropagation: () => {} });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		const input = () => menu.root.findByProps({ 'data-testid': 'display-name-input' });
+		await act(async () => {
+			input().props.onFocus();
+			input().props.onChange({ target: { value: 'Typing Draft' } });
+		});
+		await act(async () => {
+			electronApi.simulateStateUpdate({
+				identity: { memberId: 'test-member', displayName: 'Remote Update' },
+				circles: [],
+			});
+		});
+		expect(input().props.value).toBe('Typing Draft');
+
+		await act(async () => {
+			input().props.onBlur();
+			await Promise.resolve();
+		});
+		await act(async () => {
+			electronApi.simulateStateUpdate({
+				identity: { memberId: 'test-member', displayName: 'Synced Name' },
+				circles: [],
+			});
+		});
+		expect(input().props.value).toBe('Synced Name');
+	});
+
+	it('rolls a valid word-word-NN code when clicking the random code button', async () => {
+		const menu = await renderMenu();
+		const rollButton = menu.root.findByProps({ title: 'Roll a random code' });
+		await act(async () => {
+			rollButton.props.onClick();
+		});
+		const joinInput = menu.root.findByProps({ placeholder: 'Your channel' });
+		expect(joinInput.props.value).toMatch(/^[a-z]+-[a-z]+-[1-9][0-9]$/);
+	});
+
+	it('renders Preferred display options, updates preferred display, and triggers About Munkel', async () => {
+		electronApi.getDisplays = () =>
+			Promise.resolve([
+				{ id: 1, label: 'Display 1 (Primary)', isPrimary: true },
+				{ id: 2, label: 'Display 2', isPrimary: false },
+			]);
+		const setPreferredSpy = spyOn(electronApi, 'setPreferredDisplay');
+		const showAboutSpy = spyOn(electronApi, 'showAbout');
+		const menu = await renderMenu();
+
+		await act(async () => {
+			menu.root.findByProps({ title: 'Settings' }).props.onClick({ stopPropagation: () => {} });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		expect(menu.root.findByProps({ 'data-testid': 'preferred-display-auto' }).props['aria-checked']).toBe(true);
+		const displayTwo = menu.root.findByProps({ 'data-testid': 'preferred-display-2' });
+		await act(async () => {
+			displayTwo.props.onClick();
+			await Promise.resolve();
+		});
+		expect(setPreferredSpy).toHaveBeenCalledWith(2);
+		expect(menu.root.findByProps({ 'data-testid': 'preferred-display-2' }).props['aria-checked']).toBe(true);
+
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'about-munkel-button' }).props.onClick();
+		});
+		expect(showAboutSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it('copies GitHub device user code via the Copy button and shows Copied feedback', async () => {
+		const copied: string[] = [];
+		(globalThis as unknown as { navigator: unknown }).navigator = {
+			clipboard: {
+				writeText: (text: string) => {
+					copied.push(text);
+					return Promise.resolve();
+				},
+			},
+		};
+		const menu = await renderMenu();
+		await act(async () => {
+			electronApi.simulateGitHubLoginState({
+				phase: 'awaiting',
+				userCode: 'ABCD-1234',
+				verificationUri: 'https://github.com/login/device',
+			});
+		});
+
+		const copyBtn = () => menu.root.findByProps({ 'data-testid': 'github-copy-code-button' });
+		expect(copyBtn().props.children).toBe('Copy');
+		await act(async () => {
+			copyBtn().props.onClick();
+			await Promise.resolve();
+		});
+		expect(copied).toEqual(['ABCD-1234']);
+		expect(copyBtn().props.children).toBe('Copied');
+	});
+
+	it('calls discardClipboardImage when removing an attached image', async () => {
+		electronApi.selectImages = () => Promise.resolve(['C:\\temp\\clip-1.png']);
+		const discardSpy = spyOn(electronApi, 'discardClipboardImage');
+		const menu = await renderMenu();
+
+		await act(async () => {
+			menu.root.findByProps({ title: 'Attach images' }).props.onClick();
+			await Promise.resolve();
+		});
+		const removeBtn = menu.root.findByProps({ title: 'Remove' });
+		await act(async () => {
+			removeBtn.props.onClick();
+		});
+		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\clip-1.png');
 	});
 });

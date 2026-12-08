@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { tokenizeUrls } from '../lib/url-tokens';
 
 /**
  * Single-line horizontal-scroll message teaser, mirroring macOS
@@ -43,9 +44,7 @@ export function TickerText({ text, className, onFinished }: TickerTextProps) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const textRef = useRef<HTMLSpanElement>(null);
 	const finishedRef = useRef(false);
-	// Always call the LATEST onFinished without needing it in effect
-	// dependency arrays (which would re-run measurement/scheduling effects
-	// on every parent re-render that passes a fresh inline callback).
+	const linkPointerDownRef = useRef<{ x: number; y: number } | null>(null);
 	const onFinishedRef = useRef(onFinished);
 	useEffect(() => {
 		onFinishedRef.current = onFinished;
@@ -138,12 +137,24 @@ export function TickerText({ text, className, onFinished }: TickerTextProps) {
 
 	const offsetPx = scrolling && overflowPx !== null ? overflowPx + END_PADDING_PX : 0;
 	const durationS = overflowPx !== null ? (overflowPx + END_PADDING_PX) / PIXELS_PER_SECOND : 0;
+	const tokens = useMemo(() => tokenizeUrls(text), [text]);
+	const hasUrls = tokens.some((token) => token.type === 'url');
+
+	function handleLinkClick(url: string, e: MouseEvent<HTMLAnchorElement>) {
+		e.preventDefault();
+		e.stopPropagation();
+		const down = linkPointerDownRef.current;
+		const movedPx = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) : 0;
+		const selection = typeof window !== 'undefined' ? window.getSelection?.() : null;
+		const hasSelection = !!selection && selection.toString().length > 0;
+		if (movedPx > 6 || hasSelection) return;
+		void window.electronAPI?.openExternalUrl(url);
+	}
 
 	const classes = ['ticker'];
 	if (className) classes.push(className);
 	if (overflowing) classes.push('ticker-overflowing');
 	if (willAnimate) classes.push('ticker-scrolling');
-	// Leading fade only once movement has actually begun (macOS: `offset > 0.5`).
 	if (scrolling) classes.push('ticker-moving');
 	if (overflowing && reduced) classes.push('ticker-static-truncated');
 
@@ -158,7 +169,25 @@ export function TickerText({ text, className, onFinished }: TickerTextProps) {
 						: undefined
 				}
 			>
-				{text}
+				{hasUrls
+					? tokens.map((token, idx) =>
+							token.type === 'url' ? (
+								<a
+									key={idx}
+									href={token.url}
+									className="message-link"
+									onPointerDown={(e) => {
+										linkPointerDownRef.current = { x: e.clientX, y: e.clientY };
+									}}
+									onClick={(e) => handleLinkClick(token.url, e)}
+								>
+									{token.url}
+								</a>
+							) : (
+								token.text
+							),
+						)
+					: text}
 			</span>
 		</div>
 	);

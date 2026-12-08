@@ -1,4 +1,4 @@
-import { app, ipcMain, BrowserWindow, IpcMainInvokeEvent, Tray, globalShortcut, safeStorage } from 'electron';
+import { app, ipcMain, BrowserWindow, IpcMainInvokeEvent, Tray, globalShortcut, safeStorage, dialog, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createMenuWindow, showMenuWindow, toggleMenuWindow } from './menu-window';
@@ -9,6 +9,7 @@ import {
 	updateNotch,
 	resizeNotchToContent,
 	setNotchPreviewActive,
+	repositionNotchWindow,
 } from './notch-window';
 import {
 	setNotchInteractive,
@@ -17,8 +18,8 @@ import {
 	syncNotchMouseInteractiveState,
 } from './notch-interactive-state';
 import { focusNotchForReply, unfocusNotchAfterReply } from './notch-focus';
-import { createPaletteWindow, showPalette, hidePalette } from './palette-window';
-import { createTray } from './tray';
+import { createPaletteWindow, showPalette, hidePalette, positionPaletteWindow } from './palette-window';
+import { createTray, setTrayUpdateBadge } from './tray';
 import { createFakeNotchInjector } from './fake-notch-injector';
 import { unregisterShortcuts } from './shortcuts';
 import {
@@ -45,7 +46,7 @@ import { generatePipeName, getControlPipePath, writeControlPipeName } from '@mun
 import { broadcastStateUpdate } from './broadcast-state';
 import { isDismissSuppressed, isGitHubLoginActive } from './menu-dismiss';
 import { initUpdateService } from './update-service';
-import type { NotchMessage, UpdateState, WindowType } from '../shared/types';
+import type { DisplayInfo, NotchMessage, UpdateState } from '../shared/types';
 import { IPC_CHANNELS, PUSH_CHANNELS } from '../shared/ipc-channels';
 
 // Plan 15 (Startup performance) — startup marks (stderr so they show next to
@@ -100,6 +101,7 @@ let hoverCopyController: ReturnType<typeof createHoverCopyController> | null = n
 let disposeHoverCopyDisarm: (() => void) | null = null;
 let activeAppState: AppState | null = null;
 let activePresenceMonitor: PresenceMonitor | null = null;
+let disposeDisplayListeners: (() => void) | null = null;
 // Interactive flag lives in notch-interactive-state.ts so click-through can
 // be shared with the preview overlay (see syncNotchMouseInteractiveState).
 // Combined with `notchWindow?.isVisible()` this is the "visible + interactive"
@@ -115,8 +117,6 @@ let activePresenceMonitor: PresenceMonitor | null = null;
 // actually registered — the renderer displays this and must not claim a
 // binding that doesn't exist.
 let currentPaletteHotkey: string | null = null;
-// Menu click-away-to-dismiss suppression state (Plan 06).
-let pickerOpen = false;
 let githubLoginActive = false;
 // Dev-feature gate (Plan 13 items 5–6). MUST be `!app.isPackaged`, NOT an
 // env var: `process.env.NODE_ENV` can be set by any launcher/shortcut/wrapper
@@ -151,7 +151,7 @@ function makeMenuWindow(): BrowserWindow {
 	return createMenuWindow({
 		isDismissSuppressed: () =>
 			isDismissSuppressed({
-				pickerOpen,
+				pickerOpen: false,
 				githubLoginActive,
 				devToolsOpen: menuWindow?.webContents.isDevToolsOpened() ?? false,
 				isDev,
@@ -172,7 +172,7 @@ function ensureMenuWindow(): BrowserWindow {
 
 function ensureNotchWindow(): BrowserWindow {
 	if (!notchWindow || notchWindow.isDestroyed()) {
-		notchWindow = createNotchWindow();
+		notchWindow = createNotchWindow(() => activeAppState?.getPreferredDisplayId() ?? null);
 		startupMark('window.notch.created');
 		reapplyPersistedContentProtection();
 	}
@@ -181,7 +181,7 @@ function ensureNotchWindow(): BrowserWindow {
 
 function ensurePaletteWindow(): BrowserWindow {
 	if (!paletteWindow || paletteWindow.isDestroyed()) {
-		paletteWindow = createPaletteWindow();
+		paletteWindow = createPaletteWindow(() => activeAppState?.getPreferredDisplayId() ?? null);
 		startupMark('window.palette.created');
 		reapplyPersistedContentProtection();
 	}
@@ -226,14 +226,6 @@ app.on('second-instance', () => {
 	showMenuWindow(ensureMenuWindow());
 });
 
-function getWindowType(sender: Electron.WebContents): WindowType {
-	const win = BrowserWindow.fromWebContents(sender);
-	if (win === menuWindow) return 'menu';
-	if (win === notchWindow) return 'notch';
-	if (win === paletteWindow) return 'palette';
-	return 'menu';
-}
-
 function isMenuSender(sender: Electron.WebContents): boolean {
 	return menuWindow !== null && BrowserWindow.fromWebContents(sender) === menuWindow;
 }
@@ -246,8 +238,19 @@ function isPaletteSender(sender: Electron.WebContents): boolean {
 	return paletteWindow !== null && BrowserWindow.fromWebContents(sender) === paletteWindow;
 }
 
-function isAppWindowSender(sender: Electron.WebContents): boolean {
-	return isMenuSender(sender) || isNotchSender(sender) || isPaletteSender(sender);
+function parseSafeExternalUrl(raw: unknown): string | null {
+	if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return null;
+	if (/[\u0000-\u001f\u007f\s]/.test(raw) || raw.includes('\\\\')) return null;
+	let parsed: URL;
+	try {
+		parsed = new URL(raw);
+	} catch {
+		return null;
+	}
+	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+	if (parsed.username || parsed.password) return null;
+	if (!parsed.hostname || parsed.hostname.startsWith('\\')) return null;
+	return parsed.href;
 }
 
 function togglePalette() {
@@ -255,7 +258,10 @@ function togglePalette() {
 	if (win.isVisible()) {
 		hidePalette(win);
 	} else {
-		whenWindowReady(win, () => showPalette(win));
+		whenWindowReady(win, () => {
+			positionPaletteWindow(win, activeAppState?.getPreferredDisplayId() ?? null);
+			showPalette(win);
+		});
 	}
 }
 
@@ -268,16 +274,18 @@ function broadcastState(update: ReturnType<AppState['getState']>): void {
 }
 
 function showNotchMessage(message: NotchMessage, opts?: { silent?: boolean }): void {
-	if (message.isOwn && message.isDirect) {
-		const historyWin = ensureNotchWindow();
-		whenWindowReady(historyWin, () => historyWin.webContents.send(PUSH_CHANNELS.NOTCH_MESSAGE, message));
+	const win = ensureNotchWindow();
+	if (message.silent) {
+		whenWindowReady(win, () => {
+			win.webContents.send(PUSH_CHANNELS.NOTCH_MESSAGE, message);
+		});
 		return;
 	}
-	const win = ensureNotchWindow();
+	const payload: NotchMessage = { ...message, silent: opts?.silent ?? false };
 	whenWindowReady(win, () => {
-		updateNotch(win, message);
+		updateNotch(win, payload);
 		showNotch(win);
-		win.webContents.send(PUSH_CHANNELS.NOTCH_MESSAGE, { ...message, silent: opts?.silent ?? false });
+		win.webContents.send(PUSH_CHANNELS.NOTCH_MESSAGE, payload);
 	});
 }
 
@@ -293,6 +301,7 @@ function pushGitHubLoginState(state: import('../shared/types').GitHubLoginState)
 }
 
 function pushUpdateState(state: UpdateState): void {
+	setTrayUpdateBadge(tray, state.phase);
 	menuWindow?.webContents.send(PUSH_CHANNELS.UPDATE_STATE, state);
 	paletteWindow?.webContents.send(PUSH_CHANNELS.UPDATE_STATE, state);
 }
@@ -316,7 +325,10 @@ app.whenReady().then(async () => {
 			toggleMenu: () => toggleMenuWindow(ensureMenuWindow()),
 			showPalette: () => {
 				const win = ensurePaletteWindow();
-				whenWindowReady(win, () => showPalette(win));
+				whenWindowReady(win, () => {
+					positionPaletteWindow(win, activeAppState?.getPreferredDisplayId() ?? null);
+					showPalette(win);
+				});
 			},
 			checkForUpdates: () => updateService?.check(),
 			quit: () => app.quit(),
@@ -385,11 +397,32 @@ app.whenReady().then(async () => {
 	const appState = new AppState(
 		identityStore,
 		broadcastState,
-		(message) => showNotchMessage(message, { silent: presenceMonitor?.effectiveStatus !== 'online' }),
+		(message) =>
+			showNotchMessage(message, {
+				silent: message.isOwn ? message.silent : presenceMonitor?.effectiveStatus !== 'online',
+			}),
 		relayError,
 		{ isDev },
 	);
 	activeAppState = appState;
+	const repositionWindowsForDisplay = () => {
+		const preferredDisplayId = appState.getPreferredDisplayId();
+		if (notchWindow && !notchWindow.isDestroyed()) {
+			repositionNotchWindow(notchWindow, preferredDisplayId);
+		}
+		if (paletteWindow && !paletteWindow.isDestroyed()) {
+			positionPaletteWindow(paletteWindow, preferredDisplayId);
+		}
+	};
+	repositionWindowsForDisplay();
+	screen.on('display-added', repositionWindowsForDisplay);
+	screen.on('display-removed', repositionWindowsForDisplay);
+	screen.on('display-metrics-changed', repositionWindowsForDisplay);
+	disposeDisplayListeners = () => {
+		screen.removeListener('display-added', repositionWindowsForDisplay);
+		screen.removeListener('display-removed', repositionWindowsForDisplay);
+		screen.removeListener('display-metrics-changed', repositionWindowsForDisplay);
+	};
 	const githubLoginService = new GitHubLoginService(appState, pushGitHubLoginState);
 	const idleSource = new ElectronIdleTimeSource();
 	presenceMonitor = new PresenceMonitor({
@@ -444,22 +477,16 @@ app.whenReady().then(async () => {
 
 	updateService = initUpdateService(pushUpdateState, { isDev, autoCheckEnabled: persisted.autoUpdateCheck });
 
-	ipcMain.handle(IPC_CHANNELS.GET_WINDOW_TYPE, (event: IpcMainInvokeEvent) => getWindowType(event.sender));
 	ipcMain.handle(IPC_CHANNELS.HIDE_WINDOW, (event: IpcMainInvokeEvent) => {
 		BrowserWindow.fromWebContents(event.sender)?.hide();
 	});
 	ipcMain.handle(IPC_CHANNELS.SHOW_PALETTE, (event: IpcMainInvokeEvent) => {
 		if (!isMenuSender(event.sender)) return;
 		const win = ensurePaletteWindow();
-		whenWindowReady(win, () => showPalette(win));
-	});
-	ipcMain.handle(IPC_CHANNELS.TOGGLE_MENU, (event: IpcMainInvokeEvent) => {
-		if (!isAppWindowSender(event.sender)) return;
-		toggleMenuWindow(ensureMenuWindow());
-	});
-	ipcMain.handle(IPC_CHANNELS.MENU_PICKER_STATE, (event: IpcMainInvokeEvent, open: boolean) => {
-		if (!isMenuSender(event.sender)) return;
-		pickerOpen = !!open;
+		whenWindowReady(win, () => {
+			positionPaletteWindow(win, appState.getPreferredDisplayId());
+			showPalette(win);
+		});
 	});
 	ipcMain.handle(IPC_CHANNELS.QUIT_APP, (event: IpcMainInvokeEvent) => {
 		if (!isMenuSender(event.sender)) return;
@@ -494,14 +521,23 @@ app.whenReady().then(async () => {
 		}
 		return hoverCopyController?.setActive(!!active) ?? false;
 	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_LOAD_FULL_IMAGE, async (event, group: string, r2Key: string) => {
-		if (!isNotchSender(event.sender)) {
-			console.warn('[munkel] rejected notch-load-full-image from non-notch sender');
-			return { ok: false };
+	ipcMain.handle(IPC_CHANNELS.OPEN_EXTERNAL_URL, async (event: IpcMainInvokeEvent, rawUrl: unknown) => {
+		if (!isNotchSender(event.sender) && !isMenuSender(event.sender)) {
+			console.warn('[munkel] rejected open-external-url from unauthorized sender');
+			return false;
 		}
-		const bytes = await appState.loadFullImage(group, r2Key);
-		if (!bytes) return { ok: false };
-		return { ok: true, data: Buffer.from(bytes).toString('base64') };
+		const safeHref = parseSafeExternalUrl(rawUrl);
+		if (!safeHref) {
+			console.warn('[munkel] rejected unsafe external URL');
+			return false;
+		}
+		try {
+			await shell.openExternal(safeHref);
+			return true;
+		} catch (err) {
+			console.error('[munkel] shell.openExternal failed:', err);
+			return false;
+		}
 	});
 	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_PREVIEW_ACTIVE, (event, active: boolean) => {
 		if (!isNotchSender(event.sender)) return;
@@ -601,19 +637,53 @@ app.whenReady().then(async () => {
 		return true;
 	});
 
-	ipcMain.handle(IPC_CHANNELS.GET_DEV_ECHO_BROADCASTS, (event) => {
-		if (!isDev) return false;
-		if (!isMenuSender(event.sender)) return false;
-		return appState.getDevEchoBroadcasts();
+	ipcMain.handle(IPC_CHANNELS.GET_SHOW_OWN_MESSAGES, (event: IpcMainInvokeEvent) => {
+		if (!isMenuSender(event.sender)) return true;
+		return appState.getShowOwnNotchMessages();
 	});
-	ipcMain.handle(IPC_CHANNELS.SET_DEV_ECHO_BROADCASTS, (event, enabled: boolean) => {
-		if (!isDev) return false;
+	ipcMain.handle(IPC_CHANNELS.SET_SHOW_OWN_MESSAGES, (event: IpcMainInvokeEvent, enabled: unknown) => {
 		if (!isMenuSender(event.sender)) {
-			console.warn('[munkel] rejected set-dev-echo-broadcasts from non-menu sender');
+			console.warn('[munkel] rejected set-show-own-messages from non-menu sender');
 			return false;
 		}
-		appState.setDevEchoBroadcasts(!!enabled);
+		appState.setShowOwnNotchMessages(Boolean(enabled));
 		return true;
+	});
+	ipcMain.handle(IPC_CHANNELS.GET_DISPLAYS, (event: IpcMainInvokeEvent): DisplayInfo[] => {
+		if (!isMenuSender(event.sender)) return [];
+		const primaryId = screen.getPrimaryDisplay().id;
+		return screen.getAllDisplays().map((display, index) => ({
+			id: display.id,
+			label: display.label && display.label.trim().length > 0 ? display.label : `Display ${index + 1}`,
+			isPrimary: display.id === primaryId,
+		}));
+	});
+	ipcMain.handle(IPC_CHANNELS.GET_PREFERRED_DISPLAY, (event: IpcMainInvokeEvent): number | null => {
+		if (!isMenuSender(event.sender)) return null;
+		return appState.getPreferredDisplayId();
+	});
+	ipcMain.handle(IPC_CHANNELS.SET_PREFERRED_DISPLAY, (event: IpcMainInvokeEvent, displayId: unknown): boolean => {
+		if (!isMenuSender(event.sender)) {
+			console.warn('[munkel] rejected set-preferred-display from non-menu sender');
+			return false;
+		}
+		if (displayId !== null && (typeof displayId !== 'number' || !Number.isFinite(displayId))) {
+			return false;
+		}
+		appState.setPreferredDisplayId(displayId);
+		repositionWindowsForDisplay();
+		return true;
+	});
+	ipcMain.handle(IPC_CHANNELS.SHOW_ABOUT, (event: IpcMainInvokeEvent) => {
+		if (!isMenuSender(event.sender)) return;
+		menuWindow?.hide();
+		void dialog.showMessageBox({
+			type: 'info',
+			title: 'About Munkel',
+			message: `Munkel ${app.getVersion()}`,
+			detail: 'Ephemeral, end-to-end encrypted messages between friends.\n\nLicense: MIT\nhttps://github.com/limehq/munkel',
+			buttons: ['OK'],
+		});
 	});
 
 	controlPipeName = generatePipeName();
@@ -662,6 +732,8 @@ app.on('before-quit', () => {
 	hoverCopyController = null;
 	disposeHoverCopyDisarm?.();
 	disposeHoverCopyDisarm = null;
+	disposeDisplayListeners?.();
+	disposeDisplayListeners = null;
 	unregisterShortcuts();
 	void controlServer?.close();
 	controlServer = null;

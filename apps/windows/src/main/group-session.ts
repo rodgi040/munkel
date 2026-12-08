@@ -23,7 +23,7 @@ import { getCircleColor } from '../shared/group-color';
 import { memberLabel } from '../shared/member-label';
 import { clampMessageText } from '@munkel/shared-wire/message-limits';
 import { BLOB_KEY_REGEX } from '@munkel/shared-wire/wire-constants';
-import type { CircleState, IncomingImage, Member, NotchMessage, PresenceStatus } from '../shared/types';
+import type { CircleState, IncomingImage, Member, NotchMessage, PresenceStatus, SendSource } from '../shared/types';
 import type { ChatPayload, ClientMessage, PresencePayload, ProfilePayload, ServerMessage } from '../core';
 
 export type { SendResult, SkippedImage } from '../shared/send-result';
@@ -33,26 +33,8 @@ export interface GroupSessionCallbacks {
 	onChat?(payload: { sender: string; text: string; isDirect: boolean; sentAt: string }): void;
 	onNotch(message: NotchMessage): void;
 	onError?(message: string): void;
-	/**
-	 * Current joined-list index for this circle. Read at every call site
-	 * (not stored on the session) so the color follows the live joined
-	 * order after `leaveCircle` / `setRelayUrl`.
-	 */
 	getColorIndex(): number;
-	/**
-	 * Dev-only "echo my own sends" (Plan 13 item 6, extended to private sends
-	 * for #123), mirroring macOS `AppModel.devEchoBroadcasts`. When this returns
-	 * `true`, a successful send (broadcast or private) is also dispatched locally
-	 * via `onNotch`, since the relay only delivers a message to the *other*
-	 * members — without this a solo developer never sees their own send. A
-	 * private echo's result carries `echoed: true`, since the renderer appends
-	 * it itself; broadcast echoes are discarded by the renderer, so the caller
-	 * still records its own broadcast.
-	 * Read at send time (not cached), so a toggle flip mid-session applies
-	 * to the very next send. Omitted entirely by callers that never echo
-	 * (e.g. tests that don't care about the feature).
-	 */
-	shouldEchoBroadcasts?(): boolean;
+	shouldShowOwnNotchMessages?(): boolean;
 }
 
 /**
@@ -205,17 +187,12 @@ export class GroupSession {
 		}
 	}
 
-	/**
-	 * Seal `text` and dispatch it. Returns the wire-send result as a
-	 * discriminated union so callers can show a user-facing error for
-	 * "too long" / sealing failures vs. an opaque relay-disconnect.
-	 */
-	async sendChat(text: string, to?: string): Promise<SendResult> {
+	async sendChat(text: string, to?: string, source: SendSource = 'gui'): Promise<SendResult> {
 		const payload = encodeChat(text);
 		const result = await this.sendPayload(payload, to);
-		if (result.ok && this.callbacks.shouldEchoBroadcasts?.()) {
-			this.callbacks.onNotch(this.buildOwnNotchMessage(payload.text, payload.sentAt, undefined, to));
-			return to === undefined ? result : { ...result, echoed: true };
+		if (result.ok) {
+			const silent = source !== 'gui' || !(this.callbacks.shouldShowOwnNotchMessages?.() ?? true);
+			this.callbacks.onNotch(this.buildOwnNotchMessage(payload.text, payload.sentAt, silent, undefined, to));
 		}
 		return result;
 	}
@@ -244,7 +221,12 @@ export class GroupSession {
 	 * Then seal the `ImagePayload` JSON with `messageKey`, clamp, and
 	 * relay. Returns the standard `SendResult`.
 	 */
-	async sendImages(imagePaths: string[], caption: string = '', to?: string): Promise<SendResult> {
+	async sendImages(
+		imagePaths: string[],
+		caption: string = '',
+		to?: string,
+		source: SendSource = 'gui',
+	): Promise<SendResult> {
 		if (imagePaths.length === 0) {
 			return { ok: false, error: 'No images provided' };
 		}
@@ -274,14 +256,10 @@ export class GroupSession {
 				return skipped.length > 0 ? { ...result, skipped } : result;
 			}
 
-			if (this.callbacks.shouldEchoBroadcasts?.()) {
-				const images = buildEchoImages(items);
-				const text = payload.caption || `Sent ${images.length} image${images.length === 1 ? '' : 's'}`;
-				this.callbacks.onNotch(this.buildOwnNotchMessage(text, payload.sentAt, images, to));
-				if (to !== undefined) {
-					return skipped.length > 0 ? { ok: true, skipped, echoed: true } : { ok: true, echoed: true };
-				}
-			}
+			const silent = source !== 'gui' || !(this.callbacks.shouldShowOwnNotchMessages?.() ?? true);
+			const images = buildEchoImages(items);
+			const text = payload.caption || `Sent ${images.length} image${images.length === 1 ? '' : 's'}`;
+			this.callbacks.onNotch(this.buildOwnNotchMessage(text, payload.sentAt, silent, images, to));
 
 			return skipped.length > 0 ? { ok: true, skipped } : { ok: true };
 		} catch (err) {
@@ -304,14 +282,20 @@ export class GroupSession {
 		}
 	}
 
-	/** Builds a `NotchMessage` for our own successful send (broadcast or private), dev-echo only (Plan 13 item 6, #123). */
-	private buildOwnNotchMessage(text: string, sentAt: string, images?: IncomingImage[], to?: string): NotchMessage {
+	private buildOwnNotchMessage(
+		text: string,
+		sentAt: string,
+		silent: boolean,
+		images?: IncomingImage[],
+		to?: string,
+	): NotchMessage {
 		return {
 			sender: this.identity.displayName || 'You',
 			senderMemberId: this.memberId,
 			text,
 			isDirect: to !== undefined,
 			isOwn: true,
+			silent,
 			...(to !== undefined ? { recipientMemberId: to } : {}),
 			group: this.code,
 			groupColor: getCircleColor(this.callbacks.getColorIndex()),

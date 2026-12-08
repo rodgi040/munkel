@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type {
 	CircleState,
+	DisplayInfo,
 	GitHubLoginState,
 	IdentityState,
 	Member,
@@ -27,10 +28,8 @@ interface AppState {
 
 interface AppStore {
 	state: AppState;
-	setIdentity: (identity: IdentityState | null) => void;
-	setCircles: (circles: CircleState[]) => void;
-	addCircle: (circle: CircleState) => void;
-	removeCircle: (code: string) => void;
+	relayError: string | null;
+	clearRelayError: () => void;
 
 	joinCircle: (code: string, relayUrl?: string) => Promise<void>;
 	leaveCircle: (code: string) => Promise<void>;
@@ -55,19 +54,20 @@ interface AppStore {
 	getAutoUpdateCheck: () => Promise<boolean>;
 	setAutoUpdateCheck: (enabled: boolean) => Promise<boolean>;
 
-	// `null` = hotkey currently unbound; see IpcApi's doc in shared/types.ts.
 	getPaletteHotkey: () => Promise<string | null>;
 	setPaletteHotkey: (
 		accelerator: string,
 	) => Promise<{ ok: boolean; accelerator: string | null; error?: string }>;
 
-	// Dev-only flag + toggles (Plan 13 items 5–6). See IpcApi's doc in
-	// shared/types.ts.
 	isDev: () => Promise<boolean>;
 	getAllowInScreenshots: () => Promise<boolean>;
 	setAllowInScreenshots: (enabled: boolean) => Promise<boolean>;
-	getDevEchoBroadcasts: () => Promise<boolean>;
-	setDevEchoBroadcasts: (enabled: boolean) => Promise<boolean>;
+	getShowOwnMessages: () => Promise<boolean>;
+	setShowOwnMessages: (enabled: boolean) => Promise<boolean>;
+	getDisplays: () => Promise<DisplayInfo[]>;
+	getPreferredDisplay: () => Promise<number | null>;
+	setPreferredDisplay: (displayId: number | null) => Promise<boolean>;
+	showAbout: () => Promise<void>;
 }
 
 const AppContext = createContext<AppStore | null>(null);
@@ -79,21 +79,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 		githubLoginState: { phase: 'idle' },
 		updateState: { phase: 'idle' },
 	});
+	const [relayError, setRelayError] = useState<string | null>(null);
 
-	const setIdentity = useCallback((identity: IdentityState | null) => {
-		setState((s) => ({ ...s, identity }));
-	}, []);
-
-	const setCircles = useCallback((circles: CircleState[]) => {
-		setState((s) => ({ ...s, circles }));
-	}, []);
-
-	const addCircle = useCallback((circle: CircleState) => {
-		setState((s) => ({ ...s, circles: [...s.circles, circle] }));
-	}, []);
-
-	const removeCircle = useCallback((code: string) => {
-		setState((s) => ({ ...s, circles: s.circles.filter((c) => c.code !== code) }));
+	const clearRelayError = useCallback(() => {
+		setRelayError(null);
 	}, []);
 
 	const applyUpdate = useCallback((update: StateUpdate) => {
@@ -135,11 +124,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 			setUpdateState(updateState);
 		});
 
+		const removeRelayError = window.electronAPI.onRelayError((message) => {
+			if (mounted) setRelayError(message);
+		});
+
 		return () => {
 			mounted = false;
 			removeStateUpdate();
 			removeGitHubLoginState();
 			removeUpdateState();
+			removeRelayError();
 		};
 	}, [applyUpdate, setGitHubLoginState, setUpdateState]);
 
@@ -239,21 +233,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
 		return window.electronAPI.setAllowInScreenshots(enabled);
 	}, []);
 
-	const getDevEchoBroadcasts = useCallback(async () => {
-		return window.electronAPI.getDevEchoBroadcasts();
+	const getShowOwnMessages = useCallback(async () => {
+		return window.electronAPI.getShowOwnMessages();
 	}, []);
 
-	const setDevEchoBroadcasts = useCallback(async (enabled: boolean) => {
-		return window.electronAPI.setDevEchoBroadcasts(enabled);
+	const setShowOwnMessages = useCallback(async (enabled: boolean) => {
+		return window.electronAPI.setShowOwnMessages(enabled);
+	}, []);
+
+	const getDisplays = useCallback(async () => {
+		return window.electronAPI.getDisplays();
+	}, []);
+
+	const getPreferredDisplay = useCallback(async () => {
+		return window.electronAPI.getPreferredDisplay();
+	}, []);
+
+	const setPreferredDisplay = useCallback(async (displayId: number | null) => {
+		return window.electronAPI.setPreferredDisplay(displayId);
+	}, []);
+
+	const showAbout = useCallback(async () => {
+		return window.electronAPI.showAbout();
 	}, []);
 
 	const store = useMemo<AppStore>(
 		() => ({
 			state,
-			setIdentity,
-			setCircles,
-			addCircle,
-			removeCircle,
+			relayError,
+			clearRelayError,
 			joinCircle,
 			leaveCircle,
 			sendChat,
@@ -278,15 +286,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 			isDev,
 			getAllowInScreenshots,
 			setAllowInScreenshots,
-			getDevEchoBroadcasts,
-			setDevEchoBroadcasts,
+			getShowOwnMessages,
+			setShowOwnMessages,
+			getDisplays,
+			getPreferredDisplay,
+			setPreferredDisplay,
+			showAbout,
 		}),
 		[
 			state,
-			setIdentity,
-			setCircles,
-			addCircle,
-			removeCircle,
+			relayError,
+			clearRelayError,
 			joinCircle,
 			leaveCircle,
 			sendChat,
@@ -311,8 +321,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 			isDev,
 			getAllowInScreenshots,
 			setAllowInScreenshots,
-			getDevEchoBroadcasts,
-			setDevEchoBroadcasts,
+			getShowOwnMessages,
+			setShowOwnMessages,
+			getDisplays,
+			getPreferredDisplay,
+			setPreferredDisplay,
+			showAbout,
 		],
 	);
 

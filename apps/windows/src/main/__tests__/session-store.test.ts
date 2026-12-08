@@ -50,12 +50,18 @@ function stubIdentityStore(overrides?: Partial<PersistedState>): {
 
 function noop() {}
 
-describe('AppState.getDevEchoBroadcasts', () => {
-	it('always returns false (stubbed in M2)', () => {
-		const { store } = stubIdentityStore();
-		const appState = new AppState(store, noop, noop, undefined, { isDev: true });
-		appState.setDevEchoBroadcasts(true);
-		expect(appState.getDevEchoBroadcasts()).toBe(false);
+describe('AppState.preferredDisplayId', () => {
+	it('defaults to null and reads/persists preferredDisplayId via identityStore.patch', () => {
+		expect(new AppState(stubIdentityStore().store, noop, noop).getPreferredDisplayId()).toBeNull();
+		const { store, patches } = stubIdentityStore({ preferredDisplayId: 42 });
+		const appState = new AppState(store, noop, noop);
+		expect(appState.getPreferredDisplayId()).toBe(42);
+
+		appState.setPreferredDisplayId(108);
+		expect(appState.getPreferredDisplayId()).toBe(108);
+		appState.setPreferredDisplayId(null);
+		expect(appState.getPreferredDisplayId()).toBeNull();
+		expect(patches).toEqual([{ preferredDisplayId: 108 }, { preferredDisplayId: null }]);
 	});
 });
 
