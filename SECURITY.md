@@ -69,9 +69,12 @@ with anything sensitive.
   and swept by a per-minute cron; the relay never holds the key
   (`apps/server/src/blob.ts`).
 - **No accounts.** There is nothing to register, no password, and no server-
-  side identity. A channel is born from a shared human-readable code
-  (`blue-table-42`); the code never leaves the clients, and the relay only ever
-  sees the derived `groupId`.
+  side identity. A channel is born from a shared human-readable code (Windows
+  generates 4-word+2-digit codes such as `amber-cedar-harbor-willow-42`, ≥ 48
+  bits of entropy via `crypto.getRandomValues`, while remaining join-compatible
+  with macOS `word-word-NN` convenience codes such as `blue-table-42`); the
+  code never leaves the clients, and the relay only ever sees the derived
+  `groupId`.
 - **On-screen surfaces are excluded from screen capture.** Every window that
   shows message content or channel codes (notch panel, menu popover, command
   palette) is excluded from screen capture by setting `NSWindow.sharingType =
@@ -92,8 +95,11 @@ with anything sensitive.
 - **No protection from anyone who has the channel code.** The channel code is a
   shared symmetric secret: every current channel member derives the same
   `messageKey`. Anyone who knows the code can read and send messages for that
-  channel. Treat generated codes as convenience-grade secrets and use a longer
-  custom code for more sensitive conversations.
+  channel. Windows generates 4-word+2-digit codes (`word-word-word-word-NN`,
+  ≥ 48 bits of entropy via `crypto.getRandomValues`) and keeps cross-platform
+  join compatibility with macOS `word-word-NN` convenience codes; treat
+  generated codes as convenience-grade secrets and use a longer custom code for
+  more sensitive conversations.
 - **No pairwise or forward-secret direct messages in v1.** Direct messages
   (`to`) are relay-targeted: the server enforces delivery to one member, but
   they are encrypted under the same shared channel key, not a pairwise key.

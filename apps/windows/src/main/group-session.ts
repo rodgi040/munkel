@@ -2,7 +2,6 @@ import {
 	deriveGroupKeys,
 	seal,
 	open,
-	sealRaw,
 	openRaw,
 	encodeChat,
 	encodeProfile,
@@ -21,9 +20,10 @@ import { prepareImageAlbum } from './image-album-send';
 import type { SendResult } from '../shared/send-result';
 import { getCircleColor } from '../shared/group-color';
 import { memberLabel } from '../shared/member-label';
+import { normalizeSafeImageMime, type SafeImageMime } from '../shared/image-mime';
 import { clampMessageText } from '@munkel/shared-wire/message-limits';
 import { BLOB_KEY_REGEX } from '@munkel/shared-wire/wire-constants';
-import type { CircleState, IncomingImage, Member, NotchMessage, PresenceStatus } from '../shared/types';
+import type { CircleState, IncomingImage, Member, NotchMessage, PresenceStatus, SendSource } from '../shared/types';
 import type { ChatPayload, ClientMessage, PresencePayload, ProfilePayload, ServerMessage } from '../core';
 
 export type { SendResult, SkippedImage } from '../shared/send-result';
@@ -33,39 +33,13 @@ export interface GroupSessionCallbacks {
 	onChat?(payload: { sender: string; text: string; isDirect: boolean; sentAt: string }): void;
 	onNotch(message: NotchMessage): void;
 	onError?(message: string): void;
-	/**
-	 * Current joined-list index for this circle. Read at every call site
-	 * (not stored on the session) so the color follows the live joined
-	 * order after `leaveCircle` / `setRelayUrl`.
-	 */
 	getColorIndex(): number;
-	/**
-	 * Dev-only "echo my own sends" (Plan 13 item 6, extended to private sends
-	 * for #123), mirroring macOS `AppModel.devEchoBroadcasts`. When this returns
-	 * `true`, a successful send (broadcast or private) is also dispatched locally
-	 * via `onNotch`, since the relay only delivers a message to the *other*
-	 * members — without this a solo developer never sees their own send. A
-	 * private echo's result carries `echoed: true`, since the renderer appends
-	 * it itself; broadcast echoes are discarded by the renderer, so the caller
-	 * still records its own broadcast.
-	 * Read at send time (not cached), so a toggle flip mid-session applies
-	 * to the very next send. Omitted entirely by callers that never echo
-	 * (e.g. tests that don't care about the feature).
-	 */
-	shouldEchoBroadcasts?(): boolean;
+	shouldShowOwnNotchMessages?(): boolean;
 }
 
-/**
- * Maps the `ImageItem[]` already built for the wire send into the
- * `IncomingImage[]` shape `onNotch` expects, for the dev-broadcast-echo path
- * (Plan 13 item 6). Deliberately reuses the same thumbnails already
- * generated for peers — no second `imageCodec` pass, no R2 round-trip —
- * matching macOS's echo, which also reuses locally-available image data
- * rather than re-fetching from the relay. Exported as a pure function so the
- * mapping is unit-testable without exercising the (WASM/OffscreenCanvas
- * -dependent) image codec pipeline that produces `items` in the first place.
- */
 export const RECEIVED_IMAGES_LRU_CAP = 32;
+export const OWN_SENT_IMAGE_TTL_MS = 66_000;
+export const OWN_SENT_IMAGE_MAX_ENTRIES = 32;
 const MAX_PROFILE_DISPLAY_NAME_CHARS = 64;
 const MAX_PROFILE_AVATAR_CHARS = 256 * 1024;
 
@@ -134,6 +108,7 @@ export class GroupSession {
 	private frameQueue: ServerMessage[] = [];
 	private frameProcessing = false;
 	private readonly receivedImages = new Map<string, ImageItem>();
+	private readonly ownSentImages = new Map<string, { bytes: Uint8Array; expiresAt: number }>();
 
 	static async create(
 		code: string,
@@ -183,6 +158,10 @@ export class GroupSession {
 		if (!BLOB_KEY_REGEX.test(r2Key)) {
 			throw new Error('Invalid r2Key');
 		}
+		const cached = this.getOwnSentImage(r2Key);
+		if (cached) {
+			return cached;
+		}
 		const result = await downloadBlob(this.relayUrl, this.groupId, r2Key);
 		if (!result.ok || !result.body) {
 			throw new Error(result.error ?? 'Download failed');
@@ -190,15 +169,53 @@ export class GroupSession {
 		return openRaw(result.body, this.messageKey);
 	}
 
-	findImageMime(r2Key: string): string | undefined {
-		return this.receivedImages.get(r2Key)?.mime;
+	findImageMime(r2Key: string): SafeImageMime | undefined {
+		if (this.getOwnSentImage(r2Key)) {
+			return 'image/avif';
+		}
+		const item = this.receivedImages.get(r2Key);
+		return item ? normalizeSafeImageMime(item.mime) : undefined;
+	}
+
+	private pruneExpiredOwnSentImages(now: number): void {
+		for (const [key, entry] of this.ownSentImages) {
+			if (entry.expiresAt <= now) {
+				this.ownSentImages.delete(key);
+			}
+		}
+	}
+
+	private getOwnSentImage(r2Key: string, now = Date.now()): Uint8Array | undefined {
+		const entry = this.ownSentImages.get(r2Key);
+		if (!entry) return undefined;
+		if (entry.expiresAt <= now) {
+			this.ownSentImages.delete(r2Key);
+			return undefined;
+		}
+		return entry.bytes;
+	}
+
+	private rememberOwnSentImage(r2Key: string, bytes: Uint8Array, now = Date.now()): void {
+		this.pruneExpiredOwnSentImages(now);
+		if (this.ownSentImages.has(r2Key)) {
+			this.ownSentImages.delete(r2Key);
+		}
+		this.ownSentImages.set(r2Key, { bytes, expiresAt: now + OWN_SENT_IMAGE_TTL_MS });
+		while (this.ownSentImages.size > OWN_SENT_IMAGE_MAX_ENTRIES) {
+			const oldest = this.ownSentImages.keys().next().value;
+			if (oldest === undefined) break;
+			this.ownSentImages.delete(oldest);
+		}
 	}
 
 	private rememberReceivedImage(r2Key: string, item: ImageItem): void {
 		if (this.receivedImages.has(r2Key)) {
 			this.receivedImages.delete(r2Key);
 		}
-		this.receivedImages.set(r2Key, item);
+		this.receivedImages.set(r2Key, {
+			...item,
+			mime: normalizeSafeImageMime(item.mime),
+		});
 		while (this.receivedImages.size > RECEIVED_IMAGES_LRU_CAP) {
 			const oldest = this.receivedImages.keys().next().value;
 			if (oldest === undefined) break;
@@ -206,17 +223,12 @@ export class GroupSession {
 		}
 	}
 
-	/**
-	 * Seal `text` and dispatch it. Returns the wire-send result as a
-	 * discriminated union so callers can show a user-facing error for
-	 * "too long" / sealing failures vs. an opaque relay-disconnect.
-	 */
-	async sendChat(text: string, to?: string): Promise<SendResult> {
+	async sendChat(text: string, to?: string, source: SendSource = 'gui'): Promise<SendResult> {
 		const payload = encodeChat(text);
 		const result = await this.sendPayload(payload, to);
-		if (result.ok && this.callbacks.shouldEchoBroadcasts?.()) {
-			this.callbacks.onNotch(this.buildOwnNotchMessage(payload.text, payload.sentAt, undefined, to));
-			return to === undefined ? result : { ...result, echoed: true };
+		if (result.ok) {
+			const silent = source !== 'gui' || !(this.callbacks.shouldShowOwnNotchMessages?.() ?? true);
+			this.callbacks.onNotch(this.buildOwnNotchMessage(payload.text, payload.sentAt, silent, undefined, to));
 		}
 		return result;
 	}
@@ -229,23 +241,12 @@ export class GroupSession {
 		return this.sendPayload(encodePresence(status));
 	}
 
-	/**
-	 * Send an image album (1–MAX_IMAGES_PER_MESSAGE images). Mirrors
-	 * `MunkelKit/GroupSession.swift:sendImages(_:caption:to:)`:
-	 *
-	 * For each path:
-	 *   1. Read + AVIF-transcode the source via `imageCodec.prepareFull`
-	 *      (downsample to MAX_FULL_PIXELS, encode to fit MAX_FULL_BYTES).
-	 *   2. Seal the AVIF bytes with `messageKey`.
-	 *   3. PUT sealed bytes to `<relay>/blob/<groupId>/<r2Key>`.
-	 *   4. Make an inline thumbnail via `imageCodec.makeThumbnail`
-	 *      (fits `perThumbBudget(imageCount)` bytes).
-	 *   5. Assemble the `ImageItem` (r2Key, mime, dims, byteLen, thumb).
-	 *
-	 * Then seal the `ImagePayload` JSON with `messageKey`, clamp, and
-	 * relay. Returns the standard `SendResult`.
-	 */
-	async sendImages(imagePaths: string[], caption: string = '', to?: string): Promise<SendResult> {
+	async sendImages(
+		imagePaths: string[],
+		caption: string = '',
+		to?: string,
+		source: SendSource = 'gui',
+	): Promise<SendResult> {
 		if (imagePaths.length === 0) {
 			return { ok: false, error: 'No images provided' };
 		}
@@ -254,7 +255,7 @@ export class GroupSession {
 		}
 
 		try {
-			const { items, skipped } = await prepareImageAlbum(
+			const { items, skipped, fullImages } = await prepareImageAlbum(
 				imagePaths,
 				this.messageKey,
 				this.relayUrl,
@@ -275,14 +276,14 @@ export class GroupSession {
 				return skipped.length > 0 ? { ...result, skipped } : result;
 			}
 
-			if (this.callbacks.shouldEchoBroadcasts?.()) {
-				const images = buildEchoImages(items);
-				const text = payload.caption || `Sent ${images.length} image${images.length === 1 ? '' : 's'}`;
-				this.callbacks.onNotch(this.buildOwnNotchMessage(text, payload.sentAt, images, to));
-				if (to !== undefined) {
-					return skipped.length > 0 ? { ok: true, skipped, echoed: true } : { ok: true, echoed: true };
-				}
+			for (const [r2Key, bytes] of fullImages) {
+				this.rememberOwnSentImage(r2Key, bytes);
 			}
+
+			const silent = source !== 'gui' || !(this.callbacks.shouldShowOwnNotchMessages?.() ?? true);
+			const images = buildEchoImages(items);
+			const text = payload.caption || `Sent ${images.length} image${images.length === 1 ? '' : 's'}`;
+			this.callbacks.onNotch(this.buildOwnNotchMessage(text, payload.sentAt, silent, images, to));
 
 			return skipped.length > 0 ? { ok: true, skipped } : { ok: true };
 		} catch (err) {
@@ -291,28 +292,20 @@ export class GroupSession {
 		}
 	}
 
-	async loadFullImage(r2Key: string): Promise<Uint8Array | null> {
-		if (!BLOB_KEY_REGEX.test(r2Key)) {
-			return null;
-		}
-		try {
-			const result = await downloadBlob(this.relayUrl, this.groupId, r2Key);
-			if (!result.ok || !result.body) return null;
-			return await openRaw(result.body, this.messageKey);
-		} catch (err) {
-			console.error('[group-session] loadFullImage failed:', err);
-			return null;
-		}
-	}
-
-	/** Builds a `NotchMessage` for our own successful send (broadcast or private), dev-echo only (Plan 13 item 6, #123). */
-	private buildOwnNotchMessage(text: string, sentAt: string, images?: IncomingImage[], to?: string): NotchMessage {
+	private buildOwnNotchMessage(
+		text: string,
+		sentAt: string,
+		silent: boolean,
+		images?: IncomingImage[],
+		to?: string,
+	): NotchMessage {
 		return {
 			sender: this.identity.displayName || 'You',
 			senderMemberId: this.memberId,
 			text,
 			isDirect: to !== undefined,
 			isOwn: true,
+			silent,
 			...(to !== undefined ? { recipientMemberId: to } : {}),
 			group: this.code,
 			groupColor: getCircleColor(this.callbacks.getColorIndex()),
@@ -326,14 +319,6 @@ export class GroupSession {
 		let sealed: string;
 		try {
 			const json = JSON.stringify(payload);
-			// Wire-size check on the sealed payload: AES-GCM overhead is fixed
-			// (12-byte nonce + 16-byte tag → 28 bytes ≈ 38 base64 chars), so the
-			// sealed length tracks the plaintext length closely. `assertPayloadFits`
-			// *rejects* (throws) an over-cap payload rather than truncating it — the
-			// caller then surfaces a "too long" SendResult. This byte-based ~48 KiB
-			// wire cap is separate from, and stricter-failing than, the UI-side
-			// 2048-character clamp (MAX_MESSAGE_CHARS); it is the backstop for any
-			// caller that bypasses the UI clamp.
 			sealed = await seal(json, this.messageKey);
 			assertPayloadFits(sealed);
 		} catch (err) {
@@ -375,11 +360,6 @@ export class GroupSession {
 		});
 	}
 
-	/**
-	 * Queue incoming frames and process them one at a time. This prevents
-	 * race conditions where parallel `handleFrame` calls mutate `members`
-	 * while `sendProfile`, `toState`, or callbacks are running.
-	 */
 	private enqueueFrame(frame: ServerMessage): void {
 		this.frameQueue.push(frame);
 		if (this.frameProcessing) return;
@@ -447,20 +427,12 @@ export class GroupSession {
 					const plaintext = await open(frame.payload, this.messageKey);
 					const decoded = decodePayload(plaintext);
 
-					// Resolve the sender label + direct/broadcast flag once —
-					// shared by the chat, profile, and image branches below.
 					const senderRecord = this.members.find((m) => m.memberId === frame.from);
 					const senderLabel = memberLabel(senderRecord ?? { memberId: frame.from });
 					const isDirect = frame.to !== undefined;
 					const colorIndex = this.callbacks.getColorIndex();
 
 					if (decoded.kind === 'chat') {
-						// Display-side 2048-char clamp (Plan 12 "Menu: message
-						// character limit"), mirroring macOS `GroupSession.swift`'s
-						// symmetric `MessageLimits.clamp(text)` on the incoming chat
-						// branch — a peer (malicious or buggy) can't blow up the
-						// menu/notch UI with an oversized message even though the
-						// composer already caps what this app's own UI can send.
 						const text = clampMessageText(decoded.text);
 						this.callbacks.onChat?.({
 							sender: senderLabel,
@@ -537,11 +509,8 @@ export class GroupSession {
 							thumb: it.thumb,
 							width: it.width,
 							height: it.height,
-							mime: it.mime,
+							mime: normalizeSafeImageMime(it.mime),
 						}));
-						// Same incoming clamp as the chat branch above, applied to
-						// the caption (mirrors macOS's `MessageLimits.clamp(caption)`
-						// in `GroupSession.swift`'s image branch).
 						const caption = clampMessageText(decoded.caption || '');
 						this.callbacks.onNotch({
 							sender: senderLabel,
@@ -571,7 +540,6 @@ export class GroupSession {
 			}
 
 			default: {
-				// Unknown frame type; ignore.
 				break;
 			}
 		}

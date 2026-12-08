@@ -2,13 +2,15 @@ import { describe, expect, it } from 'bun:test';
 import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from 'electron';
 import { DEFAULT_PALETTE_HOTKEY } from '../../shared/accelerator';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
-import { registerWindowHandlers, type WindowHandlersDeps } from '../window-handlers';
+import { parseSafeExternalUrl, registerWindowHandlers, type WindowHandlersDeps } from '../window-handlers';
 
 type SenderRole = 'menu' | 'palette' | 'notch' | 'foreign' | 'null';
 
-function createHarness(options: { isDev?: boolean; nullWindows?: boolean } = {}) {
+function createHarness(options: { isDev?: boolean; nullWindows?: boolean; openExternalError?: boolean } = {}) {
 	const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
 	const called = new Map<string, number>();
+	const openedUrls: string[] = [];
+	const preferredDisplaysSet: Array<number | null> = [];
 	const bump = (name: string) => {
 		called.set(name, (called.get(name) ?? 0) + 1);
 	};
@@ -32,6 +34,11 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean } = {})
 		[foreignSender, foreignWindow],
 	]);
 
+	const displays = [
+		{ id: 1, label: 'Display 1', isPrimary: true },
+		{ id: 2, label: 'Display 2', isPrimary: false },
+	];
+
 	const deps: WindowHandlersDeps = {
 		windows: {
 			getMenuWindow: () => (options.nullWindows ? null : menuWindow),
@@ -46,8 +53,6 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean } = {})
 		},
 		isDev: options.isDev ?? true,
 		showPalette: () => bump(IPC_CHANNELS.SHOW_PALETTE),
-		toggleMenu: () => bump(IPC_CHANNELS.TOGGLE_MENU),
-		setPickerOpen: () => bump(IPC_CHANNELS.MENU_PICKER_STATE),
 		quitApp: () => bump(IPC_CHANNELS.QUIT_APP),
 		focusNotchForReply: () => bump(IPC_CHANNELS.NOTCH_BEGIN_REPLY),
 		unfocusNotchAfterReply: () => bump(IPC_CHANNELS.NOTCH_END_REPLY),
@@ -58,11 +63,12 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean } = {})
 			bump(IPC_CHANNELS.NOTCH_SET_HOVER_COPY);
 			return true;
 		},
-		loadFullImage: async () => {
-			bump(IPC_CHANNELS.NOTCH_LOAD_FULL_IMAGE);
-			return new Uint8Array([1, 2, 3]);
-		},
 		setNotchPreviewActive: () => bump(IPC_CHANNELS.NOTCH_SET_PREVIEW_ACTIVE),
+		openExternal: async (url) => {
+			bump(IPC_CHANNELS.OPEN_EXTERNAL_URL);
+			if (options.openExternalError) throw new Error('open failed');
+			openedUrls.push(url);
+		},
 		startGitHubLogin: () => bump(IPC_CHANNELS.START_GITHUB_LOGIN),
 		cancelGitHubLogin: () => bump(IPC_CHANNELS.CANCEL_GITHUB_LOGIN),
 		checkForUpdates: () => {
@@ -118,14 +124,28 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean } = {})
 			bump(IPC_CHANNELS.SET_ALLOW_IN_SCREENSHOTS);
 			return true;
 		},
-		getDevEchoBroadcasts: () => {
-			bump(IPC_CHANNELS.GET_DEV_ECHO_BROADCASTS);
+		getShowOwnMessages: () => {
+			bump(IPC_CHANNELS.GET_SHOW_OWN_MESSAGES);
+			return false;
+		},
+		setShowOwnMessages: () => {
+			bump(IPC_CHANNELS.SET_SHOW_OWN_MESSAGES);
 			return true;
 		},
-		setDevEchoBroadcasts: () => {
-			bump(IPC_CHANNELS.SET_DEV_ECHO_BROADCASTS);
+		getDisplays: () => {
+			bump(IPC_CHANNELS.GET_DISPLAYS);
+			return displays;
+		},
+		getPreferredDisplay: () => {
+			bump(IPC_CHANNELS.GET_PREFERRED_DISPLAY);
+			return 2;
+		},
+		setPreferredDisplay: (displayId) => {
+			bump(IPC_CHANNELS.SET_PREFERRED_DISPLAY);
+			preferredDisplaysSet.push(displayId);
 			return true;
 		},
+		showAbout: () => bump(IPC_CHANNELS.SHOW_ABOUT),
 	};
 
 	registerWindowHandlers(deps);
@@ -151,7 +171,7 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean } = {})
 		return handler({ sender: senderFor(role) } as IpcMainInvokeEvent, ...args);
 	};
 
-	return { handlers, called, hiddenCalls, invoke };
+	return { handlers, called, hiddenCalls, openedUrls, preferredDisplaysSet, invoke };
 }
 
 interface ChannelCase {
@@ -164,8 +184,6 @@ interface ChannelCase {
 
 const CHANNEL_MATRIX: ChannelCase[] = [
 	{ channel: IPC_CHANNELS.SHOW_PALETTE, args: [], allowedRoles: ['menu'] },
-	{ channel: IPC_CHANNELS.TOGGLE_MENU, args: [], allowedRoles: ['menu', 'palette', 'notch'] },
-	{ channel: IPC_CHANNELS.MENU_PICKER_STATE, args: [true], allowedRoles: ['menu'] },
 	{ channel: IPC_CHANNELS.QUIT_APP, args: [], allowedRoles: ['menu'] },
 	{ channel: IPC_CHANNELS.NOTCH_BEGIN_REPLY, args: [], allowedRoles: ['notch'] },
 	{ channel: IPC_CHANNELS.NOTCH_END_REPLY, args: [], allowedRoles: ['notch'] },
@@ -180,11 +198,11 @@ const CHANNEL_MATRIX: ChannelCase[] = [
 		expectedRejectedResult: false,
 	},
 	{
-		channel: IPC_CHANNELS.NOTCH_LOAD_FULL_IMAGE,
-		args: ['blue-table-42', 'r2-key'],
-		allowedRoles: ['notch'],
-		expectedAllowedResult: { ok: true, data: 'AQID' },
-		expectedRejectedResult: { ok: false },
+		channel: IPC_CHANNELS.OPEN_EXTERNAL_URL,
+		args: ['https://munkel.app/docs'],
+		allowedRoles: ['menu', 'notch'],
+		expectedAllowedResult: true,
+		expectedRejectedResult: false,
 	},
 	{ channel: IPC_CHANNELS.NOTCH_SET_PREVIEW_ACTIVE, args: [true], allowedRoles: ['notch'] },
 	{ channel: IPC_CHANNELS.START_GITHUB_LOGIN, args: [], allowedRoles: ['menu'] },
@@ -282,27 +300,82 @@ const CHANNEL_MATRIX: ChannelCase[] = [
 		expectedRejectedResult: false,
 	},
 	{
-		channel: IPC_CHANNELS.GET_DEV_ECHO_BROADCASTS,
+		channel: IPC_CHANNELS.GET_SHOW_OWN_MESSAGES,
 		args: [],
+		allowedRoles: ['menu'],
+		expectedAllowedResult: false,
+		expectedRejectedResult: true,
+	},
+	{
+		channel: IPC_CHANNELS.SET_SHOW_OWN_MESSAGES,
+		args: [false],
 		allowedRoles: ['menu'],
 		expectedAllowedResult: true,
 		expectedRejectedResult: false,
 	},
 	{
-		channel: IPC_CHANNELS.SET_DEV_ECHO_BROADCASTS,
-		args: [true],
+		channel: IPC_CHANNELS.GET_DISPLAYS,
+		args: [],
+		allowedRoles: ['menu'],
+		expectedAllowedResult: [
+			{ id: 1, label: 'Display 1', isPrimary: true },
+			{ id: 2, label: 'Display 2', isPrimary: false },
+		],
+		expectedRejectedResult: [],
+	},
+	{
+		channel: IPC_CHANNELS.GET_PREFERRED_DISPLAY,
+		args: [],
+		allowedRoles: ['menu'],
+		expectedAllowedResult: 2,
+		expectedRejectedResult: null,
+	},
+	{
+		channel: IPC_CHANNELS.SET_PREFERRED_DISPLAY,
+		args: [2],
 		allowedRoles: ['menu'],
 		expectedAllowedResult: true,
 		expectedRejectedResult: false,
 	},
+	{ channel: IPC_CHANNELS.SHOW_ABOUT, args: [], allowedRoles: ['menu'] },
 ];
+
+describe('parseSafeExternalUrl', () => {
+	it('accepts valid http and https URLs and normalizes via URL', () => {
+		expect(parseSafeExternalUrl('https://munkel.app/docs?a=1#sec')).toBe('https://munkel.app/docs?a=1#sec');
+		expect(parseSafeExternalUrl('http://localhost:3000/test')).toBe('http://localhost:3000/test');
+	});
+
+	it('rejects non-strings, empty strings, >2048 chars, whitespace, control chars, Bidi/format chars, backslashes, credentials, and unsafe schemes', () => {
+		expect(parseSafeExternalUrl(null)).toBeNull();
+		expect(parseSafeExternalUrl(123)).toBeNull();
+		expect(parseSafeExternalUrl('')).toBeNull();
+		expect(parseSafeExternalUrl(`https://munkel.app/${'a'.repeat(2040)}`)).toBeNull();
+		expect(parseSafeExternalUrl('https://munkel.app/a b')).toBeNull();
+		expect(parseSafeExternalUrl('https://munkel.app/\n')).toBeNull();
+		expect(parseSafeExternalUrl('https://munkel.app/\u0000')).toBeNull();
+		expect(parseSafeExternalUrl('https://munkel.app/\u007f')).toBeNull();
+		expect(parseSafeExternalUrl('https://munkel.app/\u202eevil')).toBeNull();
+		expect(parseSafeExternalUrl('https://munkel.app/\u200b')).toBeNull();
+		expect(parseSafeExternalUrl('https://munkel.app/\u2066')).toBeNull();
+		expect(parseSafeExternalUrl('https://munkel.app\\\\evil')).toBeNull();
+		expect(parseSafeExternalUrl('https://munkel.app\\evil')).toBeNull();
+		expect(parseSafeExternalUrl('https://user:pass@munkel.app/')).toBeNull();
+		expect(parseSafeExternalUrl('https://user@munkel.app/')).toBeNull();
+		expect(parseSafeExternalUrl('javascript:alert(1)')).toBeNull();
+		expect(parseSafeExternalUrl('file:///C:/Windows/System32/cmd.exe')).toBeNull();
+		expect(parseSafeExternalUrl('data:text/html,<script>alert(1)</script>')).toBeNull();
+		expect(parseSafeExternalUrl('ms-settings:privacy')).toBeNull();
+		expect(parseSafeExternalUrl('not a url')).toBeNull();
+	});
+});
 
 describe('window-handlers sender matrix', () => {
 	const roles: SenderRole[] = ['menu', 'palette', 'notch', 'foreign', 'null'];
 
-	it('registers all 33 window-scoped IPC channels', () => {
+	it('registers all 34 window-scoped IPC channels', () => {
 		const h = createHarness();
-		expect(h.handlers.size).toBe(33);
+		expect(h.handlers.size).toBe(34);
 	});
 
 	it.each(CHANNEL_MATRIX)(
@@ -332,14 +405,8 @@ describe('window-handlers sender matrix', () => {
 		},
 	);
 
-	it('resolves GET_WINDOW_TYPE and HIDE_WINDOW across all roles and null window state', async () => {
+	it('enforces HIDE_WINDOW across all roles and null window state', async () => {
 		const h = createHarness();
-		expect(await h.invoke(IPC_CHANNELS.GET_WINDOW_TYPE, 'menu')).toBe('menu');
-		expect(await h.invoke(IPC_CHANNELS.GET_WINDOW_TYPE, 'palette')).toBe('palette');
-		expect(await h.invoke(IPC_CHANNELS.GET_WINDOW_TYPE, 'notch')).toBe('notch');
-		expect(await h.invoke(IPC_CHANNELS.GET_WINDOW_TYPE, 'foreign')).toBe('menu');
-		expect(await h.invoke(IPC_CHANNELS.GET_WINDOW_TYPE, 'null')).toBe('menu');
-
 		await h.invoke(IPC_CHANNELS.HIDE_WINDOW, 'menu');
 		await h.invoke(IPC_CHANNELS.HIDE_WINDOW, 'palette');
 		await h.invoke(IPC_CHANNELS.HIDE_WINDOW, 'notch');
@@ -348,8 +415,6 @@ describe('window-handlers sender matrix', () => {
 		expect(h.hiddenCalls).toEqual({ menu: 1, palette: 1, notch: 1, foreign: 0 });
 
 		const nullH = createHarness({ nullWindows: true });
-		expect(await nullH.invoke(IPC_CHANNELS.GET_WINDOW_TYPE, 'menu')).toBe('menu');
-		expect(await nullH.invoke(IPC_CHANNELS.GET_WINDOW_TYPE, 'notch')).toBe('menu');
 		await nullH.invoke(IPC_CHANNELS.HIDE_WINDOW, 'menu');
 		expect(nullH.hiddenCalls).toEqual({ menu: 0, palette: 0, notch: 0, foreign: 0 });
 	});
@@ -366,8 +431,6 @@ describe('window-handlers sender matrix', () => {
 		const devChannels = [
 			{ channel: IPC_CHANNELS.GET_ALLOW_IN_SCREENSHOTS, args: [] },
 			{ channel: IPC_CHANNELS.SET_ALLOW_IN_SCREENSHOTS, args: [true] },
-			{ channel: IPC_CHANNELS.GET_DEV_ECHO_BROADCASTS, args: [] },
-			{ channel: IPC_CHANNELS.SET_DEV_ECHO_BROADCASTS, args: [true] },
 		];
 
 		for (const { channel, args } of devChannels) {
@@ -376,5 +439,29 @@ describe('window-handlers sender matrix', () => {
 				expect(prodHarness.called.get(channel) ?? 0).toBe(0);
 			}
 		}
+	});
+
+	it('validates external URLs and handles openExternal errors on OPEN_EXTERNAL_URL', async () => {
+		const h = createHarness();
+		expect(await h.invoke(IPC_CHANNELS.OPEN_EXTERNAL_URL, 'notch', 'javascript:alert(1)')).toBe(false);
+		expect(await h.invoke(IPC_CHANNELS.OPEN_EXTERNAL_URL, 'menu', 'https://munkel.app/\u202e')).toBe(false);
+		expect(h.openedUrls).toEqual([]);
+
+		expect(await h.invoke(IPC_CHANNELS.OPEN_EXTERNAL_URL, 'notch', 'https://munkel.app')).toBe(true);
+		expect(h.openedUrls).toEqual(['https://munkel.app/']);
+
+		const failing = createHarness({ openExternalError: true });
+		expect(await failing.invoke(IPC_CHANNELS.OPEN_EXTERNAL_URL, 'menu', 'https://munkel.app')).toBe(false);
+	});
+
+	it('validates displayId against current displays on SET_PREFERRED_DISPLAY', async () => {
+		const h = createHarness();
+		expect(await h.invoke(IPC_CHANNELS.SET_PREFERRED_DISPLAY, 'menu', null)).toBe(true);
+		expect(await h.invoke(IPC_CHANNELS.SET_PREFERRED_DISPLAY, 'menu', 1)).toBe(true);
+		expect(await h.invoke(IPC_CHANNELS.SET_PREFERRED_DISPLAY, 'menu', 999)).toBe(false);
+		expect(await h.invoke(IPC_CHANNELS.SET_PREFERRED_DISPLAY, 'menu', 1.5)).toBe(false);
+		expect(await h.invoke(IPC_CHANNELS.SET_PREFERRED_DISPLAY, 'menu', Number.NaN)).toBe(false);
+		expect(await h.invoke(IPC_CHANNELS.SET_PREFERRED_DISPLAY, 'menu', '1')).toBe(false);
+		expect(h.preferredDisplaysSet).toEqual([null, 1]);
 	});
 });

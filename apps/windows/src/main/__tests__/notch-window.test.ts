@@ -4,9 +4,18 @@ import { focusNotchForReply, unfocusNotchAfterReply } from '../notch-focus';
 import { getNotchInteractive, getPreviewActive, setNotchInteractive, setPreviewActive } from '../notch-interactive-state';
 
 const mockDisplay = {
+	id: 1,
 	workArea: { x: 0, y: 0, width: 1920, height: 1040 },
 	workAreaSize: { width: 1440, height: 1040 },
 };
+
+const secondaryDisplay = {
+	id: 2,
+	workArea: { x: 1920, y: 40, width: 2560, height: 1400 },
+	workAreaSize: { width: 2560, height: 1400 },
+};
+
+let lastCreatedPosition: [number, number] | null = null;
 
 class MockBrowserWindow {
 	webContents = {
@@ -15,7 +24,9 @@ class MockBrowserWindow {
 		send: () => {},
 	};
 	setContentProtection() {}
-	setPosition() {}
+	setPosition(x: number, y: number) {
+		lastCreatedPosition = [x, y];
+	}
 	loadURL() {}
 	on() {}
 }
@@ -26,9 +37,13 @@ mock.module('electron', () => ({
 	clipboard: { readImage: () => ({ isEmpty: () => true }) },
 	dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
 	ipcMain: { handle: () => {} },
+	Menu: { buildFromTemplate: () => ({}) },
+	nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
+	Tray: class MockTray {},
 	screen: {
 		getPrimaryDisplay: () => mockDisplay,
 		getDisplayNearestPoint: () => mockDisplay,
+		getAllDisplays: () => [mockDisplay, secondaryDisplay],
 	},
 }));
 
@@ -40,6 +55,9 @@ const {
 	resizeNotchToContent,
 	setNotchPreviewActive,
 	isNotchPreviewActive,
+	resolveTargetDisplay,
+	getNotchPosition,
+	repositionNotchWindow,
 	NOTCH_WIDTH,
 	NOTCH_DEFAULT_HEIGHT,
 	NOTCH_MIN_HEIGHT,
@@ -443,5 +461,74 @@ describe('setNotchPreviewActive (Plan 14 task 6 — wide notch bounds)', () => {
 		const secondWin = mockPreviewWindow({ x: 100, y: 0, width: NOTCH_WIDTH, height: NOTCH_DEFAULT_HEIGHT });
 		setNotchPreviewActive(secondWin as unknown as BrowserWindow, false);
 		expect(secondWin.calls).toHaveLength(0);
+	});
+});
+
+describe('multi-monitor display targeting and repositioning (M3)', () => {
+	afterEach(() => {
+		lastCreatedPosition = null;
+	});
+
+	it('resolveTargetDisplay returns matching display by id and falls back to primary otherwise', () => {
+		expect(resolveTargetDisplay(2)).toBe(secondaryDisplay as unknown as Electron.Display);
+		expect(resolveTargetDisplay(999)).toBe(mockDisplay as unknown as Electron.Display);
+		expect(resolveTargetDisplay(null)).toBe(mockDisplay as unknown as Electron.Display);
+		expect(resolveTargetDisplay(undefined)).toBe(mockDisplay as unknown as Electron.Display);
+	});
+
+	it('getNotchPosition centers horizontally inside display.workArea and pins y to workArea.y', () => {
+		expect(getNotchPosition(mockDisplay as unknown as Electron.Display)).toEqual({
+			x: Math.round(0 + (1920 - NOTCH_WIDTH) / 2),
+			y: 0,
+		});
+		expect(getNotchPosition(secondaryDisplay as unknown as Electron.Display)).toEqual({
+			x: Math.round(1920 + (2560 - NOTCH_WIDTH) / 2),
+			y: 40,
+		});
+	});
+
+	it('createNotchWindow anchors the new window on the preferred display', () => {
+		createNotchWindow(() => 2);
+		expect(lastCreatedPosition).toEqual([Math.round(1920 + (2560 - NOTCH_WIDTH) / 2), 40]);
+	});
+
+	it('repositionNotchWindow moves a compact window via setPosition and re-anchors wide preview bounds when previewActive is true', () => {
+		const calls: Array<[string, ...unknown[]]> = [];
+		let bounds = { x: 820, y: 0, width: NOTCH_WIDTH, height: 180 };
+		let resizable = false;
+		const win = {
+			isDestroyed: () => false,
+			getBounds: () => ({ ...bounds }),
+			setBounds: (next: Electron.Rectangle) => {
+				bounds = { ...next };
+				calls.push(['setBounds', { ...next }]);
+			},
+			setPosition: (x: number, y: number) => {
+				bounds = { ...bounds, x, y };
+				calls.push(['setPosition', x, y]);
+			},
+			isResizable: () => resizable,
+			setResizable: (val: boolean) => {
+				resizable = val;
+			},
+			setIgnoreMouseEvents: () => {},
+			setFocusable: () => {},
+			focus: () => {},
+		};
+
+		repositionNotchWindow(win as unknown as BrowserWindow, 2);
+		const expectedX = Math.round(1920 + (2560 - NOTCH_WIDTH) / 2);
+		expect(calls).toContainEqual(['setPosition', expectedX, 40]);
+
+		setNotchPreviewActive(win as unknown as BrowserWindow, true);
+		expect(isNotchPreviewActive()).toBe(true);
+		calls.length = 0;
+
+		repositionNotchWindow(win as unknown as BrowserWindow, 2);
+		expect(calls).toContainEqual(['setBounds', secondaryDisplay.workArea]);
+
+		setNotchPreviewActive(win as unknown as BrowserWindow, false);
+		expect(isNotchPreviewActive()).toBe(false);
+		expect(win.getBounds()).toEqual({ x: expectedX, y: 40, width: NOTCH_WIDTH, height: 180 });
 	});
 });

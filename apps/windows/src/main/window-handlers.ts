@@ -2,8 +2,23 @@ import type { BrowserWindow, IpcMain, IpcMainInvokeEvent, WebContents } from 'el
 import { createSessionSenderGuards, type SessionWindowGetters } from './session-handlers';
 import { DEFAULT_PALETTE_HOTKEY } from '../shared/accelerator';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
-import type { WindowType } from '../shared/types';
+import type { DisplayInfo } from '../shared/types';
 import type { PaletteHotkeyResult } from './palette-hotkey';
+
+export function parseSafeExternalUrl(raw: unknown): string | null {
+	if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return null;
+	if (/[\u0000-\u001f\u007f\s\p{Cf}]/u.test(raw) || raw.includes('\\')) return null;
+	let parsed: URL;
+	try {
+		parsed = new URL(raw);
+	} catch {
+		return null;
+	}
+	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+	if (parsed.username || parsed.password) return null;
+	if (!parsed.hostname || parsed.hostname.startsWith('\\')) return null;
+	return parsed.href;
+}
 
 export interface WindowHandlersDeps {
 	windows: SessionWindowGetters & {
@@ -12,8 +27,6 @@ export interface WindowHandlersDeps {
 	ipcMain: Pick<IpcMain, 'handle'>;
 	isDev: boolean;
 	showPalette: () => void;
-	toggleMenu: () => void;
-	setPickerOpen: (open: boolean) => void;
 	quitApp: () => void;
 	focusNotchForReply: () => void;
 	unfocusNotchAfterReply: () => void;
@@ -21,8 +34,8 @@ export interface WindowHandlersDeps {
 	requestNotchHide: () => void;
 	resizeNotchToContent: (contentHeight: number) => void;
 	setHoverCopyActive: (active: boolean) => boolean;
-	loadFullImage: (group: string, r2Key: string) => Promise<Uint8Array | null>;
 	setNotchPreviewActive: (active: boolean) => void;
+	openExternal: (url: string) => Promise<void>;
 	startGitHubLogin: () => void;
 	cancelGitHubLogin: () => void;
 	checkForUpdates: () => { ok: boolean } | Promise<{ ok: boolean }>;
@@ -39,8 +52,12 @@ export interface WindowHandlersDeps {
 	setPaletteHotkey: (accelerator: unknown) => PaletteHotkeyResult;
 	getAllowInScreenshots: () => boolean;
 	setAllowInScreenshots: (enabled: boolean) => boolean;
-	getDevEchoBroadcasts: () => boolean;
-	setDevEchoBroadcasts: (enabled: boolean) => boolean;
+	getShowOwnMessages: () => boolean;
+	setShowOwnMessages: (enabled: boolean) => boolean;
+	getDisplays: () => DisplayInfo[];
+	getPreferredDisplay: () => number | null;
+	setPreferredDisplay: (displayId: number | null) => boolean;
+	showAbout: () => void;
 }
 
 export function registerWindowHandlers(deps: WindowHandlersDeps): void {
@@ -54,19 +71,9 @@ export function registerWindowHandlers(deps: WindowHandlersDeps): void {
 		const palette = deps.windows.getPaletteWindow();
 		return palette !== null && resolveWindow(sender) === palette;
 	};
-	const getWindowType = (sender: WebContents): WindowType => {
-		const win = resolveWindow(sender);
-		if (win !== null) {
-			if (win === deps.windows.getMenuWindow()) return 'menu';
-			if (win === deps.windows.getNotchWindow()) return 'notch';
-			if (win === deps.windows.getPaletteWindow()) return 'palette';
-		}
-		return 'menu';
-	};
 
 	const { ipcMain } = deps;
 
-	ipcMain.handle(IPC_CHANNELS.GET_WINDOW_TYPE, (event: IpcMainInvokeEvent) => getWindowType(event.sender));
 	ipcMain.handle(IPC_CHANNELS.HIDE_WINDOW, (event: IpcMainInvokeEvent) => {
 		if (!isAppWindowSender(event.sender)) return;
 		resolveWindow(event.sender)?.hide();
@@ -74,14 +81,6 @@ export function registerWindowHandlers(deps: WindowHandlersDeps): void {
 	ipcMain.handle(IPC_CHANNELS.SHOW_PALETTE, (event: IpcMainInvokeEvent) => {
 		if (!isMenuSender(event.sender)) return;
 		deps.showPalette();
-	});
-	ipcMain.handle(IPC_CHANNELS.TOGGLE_MENU, (event: IpcMainInvokeEvent) => {
-		if (!isAppWindowSender(event.sender)) return;
-		deps.toggleMenu();
-	});
-	ipcMain.handle(IPC_CHANNELS.MENU_PICKER_STATE, (event: IpcMainInvokeEvent, open: boolean) => {
-		if (!isMenuSender(event.sender)) return;
-		deps.setPickerOpen(!!open);
 	});
 	ipcMain.handle(IPC_CHANNELS.QUIT_APP, (event: IpcMainInvokeEvent) => {
 		if (!isMenuSender(event.sender)) return;
@@ -114,14 +113,23 @@ export function registerWindowHandlers(deps: WindowHandlersDeps): void {
 		}
 		return deps.setHoverCopyActive(!!active);
 	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_LOAD_FULL_IMAGE, async (event, group: string, r2Key: string) => {
-		if (!isNotchSender(event.sender)) {
-			console.warn('[munkel] rejected notch-load-full-image from non-notch sender');
-			return { ok: false };
+	ipcMain.handle(IPC_CHANNELS.OPEN_EXTERNAL_URL, async (event: IpcMainInvokeEvent, rawUrl: unknown) => {
+		if (!isNotchSender(event.sender) && !isMenuSender(event.sender)) {
+			console.warn('[munkel] rejected open-external-url from unauthorized sender');
+			return false;
 		}
-		const bytes = await deps.loadFullImage(group, r2Key);
-		if (!bytes) return { ok: false };
-		return { ok: true, data: Buffer.from(bytes).toString('base64') };
+		const safeHref = parseSafeExternalUrl(rawUrl);
+		if (!safeHref) {
+			console.warn('[munkel] rejected unsafe external URL');
+			return false;
+		}
+		try {
+			await deps.openExternal(safeHref);
+			return true;
+		} catch (err) {
+			console.error('[munkel] shell.openExternal failed:', err);
+			return false;
+		}
 	});
 	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_PREVIEW_ACTIVE, (event, active: boolean) => {
 		if (!isNotchSender(event.sender)) return;
@@ -203,17 +211,42 @@ export function registerWindowHandlers(deps: WindowHandlersDeps): void {
 		}
 		return deps.setAllowInScreenshots(!!enabled);
 	});
-	ipcMain.handle(IPC_CHANNELS.GET_DEV_ECHO_BROADCASTS, (event) => {
-		if (!deps.isDev) return false;
-		if (!isMenuSender(event.sender)) return false;
-		return deps.getDevEchoBroadcasts();
+	ipcMain.handle(IPC_CHANNELS.GET_SHOW_OWN_MESSAGES, (event: IpcMainInvokeEvent) => {
+		if (!isMenuSender(event.sender)) return true;
+		return deps.getShowOwnMessages();
 	});
-	ipcMain.handle(IPC_CHANNELS.SET_DEV_ECHO_BROADCASTS, (event, enabled: boolean) => {
-		if (!deps.isDev) return false;
+	ipcMain.handle(IPC_CHANNELS.SET_SHOW_OWN_MESSAGES, (event: IpcMainInvokeEvent, enabled: unknown) => {
 		if (!isMenuSender(event.sender)) {
-			console.warn('[munkel] rejected set-dev-echo-broadcasts from non-menu sender');
+			console.warn('[munkel] rejected set-show-own-messages from non-menu sender');
 			return false;
 		}
-		return deps.setDevEchoBroadcasts(!!enabled);
+		return deps.setShowOwnMessages(Boolean(enabled));
+	});
+	ipcMain.handle(IPC_CHANNELS.GET_DISPLAYS, (event: IpcMainInvokeEvent): DisplayInfo[] => {
+		if (!isMenuSender(event.sender)) return [];
+		return deps.getDisplays();
+	});
+	ipcMain.handle(IPC_CHANNELS.GET_PREFERRED_DISPLAY, (event: IpcMainInvokeEvent): number | null => {
+		if (!isMenuSender(event.sender)) return null;
+		return deps.getPreferredDisplay();
+	});
+	ipcMain.handle(IPC_CHANNELS.SET_PREFERRED_DISPLAY, (event: IpcMainInvokeEvent, displayId: unknown): boolean => {
+		if (!isMenuSender(event.sender)) {
+			console.warn('[munkel] rejected set-preferred-display from non-menu sender');
+			return false;
+		}
+		if (
+			displayId !== null &&
+			(typeof displayId !== 'number' ||
+				!Number.isSafeInteger(displayId) ||
+				!deps.getDisplays().some((d) => d.id === displayId))
+		) {
+			return false;
+		}
+		return deps.setPreferredDisplay(displayId);
+	});
+	ipcMain.handle(IPC_CHANNELS.SHOW_ABOUT, (event: IpcMainInvokeEvent) => {
+		if (!isMenuSender(event.sender)) return;
+		deps.showAbout();
 	});
 }

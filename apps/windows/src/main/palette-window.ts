@@ -1,8 +1,9 @@
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getWindowUrl } from './window-url';
 import { hardenWindowNavigation } from './window-security';
+import { resolveTargetDisplay } from './notch-window';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -10,9 +11,22 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PALETTE_WIDTH = 640;
 const PALETTE_HEIGHT = 440;
 
-export function createPaletteWindow(): BrowserWindow {
-	const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+export function getPalettePosition(display: Electron.Display): { x: number; y: number } {
+	const { x: workX, y: workY, width, height } = display.workArea;
+	return {
+		x: Math.round(workX + (width - PALETTE_WIDTH) / 2),
+		y: Math.round(workY + (height - PALETTE_HEIGHT) / 2),
+	};
+}
 
+export function positionPaletteWindow(win: BrowserWindow | null, preferredDisplayId?: number | null): void {
+	if (!win || win.isDestroyed()) return;
+	const display = resolveTargetDisplay(preferredDisplayId);
+	const { x, y } = getPalettePosition(display);
+	win.setPosition(x, y);
+}
+
+export function createPaletteWindow(getPreferredDisplayId?: () => number | null): BrowserWindow {
 	const win = new BrowserWindow({
 		width: PALETTE_WIDTH,
 		height: PALETTE_HEIGHT,
@@ -33,10 +47,7 @@ export function createPaletteWindow(): BrowserWindow {
 	});
 
 	win.setContentProtection(true);
-
-	const x = Math.round((width - PALETTE_WIDTH) / 2);
-	const y = Math.round((height - PALETTE_HEIGHT) / 2);
-	win.setPosition(x, y);
+	positionPaletteWindow(win, getPreferredDisplayId?.() ?? null);
 
 	const windowUrl = getWindowUrl('/palette');
 	hardenWindowNavigation(win, windowUrl);
@@ -63,7 +74,7 @@ export function showPalette(win: BrowserWindow | null): void {
 export function hidePalette(win: BrowserWindow | null): void {
 	if (!win || win.isDestroyed()) return;
 	clearPendingPaletteHide();
-	win.webContents.send('palette-hide');
+	win.webContents.send(PUSH_CHANNELS.PALETTE_HIDE);
 	pendingPaletteHide = setTimeout(() => {
 		pendingPaletteHide = null;
 		if (!win.isDestroyed()) win.hide();

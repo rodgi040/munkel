@@ -1,27 +1,19 @@
 import { useEffect, useState } from 'react';
 import type { IncomingImage } from '../../shared/types';
+import { normalizeSafeImageMime } from '../../shared/image-mime';
 
 export interface ImagePreviewOverlayProps {
-	/** `id` (r2Key) of the image being previewed — used as the card's `key` so an album hand-off cross-fades instead of reusing stale layout. */
 	previewImageID: string;
 	image: IncomingImage;
-	/** Decrypted full-resolution bytes, base64-encoded, once loaded — `null` while pending or failed. */
 	fullDataBase64: string | null;
-	/** True once the main-process fetch for this image has failed. */
+	mime?: string;
 	failed: boolean;
-	/** Current notch content height (px) — the gutter on each side is `max(notchHeight, 24)`, mirroring `MessageDisplayModel.notchSize`. */
 	notchHeight: number;
 }
 
 const MIN_FITTED_DIMENSION_PX = 80;
 const MIN_GUTTER_PX = 24;
 
-/**
- * Fit `image`'s native pixel size into `available` (the window's client
- * area) minus a `max(notchHeight, 24)` gutter on each axis, capped at scale 1
- * so a small image never gets blown up past its own resolution — mirrors
- * macOS `PreviewCard.fittedSize`.
- */
 export function fittedPreviewSize(
 	image: Pick<IncomingImage, 'width' | 'height'>,
 	available: { width: number; height: number },
@@ -36,17 +28,11 @@ export function fittedPreviewSize(
 	return { width: Math.max(1, w * scale), height: Math.max(1, h * scale) };
 }
 
-/**
- * The large centered Quick-Look card + dimmed backdrop, mirroring macOS
- * `ImagePreviewOverlay.swift`. Rendered as a full-window sibling of
- * `.notch-widget` only while `previewImageID` is set (see `NotchWidget.tsx`);
- * `pointer-events: none` throughout (see `global.css`) so it never steals
- * hover/click from the thumbs underneath.
- */
 export default function ImagePreviewOverlay({
 	previewImageID,
 	image,
 	fullDataBase64,
+	mime = 'image/avif',
 	failed,
 	notchHeight,
 }: ImagePreviewOverlayProps) {
@@ -59,12 +45,9 @@ export default function ImagePreviewOverlay({
 	}, []);
 
 	const size = fittedPreviewSize(image, available, notchHeight);
-	// Progressive: the inline thumbnail shows immediately (cross-faded in via
-	// CSS), swapped for the full-resolution bytes once the main process's
-	// download+decrypt resolves — mirrors macOS decoding the thumb first,
-	// then the full image once `fullImages[id]` appears.
 	const loading = !fullDataBase64 && !failed;
-	const src = `data:image/avif;base64,${fullDataBase64 ?? image.thumb}`;
+	const resolvedMime = fullDataBase64 ? normalizeSafeImageMime(mime) : 'image/avif';
+	const src = `data:${resolvedMime};base64,${fullDataBase64 ?? image.thumb}`;
 
 	return (
 		<div className="image-preview-overlay" data-testid="image-preview-overlay">

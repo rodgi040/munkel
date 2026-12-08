@@ -42,19 +42,11 @@ export interface UseNotchLifecycleReturn {
 	/** Unread indicator dot (Plan 12 P3.3): true once the current message has
 	 * retracted without the user ever hovering or opening a reply for it. */
 	unread: boolean;
-	setHovering: (value: boolean) => void;
 	openReply: (entry: NotchHistoryEntry) => void;
 	closeReply: () => void;
 	onNotchMessage: (message: NotchMessage) => void;
-	/**
-	 * Append a message sent by this user to the notch history (e.g. a reply
-	 * that was successfully dispatched). Prepends as the newest entry,
-	 * prunes expired history, and deliberately does NOT reset phase or reply
-	 * state — the user's reply context stays open while the sent message
-	 * becomes visible in history.
-	 */
 	appendOwnMessage: (message: NotchMessage) => void;
-	copyText: (entry: NotchHistoryEntry, fullImageBase64?: string) => void;
+	copyText: (entry: NotchHistoryEntry, fullImageBase64?: string, fullImageMime?: string) => void;
 	scheduleHoverLeave: () => void;
 	cancelHoverLeave: () => void;
 	reopenFromHoverTarget: () => void;
@@ -64,19 +56,8 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 	const [history, setHistory] = useState<NotchHistoryEntry[]>([]);
 	const [phase, setPhase] = useState<NotchPhase>('retracted');
 	const [ui, setUi] = useState<NotchUiState>('collapsed');
-	const [hovering, setHovering] = useState(false);
 	const [replyingTo, setReplyingTo] = useState<string | null>(null);
 	const [copiedId, setCopiedId] = useState<string | null>(null);
-	// Unread indicator dot (Plan 12 P3.3): whether the user has interacted
-	// with the *current* newest message. Reset to false in `onNotchMessage`
-	// whenever a new message arrives. Exactly two paths flip it true:
-	// `reopenFromHoverTarget` (hovering the sliver's hover-target to reopen)
-	// and `openReply` (the reply button or a message-body click; sending a
-	// reply necessarily passes through `openReply` first, so "send" is
-	// covered transitively). Note that a bare `setHovering(true)` — e.g. the
-	// currently-idle `notch-reopen` push fallback — does NOT count as an
-	// interaction. The exposed `unread` flag is derived (see below), not
-	// stored, so it cannot go stale relative to `phase`/`newest`.
 	const [interacted, setInteracted] = useState(false);
 
 	const phaseTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -87,13 +68,12 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 	const leaveSuppressedRef = useRef(false);
 	const historyRef = useRef(history);
 	historyRef.current = history;
+	const replyingToRef = useRef(replyingTo);
+	replyingToRef.current = replyingTo;
 
-	const newest = history.find((entry) => !entry.isOwn) ?? null;
+	const newest = history.find((entry) => !entry.isOwn || !entry.silent) ?? null;
 	const reopening = ui === 'open';
 	const replyOpen = replyingTo !== null;
-	// A dot only makes sense once the notch has actually retracted with an
-	// unread message sitting behind it — not while it's still visible
-	// (full/peek) or reopened for viewing.
 	const unread = phase === 'retracted' && !!newest && !interacted;
 
 	const cancelHoverLeave = useCallback(() => {
@@ -111,15 +91,12 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		}
 		leaveHoverTimer.current = setTimeout(() => {
 			setUi('collapsed');
-			setHovering(false);
 			leaveHoverTimer.current = null;
 		}, HOVER_LEAVE_DELAY_MS);
 	}, []);
 
 	const scheduleHoverLeave = useCallback(() => {
 		pointerInsideRef.current = false;
-		// Don't collapse while the reply field is open — remember the leave so
-		// closeReply can re-arm once the reply ends.
 		if (replyOpen) {
 			leaveSuppressedRef.current = true;
 			return;
@@ -132,18 +109,18 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		if (history.length === 0) return;
 		cancelHoverLeave();
 		setUi('open');
-		setHovering(true);
 		setInteracted(true);
 	}, [history.length, cancelHoverLeave]);
 
 	const openReply = useCallback((entry: NotchHistoryEntry) => {
+		replyingToRef.current = entry.id;
 		setReplyingTo(entry.id);
 		setInteracted(true);
 	}, []);
 
 	const closeReply = useCallback(() => {
+		replyingToRef.current = null;
 		setReplyingTo(null);
-		// Re-arm a leave that was suppressed while replyOpen was true.
 		if (leaveSuppressedRef.current && !pointerInsideRef.current) {
 			leaveSuppressedRef.current = false;
 			collapseUiSoon();
@@ -152,25 +129,19 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		}
 	}, [collapseUiSoon]);
 
-	/**
-	 * Copy an entry's content (Plan 14 task 7: prefer full-res image). When
-	 * the caller has a loaded full-resolution image for this entry's first
-	 * picture, try to copy THAT to the clipboard (mirroring macOS's
-	 * image-copy path); any failure — unsupported clipboard API, decode
-	 * error — falls back to the existing text-only copy rather than doing
-	 * nothing. Entries without a loaded image (no `fullImageBase64`) copy
-	 * text exactly as before.
-	 */
-	const copyText = useCallback((entry: NotchHistoryEntry, fullImageBase64?: string) => {
-		if (fullImageBase64) {
-			void copyAvifBase64ToClipboardAsPng(fullImageBase64).catch(() => {
+	const copyText = useCallback(
+		(entry: NotchHistoryEntry, fullImageBase64?: string, fullImageMime?: string) => {
+			if (fullImageBase64) {
+				void copyAvifBase64ToClipboardAsPng(fullImageBase64, fullImageMime).catch(() => {
+					void navigator.clipboard.writeText(entry.text);
+				});
+			} else {
 				void navigator.clipboard.writeText(entry.text);
-			});
-		} else {
-			void navigator.clipboard.writeText(entry.text);
-		}
-		setCopiedId(entry.id);
-	}, []);
+			}
+			setCopiedId(entry.id);
+		},
+		[],
+	);
 
 	const makeHistoryEntry = useCallback((message: NotchMessage): NotchHistoryEntry => {
 		return {
@@ -192,15 +163,12 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 	}, [appendHistory, makeHistoryEntry]);
 
 	const onNotchMessage = useCallback((message: NotchMessage) => {
-		if (message.isOwn) {
-			if (message.isDirect) appendOwnMessage(message);
-			return;
-		}
-		const entry = makeHistoryEntry(message);
+		const entry = makeHistoryEntry(message.isOwn ? { ...message, isOwn: true } : message);
 		const next = appendHistory(entry);
-		if (next.find((e) => !e.isOwn)?.id !== entry.id) return;
+		if (entry.isOwn && entry.silent) return;
+		if (next.find((e) => !e.isOwn || !e.silent)?.id !== entry.id) return;
 		freshNewestIdRef.current = entry.id;
-		if (replyingTo === null) {
+		if (replyingToRef.current === null) {
 			if (leaveHoverTimer.current) {
 				clearTimeout(leaveHoverTimer.current);
 				leaveHoverTimer.current = null;
@@ -208,11 +176,9 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 			leaveSuppressedRef.current = false;
 			pointerInsideRef.current = false;
 			setUi('collapsed');
-			setHovering(false);
 		}
-		// A new message is unread until the user interacts with it again.
 		setInteracted(false);
-	}, [appendHistory, appendOwnMessage, makeHistoryEntry, replyingTo]);
+	}, [appendHistory, makeHistoryEntry]);
 
 	useEffect(() => {
 		phaseTimers.current.forEach(clearTimeout);
@@ -280,7 +246,6 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 			leaveSuppressedRef.current = false;
 			pointerInsideRef.current = false;
 			setUi('collapsed');
-			setHovering(false);
 			closeReply();
 			options?.onNotchHide?.();
 		});
@@ -288,7 +253,6 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 			if (historyRef.current.length > 0) {
 				cancelHoverLeave();
 				setUi('open');
-				setHovering(true);
 			}
 		});
 		return () => {
@@ -298,28 +262,22 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		};
 	}, [cancelHoverLeave, closeReply, options?.onNotchHide]);
 
-	// Reset UI when history empties so the notch collapses cleanly.
 	useEffect(() => {
 		if (history.length === 0) {
 			setUi('collapsed');
-			setHovering(false);
 		}
 	}, [history.length]);
 
-	// Keep the notch window interactive whenever the user needs to interact with it.
 	useEffect(() => {
 		const interactive = !!newest && (phase === 'full' || ui !== 'collapsed' || replyOpen);
 		void window.electronAPI.notchSetInteractive(interactive);
 	}, [newest?.id, phase, ui, replyOpen]);
 
-	// Defensive ceiling: if mouseleave is dropped under click-through, clear
-	// expanded UI so phase-driven peek/retract can take over again.
 	useEffect(() => {
 		if (ui === 'collapsed' || replyOpen) return;
 		if (phase !== 'peek' && phase !== 'retracted') return;
 		const ceiling = setTimeout(() => {
 			setUi('collapsed');
-			setHovering(false);
 		}, HOVER_CEILING_MS);
 		return () => clearTimeout(ceiling);
 	}, [ui, replyOpen, phase]);
@@ -377,7 +335,6 @@ export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNo
 		replyingTo,
 		copiedId,
 		unread,
-		setHovering,
 		openReply,
 		closeReply,
 		onNotchMessage,

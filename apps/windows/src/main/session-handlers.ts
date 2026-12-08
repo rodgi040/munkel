@@ -30,6 +30,7 @@ export interface SessionWindowGetters {
 
 export interface SessionSenderGuards {
 	isMenuSender: (sender: WebContents) => boolean;
+	isNotchSender: (sender: WebContents) => boolean;
 	isImagePasteSender: (sender: WebContents) => boolean;
 	isAppWindowSender: (sender: WebContents) => boolean;
 }
@@ -39,6 +40,10 @@ export function createSessionSenderGuards(windows: SessionWindowGetters): Sessio
 	const isMenuSender = (sender: WebContents): boolean => {
 		const menu = windows.getMenuWindow();
 		return menu !== null && resolveWindow(sender) === menu;
+	};
+	const isNotchSender = (sender: WebContents): boolean => {
+		const notch = windows.getNotchWindow();
+		return notch !== null && resolveWindow(sender) === notch;
 	};
 	const isImagePasteSender = (sender: WebContents): boolean => {
 		const win = resolveWindow(sender);
@@ -59,7 +64,7 @@ export function createSessionSenderGuards(windows: SessionWindowGetters): Sessio
 			(notch !== null && win === notch)
 		);
 	};
-	return { isMenuSender, isImagePasteSender, isAppWindowSender };
+	return { isMenuSender, isNotchSender, isImagePasteSender, isAppWindowSender };
 }
 
 function isPresenceStatus(value: unknown): value is PresenceStatus {
@@ -69,6 +74,7 @@ function isPresenceStatus(value: unknown): value is PresenceStatus {
 export interface SessionHandlerOptions {
 	isImagePasteSender?: (sender: WebContents) => boolean;
 	isMenuSender?: (sender: WebContents) => boolean;
+	isNotchSender?: (sender: WebContents) => boolean;
 	isAppWindowSender?: (sender: WebContents) => boolean;
 	windows?: SessionWindowGetters;
 	ipcMain?: {
@@ -87,6 +93,7 @@ export function registerSessionHandlers(
 ): void {
 	const guards = options.windows ? createSessionSenderGuards(options.windows) : null;
 	const isMenuSender = options.isMenuSender ?? guards?.isMenuSender ?? (() => false);
+	const isNotchSender = options.isNotchSender ?? guards?.isNotchSender ?? (() => false);
 	const isImagePasteSender = options.isImagePasteSender ?? guards?.isImagePasteSender ?? (() => false);
 	const isAppWindowSender = options.isAppWindowSender ?? guards?.isAppWindowSender ?? (() => false);
 	const ipcMainImpl = options.ipcMain ?? ipcMain;
@@ -127,7 +134,8 @@ export function registerSessionHandlers(
 			console.warn('[munkel] rejected send-chat from unauthorized sender');
 			return { ok: false, error: 'Not allowed from this window' };
 		}
-		return appState.sendChat(code, text, to);
+		const source = isNotchSender(event.sender) ? 'notch-reply' : 'gui';
+		return appState.sendChat(code, text, to, source);
 	});
 
 	ipcMainImpl.handle(IPC_CHANNELS.SEND_IMAGES, async (event, code: string, paths: string[], caption: string, to?: string) => {
@@ -135,7 +143,7 @@ export function registerSessionHandlers(
 			console.warn('[munkel] rejected send-images from unauthorized sender');
 			return { ok: false, error: 'Not allowed from this window' };
 		}
-		const result = await appState.sendImages(code, paths, caption, to);
+		const result = await appState.sendImages(code, paths, caption, to, 'gui');
 		if (result.ok) {
 			await cleanupClipboardTempPaths(paths, ownedClipboardTempPaths, {
 				unlink,

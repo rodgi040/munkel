@@ -19,7 +19,7 @@ export type ImageAlbumSendDeps = {
 };
 
 type PreparedSlot =
-	| { index: number; item: ImageItem }
+	| { index: number; item: ImageItem; fullData: Uint8Array }
 	| { index: number; skip: SkippedImage };
 
 export class ReadLimiter {
@@ -139,6 +139,7 @@ async function prepareOneImage(
 				byteLen: sealedFull.byteLength,
 				thumb: Buffer.from(thumb.data).toString('base64'),
 			},
+			fullData: full.data,
 		};
 	} finally {
 		pipelineLimiter.release();
@@ -151,7 +152,7 @@ export async function prepareImageAlbum(
 	relayUrl: string,
 	groupId: string,
 	deps: ImageAlbumSendDeps = { stat, readFile },
-): Promise<{ items: ImageItem[]; skipped: SkippedImage[] }> {
+): Promise<{ items: ImageItem[]; skipped: SkippedImage[]; fullImages: Map<string, Uint8Array> }> {
 	const perThumb = perThumbBudget(imagePaths.length);
 	const readLimiter = new ReadLimiter(READ_CONCURRENCY);
 
@@ -163,13 +164,15 @@ export async function prepareImageAlbum(
 
 	const skipped: SkippedImage[] = [];
 	const items: ImageItem[] = [];
+	const fullImages = new Map<string, Uint8Array>();
 	for (const slot of slots.sort((a, b) => a.index - b.index)) {
 		if ('skip' in slot) {
 			skipped.push(slot.skip);
 		} else {
 			items.push(slot.item);
+			fullImages.set(slot.item.r2Key, slot.fullData);
 		}
 	}
 
-	return { items, skipped };
+	return { items, skipped, fullImages };
 }

@@ -1,16 +1,6 @@
-/**
- * Single source of truth for all renderer ↔ main-process IPC channel names.
- *
- * Keep this file in sync with `apps/windows/docs/ipc-contract.md`.
- */
-
-/** Renderer → main invoke channels. */
 export const IPC_CHANNELS = {
-  GET_WINDOW_TYPE: 'get-window-type',
   HIDE_WINDOW: 'hide-window',
   SHOW_PALETTE: 'show-palette',
-  TOGGLE_MENU: 'toggle-menu',
-  MENU_PICKER_STATE: 'menu-picker-state',
   QUIT_APP: 'quit-app',
 
   JOIN_CIRCLE: 'join-circle',
@@ -29,7 +19,7 @@ export const IPC_CHANNELS = {
   START_GITHUB_LOGIN: 'start-github-login',
   CANCEL_GITHUB_LOGIN: 'cancel-github-login',
 
-	CHECK_FOR_UPDATES: 'check-for-updates',
+  CHECK_FOR_UPDATES: 'check-for-updates',
   INSTALL_UPDATE: 'install-update',
   CONFIRM_INSTALL_UPDATE: 'confirm-install-update',
   CANCEL_INSTALL_UPDATE: 'cancel-install-update',
@@ -43,11 +33,10 @@ export const IPC_CHANNELS = {
   NOTCH_EMPTY: 'notch-empty',
   NOTCH_RESIZE: 'notch-resize',
   NOTCH_SET_HOVER_COPY: 'notch-set-hover-copy',
-  // Image Quick-Look overlay (Plan 14 / OQ4 macOS-parity hover preview).
-  NOTCH_LOAD_FULL_IMAGE: 'notch-load-full-image',
   NOTCH_SET_PREVIEW_ACTIVE: 'notch-set-preview-active',
 
   FETCH_FULL_IMAGE: 'fetch-full-image',
+  OPEN_EXTERNAL_URL: 'open-external-url',
 
   GET_AUTO_UPDATE_CHECK: 'get-auto-update-check',
   SET_AUTO_UPDATE_CHECK: 'set-auto-update-check',
@@ -58,20 +47,21 @@ export const IPC_CHANNELS = {
   GET_LAST_PALETTE_TARGET: 'get-last-palette-target',
   SET_LAST_PALETTE_TARGET: 'set-last-palette-target',
 
-  // Dev-only flag (Plan 13 items 5–6): backed by `!app.isPackaged` in main.ts
-  // (NOT an env var like NODE_ENV, which a launcher could spoof to unlock the
-  // toggles in a release build). Gates the two dev-only settings-popover
-  // toggles below so release builds never render or persist them.
+  GET_SHOW_OWN_MESSAGES: 'get-show-own-messages',
+  SET_SHOW_OWN_MESSAGES: 'set-show-own-messages',
+
+  GET_DISPLAYS: 'get-displays',
+  GET_PREFERRED_DISPLAY: 'get-preferred-display',
+  SET_PREFERRED_DISPLAY: 'set-preferred-display',
+
+  SHOW_ABOUT: 'show-about',
+
   GET_IS_DEV: 'get-is-dev',
 
   GET_ALLOW_IN_SCREENSHOTS: 'get-allow-in-screenshots',
   SET_ALLOW_IN_SCREENSHOTS: 'set-allow-in-screenshots',
-
-  GET_DEV_ECHO_BROADCASTS: 'get-dev-echo-broadcasts',
-  SET_DEV_ECHO_BROADCASTS: 'set-dev-echo-broadcasts',
 } as const;
 
-/** Main → renderer push channels. */
 export const PUSH_CHANNELS = {
   STATE_UPDATE: 'state-update',
   GITHUB_LOGIN_STATE: 'github-login-state',
@@ -83,6 +73,6 @@ export const PUSH_CHANNELS = {
   NOTCH_REOPEN: 'notch-reopen',
   NOTCH_COPY_HOVERED: 'notch-copy-hovered',
   RELAY_ERROR: 'relay-error',
-  GLOBAL_SHORTCUT: 'global-shortcut',
   PALETTE_SHOW: 'palette-show',
+  PALETTE_HIDE: 'palette-hide',
 } as const;

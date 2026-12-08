@@ -21,9 +21,13 @@ beforeAll(async () => {
 		clipboard: { readImage: () => ({ isEmpty: () => true }) },
 		dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
 		ipcMain: { handle: () => {} },
+		Menu: { buildFromTemplate: () => ({}) },
+		nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
+		Tray: class MockTray {},
 		screen: {
 			getPrimaryDisplay: () => mockDisplay,
 			getDisplayNearestPoint: () => mockDisplay,
+			getAllDisplays: () => [mockDisplay],
 		},
 	}));
 	const mod = await import('../session-handlers');

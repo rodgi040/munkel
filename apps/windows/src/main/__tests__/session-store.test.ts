@@ -1,7 +1,8 @@
 import { describe, expect, it, afterEach, spyOn } from 'bun:test';
 import { AppState, validateRelayUrl } from '../session-store';
 import type { IdentityStore, PersistedState } from '../identity-store';
-import { deriveGroupKeys, normalizeCircleCode, sealRaw } from '../../core';
+import { deriveGroupKeys, normalizeCircleCode, seal, sealRaw } from '../../core';
+import { generateWordCode } from '../../renderer/lib/word-codes';
 import type { GroupSession } from '../group-session';
 import { FakeTimers } from '../../test-support/fake-timers';
 
@@ -51,12 +52,18 @@ function stubIdentityStore(overrides?: Partial<PersistedState>): {
 
 function noop() {}
 
-describe('AppState.getDevEchoBroadcasts', () => {
-	it('always returns false (stubbed in M2)', () => {
-		const { store } = stubIdentityStore();
-		const appState = new AppState(store, noop, noop, undefined, { isDev: true });
-		appState.setDevEchoBroadcasts(true);
-		expect(appState.getDevEchoBroadcasts()).toBe(false);
+describe('AppState.preferredDisplayId', () => {
+	it('defaults to null and reads/persists preferredDisplayId via identityStore.patch', () => {
+		expect(new AppState(stubIdentityStore().store, noop, noop).getPreferredDisplayId()).toBeNull();
+		const { store, patches } = stubIdentityStore({ preferredDisplayId: 42 });
+		const appState = new AppState(store, noop, noop);
+		expect(appState.getPreferredDisplayId()).toBe(42);
+
+		appState.setPreferredDisplayId(108);
+		expect(appState.getPreferredDisplayId()).toBe(108);
+		appState.setPreferredDisplayId(null);
+		expect(appState.getPreferredDisplayId()).toBeNull();
+		expect(patches).toEqual([{ preferredDisplayId: 108 }, { preferredDisplayId: null }]);
 	});
 });
 
@@ -89,7 +96,7 @@ describe('AppState.showOwnNotchMessages', () => {
 	});
 });
 
-describe('AppState.loadFullImage (Plan 14 task 2)', () => {
+describe('AppState.fetchFullImage MIME sanitization', () => {
 	const originalFetch = globalThis.fetch;
 	let joinedCode: string | null = null;
 	let appStateToClean: AppState | null = null;
@@ -103,60 +110,57 @@ describe('AppState.loadFullImage (Plan 14 task 2)', () => {
 		appStateToClean = null;
 	});
 
-	it('returns null when no session is joined for the (normalized) code', async () => {
+	it('coerces peer image/svg+xml MIME to image/avif in fetchFullImage while keeping image/gif', async () => {
 		const { store } = stubIdentityStore();
 		const appState = new AppState(store, noop, noop);
-
-		expect(await appState.loadFullImage('  Some-Circle\n', 'any-key')).toBeNull();
-	});
-
-	it('delegates to the joined session and returns the decrypted bytes on success', async () => {
-		const { store } = stubIdentityStore();
-		const appState = new AppState(store, noop, noop);
-		const code = 'preview-delegate-happy';
+		const code = 'mime-sanitize-circle';
 		joinedCode = code;
 		appStateToClean = appState;
 
 		await appState.joinCircle(code, 'wss://relay.invalid/ws');
+		const sessions = (appState as unknown as { sessions: Map<string, GroupSession> }).sessions;
+		const session = sessions.get(code)!;
 
 		const { messageKey } = await deriveGroupKeys(code);
+		const svgKey = 'svg-key-00000001';
+		const gifKey = 'gif-key-00000001';
+		const imagePayload = {
+			kind: 'image',
+			items: [
+				{ r2Key: svgKey, mime: 'image/svg+xml', width: 100, height: 100, byteLen: 12, thumb: 'AA' },
+				{ r2Key: gifKey, mime: 'image/gif', width: 100, height: 100, byteLen: 12, thumb: 'BB' },
+			],
+			caption: '',
+			sentAt: '2026-01-01T00:00:00.000Z',
+		};
+		const sealedFrame = await seal(JSON.stringify(imagePayload), messageKey);
+		session.relayClient.emit('frame', { type: 'message', from: 'peer-1', payload: sealedFrame });
+		await Promise.resolve();
+		await Promise.resolve();
+
 		const plaintext = new Uint8Array([10, 20, 30]);
-		const sealed = await sealRaw(plaintext, messageKey);
-		globalThis.fetch = (async () => new Response(sealed, { status: 200 })) as typeof fetch;
+		const sealedBlob = await sealRaw(plaintext, messageKey);
+		globalThis.fetch = (async () => new Response(sealedBlob, { status: 200 })) as typeof fetch;
 
-		const result = await appState.loadFullImage(code, 'r2-key-1-valid-16');
+		const svgResult = await appState.fetchFullImage(code, svgKey);
+		expect(svgResult).toEqual({ ok: true, data: plaintext, mime: 'image/avif' });
 
-		expect(result).toEqual(plaintext);
+		const gifResult = await appState.fetchFullImage(code, gifKey);
+		expect(gifResult).toEqual({ ok: true, data: plaintext, mime: 'image/gif' });
 	});
 
-	it('normalizes the code before looking the session up (case/whitespace-insensitive)', async () => {
+	it('joins a generated 4-word+NN Windows channel code through AppState.joinCircle', async () => {
 		const { store } = stubIdentityStore();
 		const appState = new AppState(store, noop, noop);
-		const code = 'preview-delegate-normalize';
+		const code = generateWordCode();
 		joinedCode = code;
 		appStateToClean = appState;
 
 		await appState.joinCircle(code, 'wss://relay.invalid/ws');
-
-		const { messageKey } = await deriveGroupKeys(code);
-		const plaintext = new Uint8Array([1]);
-		const sealed = await sealRaw(plaintext, messageKey);
-		globalThis.fetch = (async () => new Response(sealed, { status: 200 })) as typeof fetch;
-
-		const result = await appState.loadFullImage(`  ${code.toUpperCase()}\n`, 'r2-key-1-valid-16');
-
-		expect(result).toEqual(plaintext);
-	});
-
-	it('returns null once the circle has been left, instead of resurrecting a stale session', async () => {
-		const { store } = stubIdentityStore();
-		const appState = new AppState(store, noop, noop);
-		const code = 'preview-delegate-left';
-
-		await appState.joinCircle(code, 'wss://relay.invalid/ws');
-		await appState.leaveCircle(code);
-
-		expect(await appState.loadFullImage(code, 'any-key')).toBeNull();
+		const state = appState.getState();
+		expect(state.circles).toHaveLength(1);
+		expect(state.circles[0]!.code).toBe(code);
+		expect(state.circles[0]!.groupId).toMatch(/^[0-9a-f]{32}$/);
 	});
 });
 

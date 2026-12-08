@@ -14,8 +14,10 @@ import {
 	perThumbBudget,
 } from '../image-codec';
 import { MAX_AVATAR_BYTES, MAX_DECODED_PIXELS } from '../avatar';
-import { deriveGroupKeys, open, sealWithNonce } from '@munkel/shared-wire/crypto';
+import { deriveGroupKeys, open, seal, sealWithNonce } from '@munkel/shared-wire/crypto';
+import { normalizeCircleCode } from '@munkel/shared-wire/normalize';
 import { decodePayload } from '@munkel/shared-wire/payload';
+import { generateWordCode } from '../../renderer/lib/word-codes';
 
 interface VectorsFile {
 	version: number;
@@ -149,4 +151,18 @@ describe('Swift ↔ Windows interop vectors', () => {
 			}
 		});
 	}
+
+	describe('generated 4-word+NN Windows channel code interop', () => {
+		it('normalizes, derives a valid 32-char groupId, and round-trips seal/open', async () => {
+			const code = generateWordCode();
+			expect(code).toMatch(/^[a-z]+-[a-z]+-[a-z]+-[a-z]+-[1-9][0-9]$/);
+			const normalized = normalizeCircleCode(code);
+			expect(normalized).toBe(code);
+			const { groupId, messageKey } = await deriveGroupKeys(normalized);
+			expect(groupId).toMatch(/^[0-9a-f]{32}$/);
+			const payload = JSON.stringify({ kind: 'chat', text: 'interop check', sentAt: '2026-01-01T00:00:00.000Z' });
+			const sealed = await seal(payload, messageKey);
+			expect(await open(sealed, messageKey)).toBe(payload);
+		});
+	});
 });

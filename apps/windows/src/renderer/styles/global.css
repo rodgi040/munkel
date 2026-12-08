@@ -473,16 +473,57 @@ select {
 	white-space: nowrap;
 }
 
-/*
- * Windows renders any remaining native <select> popup list (e.g. future
- * pickers) as a native OS control, which ignores the translucent
- * `.frosted-field` background. Chromium on Windows does honor
- * `background-color`/`color` set directly on <option>, so pin an opaque
- * dark background there to avoid white-text-on-white-popup.
- */
-.frosted-field option {
-	background-color: #1c1c1e;
+.display-picker {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-bottom: 4px;
+}
+
+.display-picker .display-option {
+	appearance: none;
+	background: rgba(255, 255, 255, 0.06);
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	color: var(--munkel-text-secondary);
+	padding: 6px 8px;
+	border-radius: 6px;
+	text-align: left;
+	cursor: pointer;
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.display-picker .display-option:hover {
+	background: rgba(255, 255, 255, 0.12);
+	color: var(--munkel-text-primary);
+}
+
+.display-picker .display-option-active,
+.display-picker .display-option-active:hover {
+	background: var(--munkel-accent-soft);
+	border-color: rgba(10, 132, 255, 0.55);
 	color: var(--munkel-text);
+}
+
+.relay-error-banner {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	margin-bottom: 10px;
+	background: rgba(255, 69, 58, 0.14);
+	border: 1px solid rgba(255, 69, 58, 0.35);
+	border-radius: var(--munkel-radius-sm);
+	font-size: 12px;
+	color: var(--munkel-text-primary);
+}
+
+.relay-error-text {
+	flex: 1;
+	min-width: 0;
+	line-height: 1.35;
 }
 
 .join-area {
@@ -938,6 +979,16 @@ select {
 	text-overflow: ellipsis;
 }
 
+.message-link {
+	color: #5ac8fa;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.message-link:hover {
+	color: #8ad8fc;
+}
+
 /*
  * Message text ticker (Plan 13 item 7, `TickerText.tsx`), used ONLY in the
  * single "current message" view — never on `.history-entry` rows rendered
@@ -1306,6 +1357,13 @@ select {
 	cursor: default;
 }
 
+.image-preview-thumb-wrap {
+	position: relative;
+	flex-shrink: 0;
+	width: 72px;
+	height: 72px;
+}
+
 .image-preview-thumb {
 	width: 72px;
 	height: 72px;
@@ -1314,6 +1372,38 @@ select {
 	border: 1px solid rgba(255, 255, 255, 0.1);
 	background: rgba(255, 255, 255, 0.05);
 	cursor: zoom-in;
+	display: block;
+}
+
+.image-thumb-copy-button {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	appearance: none;
+	border: 1px solid rgba(255, 255, 255, 0.18);
+	background: rgba(18, 18, 20, 0.85);
+	color: var(--munkel-text);
+	border-radius: 5px;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	font-size: 11px;
+	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	opacity: 0;
+	transition: opacity 0.15s ease-out, background 0.15s ease-out;
+}
+
+.image-preview-thumb-wrap:hover .image-thumb-copy-button,
+.image-thumb-copy-button:focus-visible {
+	opacity: 1;
+}
+
+.image-thumb-copy-button:hover {
+	background: rgba(10, 132, 255, 0.85);
 }
 
 .image-lightbox-overlay {

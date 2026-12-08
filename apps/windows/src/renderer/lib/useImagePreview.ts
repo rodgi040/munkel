@@ -30,6 +30,7 @@ export interface UseImagePreviewReturn {
  */
 export function useImagePreview(): UseImagePreviewReturn {
 	const [state, setState] = useState<ImagePreviewState>(INITIAL_IMAGE_PREVIEW_STATE);
+	const stateRef = useRef<ImagePreviewState>(INITIAL_IMAGE_PREVIEW_STATE);
 	const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	const cancelDebounce = useCallback(() => {
@@ -42,16 +43,17 @@ export function useImagePreview(): UseImagePreviewReturn {
 	const request = useCallback(
 		(id: string) => {
 			cancelDebounce();
-			setState((current) => {
-				const result = requestPreview(current, id);
-				if (result.scheduleDebounce) {
-					debounceTimer.current = setTimeout(() => {
-						debounceTimer.current = null;
-						setState((latest) => commitPreview(latest, id));
-					}, PREVIEW_DEBOUNCE_MS);
-				}
-				return result.state;
-			});
+			const result = requestPreview(stateRef.current, id);
+			stateRef.current = result.state;
+			setState(result.state);
+			if (result.scheduleDebounce) {
+				debounceTimer.current = setTimeout(() => {
+					debounceTimer.current = null;
+					const committed = commitPreview(stateRef.current, id);
+					stateRef.current = committed;
+					setState(committed);
+				}, PREVIEW_DEBOUNCE_MS);
+			}
 		},
 		[cancelDebounce],
 	);
@@ -59,18 +61,20 @@ export function useImagePreview(): UseImagePreviewReturn {
 	const end = useCallback(
 		(id: string) => {
 			cancelDebounce();
-			setState((current) => endPreview(current, id));
+			const next = endPreview(stateRef.current, id);
+			stateRef.current = next;
+			setState(next);
 		},
 		[cancelDebounce],
 	);
 
 	const clear = useCallback(() => {
 		cancelDebounce();
-		setState(clearPreview);
+		const next = clearPreview(stateRef.current);
+		stateRef.current = next;
+		setState(next);
 	}, [cancelDebounce]);
 
-	// Cancel any pending debounce on unmount so it can't fire setState after
-	// teardown.
 	useEffect(() => cancelDebounce, [cancelDebounce]);
 
 	return {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { debugTray } from './logger';
+import type { UpdatePhase } from '../shared/types';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -17,17 +18,28 @@ export interface TrayHandlers {
 	fakeNotchInjectorRunning?: () => boolean;
 }
 
-function loadTrayIcon(): Electron.NativeImage {
+const trayBadgeState = new WeakMap<Tray, boolean>();
+
+export function isUpdateBadgePhase(phase: UpdatePhase): boolean {
+	return phase === 'available' || phase === 'downloaded' || phase === 'confirm';
+}
+
+function loadTrayIcon(badged = false): Electron.NativeImage {
 	const assetDir = path.join(__dirname, '../assets');
-	// Prefer the 32x32 PNG on Windows: Electron scales it automatically for the
-	// current DPI, and it stays crisp on high-DPI taskbars. SVG is *not* used as
-	// a fallback on Windows because nativeImage.createFromPath SVG support is
-	// unreliable there.
-	const candidates = [
-		path.join(assetDir, 'tray-icon-32.png'),
-		path.join(assetDir, 'tray-icon-24.png'),
-		path.join(assetDir, 'tray-icon.png'),
-	];
+	const candidates = badged
+		? [
+				path.join(assetDir, 'tray-icon-badge-32.png'),
+				path.join(assetDir, 'tray-icon-badge-24.png'),
+				path.join(assetDir, 'tray-icon-badge.png'),
+				path.join(assetDir, 'tray-icon-32.png'),
+				path.join(assetDir, 'tray-icon-24.png'),
+				path.join(assetDir, 'tray-icon.png'),
+			]
+		: [
+				path.join(assetDir, 'tray-icon-32.png'),
+				path.join(assetDir, 'tray-icon-24.png'),
+				path.join(assetDir, 'tray-icon.png'),
+			];
 	for (const iconPath of candidates) {
 		if (fs.existsSync(iconPath)) {
 			const icon = nativeImage.createFromPath(iconPath);
@@ -35,6 +47,14 @@ function loadTrayIcon(): Electron.NativeImage {
 		}
 	}
 	throw new Error('No usable tray icon found in ' + assetDir);
+}
+
+export function setTrayUpdateBadge(tray: Tray | null, phase: UpdatePhase): void {
+	if (!tray || tray.isDestroyed()) return;
+	const badged = isUpdateBadgePhase(phase);
+	if (trayBadgeState.get(tray) === badged) return;
+	tray.setImage(loadTrayIcon(badged));
+	trayBadgeState.set(tray, badged);
 }
 
 function buildTrayMenuTemplate(handlers: TrayHandlers, rebuild: () => void): Electron.MenuItemConstructorOptions[] {
@@ -77,8 +97,9 @@ export function rebuildTrayMenu(tray: Tray, handlers: TrayHandlers): void {
 }
 
 export function createTray(handlers: TrayHandlers): Tray {
-	const icon = loadTrayIcon();
+	const icon = loadTrayIcon(false);
 	const tray = new Tray(icon);
+	trayBadgeState.set(tray, false);
 
 	tray.setToolTip('Munkel');
 	tray.on('click', () => {

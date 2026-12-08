@@ -7,6 +7,7 @@ import { prepareImageAlbum, READ_CONCURRENCY, ReadLimiter } from '../image-album
 const installedStubs: Array<{ mockRestore(): void }> = [];
 
 function stubCoreForAlbum(): void {
+	let keySeq = 0;
 	installedStubs.push(
 		spyOn(core, 'isSourceSafe').mockImplementation(() => true),
 		spyOn(core.imageCodec, 'prepareFull').mockImplementation(async () => ({
@@ -17,7 +18,7 @@ function stubCoreForAlbum(): void {
 		spyOn(core.imageCodec, 'makeThumbnail').mockImplementation(async () => ({ data: new Uint8Array(8) })),
 		spyOn(core, 'sealRaw').mockImplementation(async () => new Uint8Array(8)),
 		spyOn(core, 'uploadBlob').mockImplementation(async () => ({ ok: true as const })),
-		spyOn(core, 'generateBlobKey').mockImplementation(() => 'a'.repeat(16)),
+		spyOn(core, 'generateBlobKey').mockImplementation(() => `key-${String(++keySeq).padStart(12, '0')}`),
 	);
 }
 
@@ -144,7 +145,7 @@ describe('prepareImageAlbum', () => {
 			path,
 		}));
 
-		const { items, skipped } = await prepareImageAlbum(
+		const { items, skipped, fullImages } = await prepareImageAlbum(
 			['first.png', 'skip.png', 'third.png'],
 			await testMessageKey(),
 			'ws://relay.invalid/ws',
@@ -155,6 +156,8 @@ describe('prepareImageAlbum', () => {
 		expect(skipped.map((s) => s.path)).toEqual(['skip.png']);
 		expect(readFile.mock.calls.map((call) => call[0])).toEqual(['first.png', 'third.png']);
 		expect(items).toHaveLength(2);
+		expect(fullImages.size).toBe(2);
+		expect(fullImages.get(items[0]!.r2Key)).toEqual(new Uint8Array(8));
 	});
 
 	it('releases limiter slots in finally when prepareFull throws and respects READ_CONCURRENCY', async () => {

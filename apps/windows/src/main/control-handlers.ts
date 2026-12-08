@@ -1,30 +1,14 @@
-/**
- * Wire-protocol handlers for the named-pipe control server.
- *
- * Mirrors `apps/macos/Sources/MunkelApp/AppModel.swift` `handleControl` so the
- * `munkel` CLI can talk to the Windows system-tray app the same way it talks
- * to the macOS menu-bar app. The request/response shape (newline-delimited
- * JSON over a single connection) and the action names (`groups`, `send`) are
- * intentionally identical — both apps own a `ControlGroupInfo`-shaped list
- * and the same error semantics for ambiguous recipients.
- */
-
 import { normalizeCircleCode, MAX_IMAGES_PER_MESSAGE } from '../core';
-import type { CircleState } from '../shared/types';
+import type { CircleState, SendSource } from '../shared/types';
 import { formatSkippedImages } from '../shared/send-result';
 import { memberLabel } from '../shared/member-label';
 import type { ControlGroupInfo, ControlRequest, ControlResponse } from '@munkel/shared-wire/control';
 import type { SendResult } from './group-session';
 
-/**
- * Minimal `AppState` surface this module depends on. Keeps the handlers
- * unit-testable with a plain fake (see `control-handlers.test.ts`); the
- * production `AppState` in `session-store.ts` satisfies it structurally.
- */
 export interface ControlAppState {
 	getState(): { circles: CircleState[] };
-	sendChat(code: string, text: string, to?: string): Promise<SendResult>;
-	sendImages(code: string, paths: string[], caption: string, to?: string): Promise<SendResult>;
+	sendChat(code: string, text: string, to?: string, source?: SendSource): Promise<SendResult>;
+	sendImages(code: string, paths: string[], caption: string, to?: string, source?: SendSource): Promise<SendResult>;
 }
 
 const BROADCAST_ALIASES = new Set(['all', '*']);
@@ -43,14 +27,6 @@ function recipientMatches(
 	return memberLabel(member).toLowerCase() === q || member.memberId.toLowerCase().startsWith(q);
 }
 
-/**
- * Resolve `query` against the list of connected circles.
- *
- * Mirrors `AppModel.resolveGroup` in the macOS app: an exact normalized
- * match wins; otherwise a unique prefix match wins; otherwise the query is
- * unknown or ambiguous. Returns `null` in both failure cases — the caller
- * formats the error message.
- */
 function resolveGroup(
 	circles: CircleState[],
 	query: string,
@@ -91,7 +67,7 @@ function resolveCircleAndRecipient(
 				ok: false,
 				response: {
 					ok: false,
-					error: `Unknown or ambiguous circle "${group}" — munkel circles shows them all`,
+					error: `Unknown or ambiguous channel "${group}" — munkel channels shows them all`,
 				},
 			};
 		}
@@ -119,8 +95,8 @@ function resolveCircleAndRecipient(
 			response: {
 				ok: false,
 				error: isImage
-					? 'Image broadcast needs a circle — say `munkel <circle> <recipient> …` or use the app'
-					: 'Broadcast needs a circle — say `munkel <circle> all …`',
+					? 'Image broadcast needs a channel — say `munkel <channel> <recipient> …` or use the app'
+					: 'Broadcast needs a channel — say `munkel <channel> all …`',
 			},
 		};
 	}
@@ -140,7 +116,7 @@ function resolveCircleAndRecipient(
 				ok: false,
 				response: {
 					ok: false,
-					error: `No online member matches "${to}" — munkel circles shows who's online`,
+					error: `No online member matches "${to}" — munkel channels shows who's online`,
 				},
 			};
 		}
@@ -157,7 +133,7 @@ function resolveCircleAndRecipient(
 			ok: false,
 			response: {
 				ok: false,
-				error: `"${to}" is in ${candidateCodes.join(', ')} — say \`munkel <circle> ${to} …\``,
+				error: `"${to}" is in ${candidateCodes.join(', ')} — say \`munkel <channel> ${to} …\``,
 				groups: candidateGroups,
 			},
 		};
@@ -214,6 +190,7 @@ export function buildControlHandler(
 						request.imagePaths,
 						request.text ?? '',
 						resolved.recipientId,
+						'cli',
 					);
 					if (sent.ok) {
 						if (sent.skipped?.length) {
@@ -251,6 +228,7 @@ export function buildControlHandler(
 					resolved.circle.code,
 					text,
 					resolved.recipientId,
+					'cli',
 				);
 				return sent.ok
 					? { ok: true }

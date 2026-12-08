@@ -917,7 +917,7 @@ describe('useNotchLifecycle', () => {
 		expect(NOTCH_FULL_MS + NOTCH_PEEK_MS).toBe(NOTCH_RETRACT_AT_MS);
 	});
 
-	it('appends an own DM echo as an isOwn history entry without driving the phase', async () => {
+	it('appends a silent own DM message as an isOwn history entry without driving newest or phase', async () => {
 		const { result } = renderHook(useNotchLifecycle);
 
 		await act(async () => {
@@ -934,6 +934,7 @@ describe('useNotchLifecycle', () => {
 					recipientMemberId: 'them',
 					isDirect: true,
 					isOwn: true,
+					silent: true,
 				}),
 			);
 		});
@@ -944,7 +945,36 @@ describe('useNotchLifecycle', () => {
 		expect(result.current.phase).toBe('full');
 	});
 
-	it('drops an own broadcast echo: no history entry and no phase change (as before #123)', async () => {
+	it('lets a non-silent own broadcast enter history and drive newest and phase (D2)', async () => {
+		const { result } = renderHook(useNotchLifecycle);
+
+		await act(async () => {
+			result.current.onNotchMessage(makeMessage({ text: 'incoming', senderMemberId: 'them' }));
+		});
+		const incomingId = result.current.newest?.id;
+
+		await act(async () => {
+			timers.advance(100);
+			result.current.onNotchMessage(
+				makeMessage({
+					text: 'my broadcast',
+					sender: 'Me',
+					senderMemberId: 'me',
+					isOwn: true,
+					isDirect: false,
+					silent: false,
+				}),
+			);
+		});
+
+		expect(result.current.history[0]?.text).toBe('my broadcast');
+		expect(result.current.history[0]?.isOwn).toBe(true);
+		expect(result.current.newest?.id).not.toBe(incomingId);
+		expect(result.current.newest?.text).toBe('my broadcast');
+		expect(result.current.phase).toBe('full');
+	});
+
+	it('keeps a silent own broadcast in history without driving newest or phase (D2)', async () => {
 		const { result } = renderHook(useNotchLifecycle);
 
 		await act(async () => {
@@ -954,12 +984,18 @@ describe('useNotchLifecycle', () => {
 
 		await act(async () => {
 			result.current.onNotchMessage(
-				makeMessage({ text: 'my broadcast', sender: 'Me', senderMemberId: 'me', isOwn: true, isDirect: false }),
+				makeMessage({
+					text: 'cli broadcast',
+					sender: 'Me',
+					senderMemberId: 'me',
+					isOwn: true,
+					isDirect: false,
+					silent: true,
+				}),
 			);
 		});
 
-		expect(result.current.history.some((entry) => entry.text === 'my broadcast')).toBe(false);
-		expect(result.current.history.length).toBe(1);
+		expect(result.current.history[0]?.text).toBe('cli broadcast');
 		expect(result.current.newest?.id).toBe(incomingId);
 		expect(result.current.phase).toBe('full');
 	});
