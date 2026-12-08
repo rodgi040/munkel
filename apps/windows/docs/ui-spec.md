@@ -16,7 +16,7 @@ mirroring the macOS Munkel UI (`apps/macos/Sources/MunkelApp/`).
 - **Stable, deterministic colors.** Avatars and channel dots derive colors
   deterministically so every sender/channel looks the same across sessions.
 - **Channel terminology.** User-facing UI copy uses **channel** / **channels**
-  (`word-word-NN` English codes) while internal IPC/state keys remain stable.
+  (`word-word-word-word-NN` English codes on Windows) while internal IPC/state keys remain stable.
 
 ## Color palette
 
@@ -76,7 +76,7 @@ podium messages.
 
 - Font stack: `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif`
 - Menu title: 15px / 600
-- Channel code: 13px / 600 / monospace (`word-word-NN`, e.g. `amber-falcon-42`)
+- Channel code: 13px / 600 / monospace (`word-word-word-word-NN`, e.g. `amber-cedar-harbor-willow-42`)
 - Message body: 14px / 500
 - Message meta: 11px / 600 (sender), 11px / 400 (rest)
 - Palette query: 22px / 400
