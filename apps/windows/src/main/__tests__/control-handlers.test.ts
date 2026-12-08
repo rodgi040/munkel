@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, truncate, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { buildControlHandler, type ControlAppState } from '../control-handlers';
@@ -314,10 +314,13 @@ describe('control-handlers', () => {
 			await rm(tempDir, { recursive: true, force: true });
 		});
 
-		async function makeFile(name: string): Promise<string> {
-			const path = join(tempDir, name);
-			await writeFile(path, '');
-			return path;
+		async function makeFile(name: string, bytes = 0): Promise<string> {
+			const filePath = join(tempDir, name);
+			await writeFile(filePath, '');
+			if (bytes > 0) {
+				await truncate(filePath, bytes);
+			}
+			return filePath;
 		}
 
 		it('routes imagePaths to sendImages with the caption as text', async () => {
@@ -354,7 +357,9 @@ describe('control-handlers', () => {
 				imagePaths: [await makeFile('a.png')],
 			});
 			expect(response.ok).toBe(false);
-			expect(response.error).toMatch(/Broadcast needs a channel/);
+			expect(response.error).toBe(
+				'Image broadcast needs a channel — say `munkel <channel> <recipient> …` or use the app',
+			);
 		});
 
 		it('resolves a unique recipient across circles when image has no group', async () => {
@@ -439,7 +444,9 @@ describe('control-handlers', () => {
 				imagePaths: [await makeFile('a.png')],
 			});
 			expect(response.ok).toBe(false);
-			expect(response.error).toMatch(/Broadcast needs a channel/);
+			expect(response.error).toBe(
+				'Image broadcast needs a channel — say `munkel <channel> <recipient> …` or use the app',
+			);
 		});
 
 		it('passes source: "cli" to sendImages', async () => {
@@ -500,7 +507,7 @@ describe('control-handlers', () => {
 		});
 
 		it('defers oversized image files to sendImages using MAX_SOURCE_BYTES', async () => {
-			const bigPath = await makeFile('huge.png');
+			const bigPath = await makeFile('huge.png', 51 * 1024 * 1024);
 			const state = fakeState({
 				circles: [circle('blue-table-42')],
 				sendImages: async (_group, paths) => {

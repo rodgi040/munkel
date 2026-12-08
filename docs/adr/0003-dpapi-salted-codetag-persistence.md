@@ -10,9 +10,9 @@ Channel codes are the root secret from which both `groupId` and `messageKey` der
 ## Decision
 
 Upgrade `PersistedState` to `version: 4` in `apps/windows/src/main/identity-store.ts`:
-1. Generate and persist a non-secret 16-byte random `localSalt` per installation and store `codeTag = HMAC-SHA256(localSalt, normalizeCircleCode(code))` on each persisted channel entry.
+1. Generate a 16-byte random `localSalt` per installation and store `codeTag = HMAC-SHA256(localSalt, normalizeCircleCode(code))` on each persisted channel entry. Protect `localSalt` itself at rest via DPAPI (`safeStorage`) into `localSaltEnc` when `safeStorage` is available (migrating plaintext `localSalt` on load without invalidating existing `codeTag`s), falling back to plaintext `localSalt` / `code` with a logged warning (`[identity] encryption unavailable`) if `safeStorage` is unavailable or fails.
 2. Deduplicate and remove both decrypted `circles` and undecryptable `retained` entries by matching `codeTag` (while treating `codeTag` as optional on legacy undecryptable v3 `retained` entries until they can be decrypted and re-tagged).
-3. Back up unreadable `state.json` files to `state.json.corrupt` (wrapped in `try/catch` rename/copy fallback) before resetting to `defaultState()`, and sweep stale `state.json.*.tmp` files on `load()`.
+3. Back up unreadable `state.json` files to non-overwriting `.corrupt` backups (`state.json.corrupt` or timestamped `state.json.corrupt-<timestamp>`, wrapped in `try/catch` rename/copy fallback) before resetting to `defaultState()`, and sweep stale `state.json.*.tmp` files on `load()`.
 4. Centralize presence persistence in `AppState` (removing the duplicate `IdentityStore.patch` from `PresenceMonitor`) and serialize `joinCircle`, `leaveCircle`, and `setRelayUrl` per channel through a single async mutex (`withCircleLock`).
 
 ## Considered Options

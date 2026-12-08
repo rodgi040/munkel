@@ -1,4 +1,3 @@
-import * as electron from 'electron';
 import type { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,9 +19,9 @@ const PALETTE_HEIGHT = 440;
 
 function createElectronWindow(
 	options: BrowserWindowConstructorOptions,
-	deps?: Pick<PaletteWindowDeps, 'createWindow'>,
+	deps: Pick<PaletteWindowDeps, 'createWindow'>,
 ): BrowserWindow {
-	return deps?.createWindow ? deps.createWindow(options) : new electron.BrowserWindow(options);
+	return deps.createWindow(options);
 }
 
 export function getPalettePosition(display: NotchWindowDisplay): { x: number; y: number } {
@@ -35,8 +34,8 @@ export function getPalettePosition(display: NotchWindowDisplay): { x: number; y:
 
 export function positionPaletteWindow(
 	win: BrowserWindow | null,
-	preferredDisplayId?: number | null,
-	deps?: Pick<PaletteWindowDeps, 'screen'>,
+	preferredDisplayId: number | null | undefined,
+	deps: Pick<PaletteWindowDeps, 'screen'>,
 ): void {
 	if (!win || win.isDestroyed()) return;
 	const display = resolveTargetDisplay(preferredDisplayId, deps);
@@ -45,8 +44,8 @@ export function positionPaletteWindow(
 }
 
 export function createPaletteWindow(
-	getPreferredDisplayId?: () => number | null,
-	deps?: PaletteWindowDeps,
+	getPreferredDisplayId: (() => number | null) | undefined,
+	deps: PaletteWindowDeps,
 ): BrowserWindow {
 	const win = createElectronWindow(
 		{

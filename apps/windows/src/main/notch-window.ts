@@ -1,4 +1,3 @@
-import * as electron from 'electron';
 import type { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,19 +22,19 @@ export interface NotchWindowScreen {
 export type WindowFactory = (options: BrowserWindowConstructorOptions) => BrowserWindow;
 
 export interface NotchWindowDeps {
-	screen?: NotchWindowScreen;
-	createWindow?: WindowFactory;
+	screen: NotchWindowScreen;
+	createWindow: WindowFactory;
 }
 
-function getElectronScreen(deps?: Pick<NotchWindowDeps, 'screen'>): NotchWindowScreen {
-	return deps?.screen ?? electron.screen;
+function getElectronScreen(deps: Pick<NotchWindowDeps, 'screen'>): NotchWindowScreen {
+	return deps.screen;
 }
 
 function createElectronWindow(
 	options: BrowserWindowConstructorOptions,
-	deps?: Pick<NotchWindowDeps, 'createWindow'>,
+	deps: Pick<NotchWindowDeps, 'createWindow'>,
 ): BrowserWindow {
-	return deps?.createWindow ? deps.createWindow(options) : new electron.BrowserWindow(options);
+	return deps.createWindow(options);
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -75,7 +74,7 @@ export function resizeNotchToContent(win: BrowserWindow | null, contentHeight: n
 export function setNotchPreviewActive(
 	win: BrowserWindow | null,
 	active: boolean,
-	deps?: Pick<NotchWindowDeps, 'screen'>,
+	deps: Pick<NotchWindowDeps, 'screen'>,
 ): void {
 	if (!win) return;
 	if (win.isDestroyed()) return;
@@ -114,8 +113,8 @@ function clearPendingHide(): void {
 }
 
 export function resolveTargetDisplay(
-	preferredDisplayId?: number | null,
-	deps?: Pick<NotchWindowDeps, 'screen'>,
+	preferredDisplayId: number | null | undefined,
+	deps: Pick<NotchWindowDeps, 'screen'>,
 ): NotchWindowDisplay {
 	const targetScreen = getElectronScreen(deps);
 	if (
@@ -139,8 +138,8 @@ export function getNotchPosition(display: NotchWindowDisplay, width = NOTCH_WIDT
 
 export function repositionNotchWindow(
 	win: BrowserWindow | null,
-	preferredDisplayId?: number | null,
-	deps?: Pick<NotchWindowDeps, 'screen'>,
+	preferredDisplayId: number | null | undefined,
+	deps: Pick<NotchWindowDeps, 'screen'>,
 ): void {
 	if (!win || win.isDestroyed()) return;
 	const display = resolveTargetDisplay(preferredDisplayId, deps);
@@ -162,8 +161,8 @@ export function repositionNotchWindow(
 }
 
 export function createNotchWindow(
-	getPreferredDisplayId?: () => number | null,
-	deps?: NotchWindowDeps,
+	getPreferredDisplayId: (() => number | null) | undefined,
+	deps: NotchWindowDeps,
 ): BrowserWindow {
 	clearPendingHide();
 	previewActive = false;

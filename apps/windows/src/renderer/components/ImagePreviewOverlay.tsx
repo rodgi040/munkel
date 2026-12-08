@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { IncomingImage } from '../../shared/types';
+import { normalizeSafeImageMime } from '../../shared/image-mime';
 
 export interface ImagePreviewOverlayProps {
 	previewImageID: string;
@@ -45,7 +46,7 @@ export default function ImagePreviewOverlay({
 
 	const size = fittedPreviewSize(image, available, notchHeight);
 	const loading = !fullDataBase64 && !failed;
-	const resolvedMime = fullDataBase64 && mime === 'image/gif' ? 'image/gif' : 'image/avif';
+	const resolvedMime = fullDataBase64 ? normalizeSafeImageMime(mime) : 'image/avif';
 	const src = `data:${resolvedMime};base64,${fullDataBase64 ?? image.thumb}`;
 
 	return (

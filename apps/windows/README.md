@@ -67,7 +67,7 @@ The release workflow uploads these (plus blockmap files) to the GitHub release.
 
 Phase 1 + `v0.18.3` elaboration milestones (`M1`–`M4`) are complete for day-to-day messaging:
 
-- Join/create **channels** with spoken-friendly `word-word-NN` codes (`amber-falcon-42`, `crypto.getRandomValues`), encrypted at rest in `state.json` v4 with DPAPI (`safeStorage`) + locally salted `codeTag`.
+- Join/create **channels** with spoken-friendly 4-word+2-digit codes (`w1-w2-w3-w4-NN`, ≥ 48 bits via `crypto.getRandomValues`, join-compatible with macOS `word-word-NN` codes), with channel codes (`codeEnc`) and `localSalt` (`localSaltEnc`) encrypted at rest in `state.json` v4 via DPAPI (`safeStorage`) when available (falling back to plaintext `code` / `localSalt` with a logged `[identity] encryption unavailable` warning if `safeStorage` is unavailable) + locally salted `codeTag`.
 - Send/receive text chats and image albums (up to 8 images per message), plus incoming animated `image/gif` playback and PNG clipboard copy.
 - System-tray menu (with update badge dot when an update is available/ready), frosted quick-send palette, and top-center `280px` notch (`display.workArea` + **Preferred Display** selector).
 - Inline notch replies (direct or broadcast), preserving open drafts and manual 🔒/🌐 toggles across incoming updates.

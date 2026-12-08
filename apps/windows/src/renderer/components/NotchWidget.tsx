@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Avatar } from './Avatar';
 import { TickerText } from './TickerText';
 import ImagePreviewOverlay from './ImagePreviewOverlay';
@@ -11,6 +11,7 @@ import { resolveNotchResizeHeight } from '../lib/notch-resize-height';
 import { copyAvifBase64ToClipboardAsPng } from '../lib/copy-image-to-clipboard';
 import { tokenizeUrls } from '../lib/url-tokens';
 import type { IncomingImage } from '../../shared/types';
+import { normalizeSafeImageMime } from '../../shared/image-mime';
 import { useImagePreview } from '../lib/useImagePreview';
 import {
 	notchPreviewWidensWindow,
@@ -30,11 +31,8 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const ringStyle = { '--ring-circumference': `${RING_CIRCUMFERENCE}` } as CSSProperties;
 
 export const RESIZE_REPORT_DEBOUNCE_MS = 80;
-
 const HOVER_COPY_PING_THROTTLE_MS = 1_000;
-
 const SENT_CONFIRMATION_MS = 1_500;
-
 const NOTCH_DEFAULT_HEIGHT_FALLBACK = 180;
 const COPY_IMAGE_FEEDBACK_MS = 1_500;
 
@@ -174,6 +172,14 @@ export default function NotchWidget() {
 		reopenFromHoverTarget,
 	} = lifecycle;
 
+	const urlTokensByEntryId = useMemo(() => {
+		const map = new Map<string, ReturnType<typeof tokenizeUrls>>();
+		for (const entry of history) {
+			map.set(entry.id, tokenizeUrls(entry.text));
+		}
+		return map;
+	}, [history]);
+
 	const replyingToRef = useRef<string | null>(null);
 	useEffect(() => {
 		replyingToRef.current = replyingTo;
@@ -284,6 +290,7 @@ export default function NotchWidget() {
 		pruneFullImageCache(liveIds);
 
 		for (const entry of history) {
+			if (entry.isOwn) continue;
 			for (const img of entry.images ?? []) {
 				if (requestedImagesRef.current.has(img.id)) continue;
 				requestedImagesRef.current.add(img.id);
@@ -301,7 +308,10 @@ export default function NotchWidget() {
 					.then((result) => {
 						if (!mountedRef.current) return;
 						if (result.ok) {
-							const cacheEntry: FullImageCacheEntry = { data: result.data, mime: result.mime };
+							const cacheEntry: FullImageCacheEntry = {
+								data: result.data,
+								mime: normalizeSafeImageMime(result.mime),
+							};
 							setFullImageCacheEntry(img.id, cacheEntry);
 							setFullImages((current) => {
 								const next = new Map(current);
@@ -497,7 +507,7 @@ export default function NotchWidget() {
 		setImagePreviewOpen(true);
 		const cached = getFullImageCacheEntry(img.id);
 		if (cached) {
-			setFullImage(cached);
+			setFullImage({ data: cached.data, mime: normalizeSafeImageMime(cached.mime) });
 			return;
 		}
 		setPreviewLoading(true);
@@ -506,7 +516,8 @@ export default function NotchWidget() {
 			.fetchFullImage(group, img.id)
 			.then((res) => {
 				if (res.ok) {
-					const cacheEntry: FullImageCacheEntry = { data: res.data, mime: res.mime };
+					const safeMime = normalizeSafeImageMime(res.mime);
+					const cacheEntry: FullImageCacheEntry = { data: res.data, mime: safeMime };
 					setFullImageCacheEntry(img.id, cacheEntry);
 					if (mountedRef.current) {
 						setFullImages((current) => {
@@ -515,14 +526,14 @@ export default function NotchWidget() {
 							return next;
 						});
 					}
+					if (!mountedRef.current || epoch !== previewEpoch.current) return;
+					setPreviewLoading(false);
+					setFullImage({ data: res.data, mime: safeMime });
+					return;
 				}
 				if (!mountedRef.current || epoch !== previewEpoch.current) return;
 				setPreviewLoading(false);
-				if (res.ok) {
-					setFullImage({ data: res.data, mime: res.mime });
-				} else {
-					setPreviewError(res.error);
-				}
+				setPreviewError(res.error);
 			})
 			.catch((err) => {
 				if (!mountedRef.current || epoch !== previewEpoch.current) return;
@@ -637,7 +648,7 @@ export default function NotchWidget() {
 		e.stopPropagation();
 		const loaded = fullImages.get(img.id);
 		const data = loaded?.data ?? img.thumb;
-		const mime = loaded?.mime ?? 'image/avif';
+		const mime = normalizeSafeImageMime(loaded?.mime);
 		void copyAvifBase64ToClipboardAsPng(data, mime)
 			.then(() => {
 				if (!mountedRef.current) return;
@@ -652,7 +663,7 @@ export default function NotchWidget() {
 		const collapsible = options?.collapsible ?? false;
 		const collapsed = collapsible && !expandedHistoryIds.has(entry.id);
 		const sender = senderFor(entry);
-		const tokens = collapsible ? tokenizeUrls(entry.text) : null;
+		const tokens = collapsible ? (urlTokensByEntryId.get(entry.id) ?? tokenizeUrls(entry.text)) : null;
 		const hasUrls = !!tokens?.some((token) => token.type === 'url');
 
 		return (
@@ -712,7 +723,6 @@ export default function NotchWidget() {
 											className="image-preview-thumb"
 											src={`data:image/avif;base64,${img.thumb}`}
 											alt={`${img.width}×${img.height}`}
-											title={`${img.width}×${img.height}`}
 											onMouseEnter={() => {
 												if (!replyOpen) requestImagePreview(img.id);
 											}}
@@ -724,7 +734,6 @@ export default function NotchWidget() {
 											className="image-thumb-copy-button"
 											data-testid={`image-thumb-copy-${img.id}`}
 											aria-label="Copy image"
-											title="Copy image"
 											onClick={(e) => handleCopyImage(img, e)}
 										>
 											{copiedImageId === img.id ? '✓' : '📋'}
@@ -745,7 +754,6 @@ export default function NotchWidget() {
 							}}
 							aria-label={collapsed ? 'Expand message' : 'Collapse message'}
 							aria-expanded={!collapsed}
-							title={collapsed ? 'Expand message' : 'Collapse message'}
 						>
 							{collapsed ? '▸' : '▾'}
 						</button>
@@ -760,7 +768,6 @@ export default function NotchWidget() {
 							openReply(entry);
 						}}
 						aria-label="Reply"
-						title="Reply"
 					>
 						↩
 					</button>
@@ -774,7 +781,6 @@ export default function NotchWidget() {
 							role="status"
 							aria-live="polite"
 							aria-label={sentConfirmation.label}
-							title={sentConfirmation.label}
 						>
 							<span className="sent-confirmation-check" aria-hidden="true">✓</span>
 							{sentConfirmation.label}
@@ -786,7 +792,7 @@ export default function NotchWidget() {
 									className="channel-toggle"
 									disabled={entry.isOwn === true && !entry.recipientMemberId}
 									onClick={() => setReplyPrivate(!replyPrivate)}
-									title={replyPrivate ? 'Private reply' : 'Reply to all'}
+									aria-label={replyPrivate ? 'Private reply' : 'Reply to all'}
 								>
 									{replyPrivate ? '🔒' : '🌐'}
 								</button>
@@ -809,7 +815,7 @@ export default function NotchWidget() {
 									className="icon-button"
 									disabled={!replyText.trim() || sending}
 									onClick={() => void sendReply(entry)}
-									title="Send"
+									aria-label="Send"
 								>
 									➤
 								</button>
@@ -886,7 +892,7 @@ export default function NotchWidget() {
 						)}
 						{fullImage && (
 							<img
-								src={`data:${fullImage.mime};base64,${fullImage.data}`}
+								src={`data:${normalizeSafeImageMime(fullImage.mime)};base64,${fullImage.data}`}
 								alt={`${previewImage.width}×${previewImage.height}`}
 								width={previewImage.width}
 								height={previewImage.height}

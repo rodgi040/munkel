@@ -301,7 +301,7 @@ try {
 if (!response) {
   if (!shouldAutoLaunch()) {
     const address = usePipe ? (resolvePipePath() ?? getControlPipePath()) : (socketPath as string)
-    fail(`Munkel app isn't running — start it first (${usePipe ? "pipe" : "socket"}: ${address})`)
+    fail(`Munkel app isn't running — start it first (${usePipe ? "pipe-name file" : "socket"}: ${address})`)
   }
   console.error("munkel: starting the Munkel app…")
   await launchApp()

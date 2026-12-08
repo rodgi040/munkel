@@ -2,7 +2,6 @@ import {
 	deriveGroupKeys,
 	seal,
 	open,
-	sealRaw,
 	openRaw,
 	encodeChat,
 	encodeProfile,
@@ -21,6 +20,7 @@ import { prepareImageAlbum } from './image-album-send';
 import type { SendResult } from '../shared/send-result';
 import { getCircleColor } from '../shared/group-color';
 import { memberLabel } from '../shared/member-label';
+import { normalizeSafeImageMime, type SafeImageMime } from '../shared/image-mime';
 import { clampMessageText } from '@munkel/shared-wire/message-limits';
 import { BLOB_KEY_REGEX } from '@munkel/shared-wire/wire-constants';
 import type { CircleState, IncomingImage, Member, NotchMessage, PresenceStatus, SendSource } from '../shared/types';
@@ -38,6 +38,8 @@ export interface GroupSessionCallbacks {
 }
 
 export const RECEIVED_IMAGES_LRU_CAP = 32;
+export const OWN_SENT_IMAGE_TTL_MS = 66_000;
+export const OWN_SENT_IMAGE_MAX_ENTRIES = 32;
 const MAX_PROFILE_DISPLAY_NAME_CHARS = 64;
 const MAX_PROFILE_AVATAR_CHARS = 256 * 1024;
 
@@ -72,9 +74,10 @@ function sanitizeAvatarUrl(raw: string | undefined): string | undefined {
 	if (raw === undefined) return undefined;
 	try {
 		const parsed = new URL(raw);
+		const hostname = parsed.hostname.toLowerCase();
 		if (
 			parsed.protocol !== 'https:' ||
-			parsed.host !== 'avatars.githubusercontent.com' ||
+			(hostname !== 'avatars.githubusercontent.com' && !hostname.endsWith('.githubusercontent.com')) ||
 			parsed.username ||
 			parsed.password
 		) {
@@ -105,6 +108,7 @@ export class GroupSession {
 	private frameQueue: ServerMessage[] = [];
 	private frameProcessing = false;
 	private readonly receivedImages = new Map<string, ImageItem>();
+	private readonly ownSentImages = new Map<string, { bytes: Uint8Array; expiresAt: number }>();
 
 	static async create(
 		code: string,
@@ -154,6 +158,10 @@ export class GroupSession {
 		if (!BLOB_KEY_REGEX.test(r2Key)) {
 			throw new Error('Invalid r2Key');
 		}
+		const cached = this.getOwnSentImage(r2Key);
+		if (cached) {
+			return cached;
+		}
 		const result = await downloadBlob(this.relayUrl, this.groupId, r2Key);
 		if (!result.ok || !result.body) {
 			throw new Error(result.error ?? 'Download failed');
@@ -161,15 +169,53 @@ export class GroupSession {
 		return openRaw(result.body, this.messageKey);
 	}
 
-	findImageMime(r2Key: string): string | undefined {
-		return this.receivedImages.get(r2Key)?.mime;
+	findImageMime(r2Key: string): SafeImageMime | undefined {
+		if (this.getOwnSentImage(r2Key)) {
+			return 'image/avif';
+		}
+		const item = this.receivedImages.get(r2Key);
+		return item ? normalizeSafeImageMime(item.mime) : undefined;
+	}
+
+	private pruneExpiredOwnSentImages(now: number): void {
+		for (const [key, entry] of this.ownSentImages) {
+			if (entry.expiresAt <= now) {
+				this.ownSentImages.delete(key);
+			}
+		}
+	}
+
+	private getOwnSentImage(r2Key: string, now = Date.now()): Uint8Array | undefined {
+		const entry = this.ownSentImages.get(r2Key);
+		if (!entry) return undefined;
+		if (entry.expiresAt <= now) {
+			this.ownSentImages.delete(r2Key);
+			return undefined;
+		}
+		return entry.bytes;
+	}
+
+	private rememberOwnSentImage(r2Key: string, bytes: Uint8Array, now = Date.now()): void {
+		this.pruneExpiredOwnSentImages(now);
+		if (this.ownSentImages.has(r2Key)) {
+			this.ownSentImages.delete(r2Key);
+		}
+		this.ownSentImages.set(r2Key, { bytes, expiresAt: now + OWN_SENT_IMAGE_TTL_MS });
+		while (this.ownSentImages.size > OWN_SENT_IMAGE_MAX_ENTRIES) {
+			const oldest = this.ownSentImages.keys().next().value;
+			if (oldest === undefined) break;
+			this.ownSentImages.delete(oldest);
+		}
 	}
 
 	private rememberReceivedImage(r2Key: string, item: ImageItem): void {
 		if (this.receivedImages.has(r2Key)) {
 			this.receivedImages.delete(r2Key);
 		}
-		this.receivedImages.set(r2Key, item);
+		this.receivedImages.set(r2Key, {
+			...item,
+			mime: normalizeSafeImageMime(item.mime),
+		});
 		while (this.receivedImages.size > RECEIVED_IMAGES_LRU_CAP) {
 			const oldest = this.receivedImages.keys().next().value;
 			if (oldest === undefined) break;
@@ -209,7 +255,7 @@ export class GroupSession {
 		}
 
 		try {
-			const { items, skipped } = await prepareImageAlbum(
+			const { items, skipped, fullImages } = await prepareImageAlbum(
 				imagePaths,
 				this.messageKey,
 				this.relayUrl,
@@ -230,6 +276,10 @@ export class GroupSession {
 				return skipped.length > 0 ? { ...result, skipped } : result;
 			}
 
+			for (const [r2Key, bytes] of fullImages) {
+				this.rememberOwnSentImage(r2Key, bytes);
+			}
+
 			const silent = source !== 'gui' || !(this.callbacks.shouldShowOwnNotchMessages?.() ?? true);
 			const images = buildEchoImages(items);
 			const text = payload.caption || `Sent ${images.length} image${images.length === 1 ? '' : 's'}`;
@@ -239,20 +289,6 @@ export class GroupSession {
 		} catch (err) {
 			const message = err instanceof Error ? err.message : 'Could not send images';
 			return { ok: false, error: message };
-		}
-	}
-
-	async loadFullImage(r2Key: string): Promise<Uint8Array | null> {
-		if (!BLOB_KEY_REGEX.test(r2Key)) {
-			return null;
-		}
-		try {
-			const result = await downloadBlob(this.relayUrl, this.groupId, r2Key);
-			if (!result.ok || !result.body) return null;
-			return await openRaw(result.body, this.messageKey);
-		} catch (err) {
-			console.error('[group-session] loadFullImage failed:', err);
-			return null;
 		}
 	}
 
@@ -473,7 +509,7 @@ export class GroupSession {
 							thumb: it.thumb,
 							width: it.width,
 							height: it.height,
-							mime: it.mime,
+							mime: normalizeSafeImageMime(it.mime),
 						}));
 						const caption = clampMessageText(decoded.caption || '');
 						this.callbacks.onNotch({

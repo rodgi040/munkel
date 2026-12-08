@@ -4,7 +4,7 @@ import type { NativeImage, Tray } from 'electron';
 import type { UpdatePhase } from '../../shared/types';
 import { isUpdateBadgePhase, setTrayUpdateBadge, type TrayDeps } from '../tray';
 
-function createTrayDeps(createdIcons: string[]): TrayDeps {
+function createTrayDeps(createdIcons: string[]): Pick<TrayDeps, 'nativeImage' | 'existsSync'> {
 	return {
 		nativeImage: {
 			createFromPath: (iconPath: string) => {

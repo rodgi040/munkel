@@ -1,3 +1,5 @@
+import { normalizeSafeImageMime } from '../../shared/image-mime';
+
 export async function copyAvifBase64ToClipboardAsPng(
 	base64: string,
 	mime = 'image/avif',
@@ -36,7 +38,7 @@ function decodeAvifBase64ToPngBlob(base64: string, mime = 'image/avif'): Promise
 			}
 		};
 		img.onerror = () => reject(new Error('Image decode failed'));
-		const resolvedMime = mime === 'image/gif' ? 'image/gif' : 'image/avif';
+		const resolvedMime = normalizeSafeImageMime(mime);
 		img.src = `data:${resolvedMime};base64,${base64}`;
 	});
 }

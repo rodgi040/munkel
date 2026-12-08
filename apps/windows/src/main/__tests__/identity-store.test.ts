@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -381,6 +381,109 @@ describe('IdentityStore recovery & temp sweep', () => {
 		expect(state.circles).toEqual([]);
 		expect(fs.readFileSync(`${filePath}.corrupt`, 'utf8')).toBe('{corrupt json!!!');
 		expect(JSON.parse(fs.readFileSync(filePath, 'utf8')).version).toBe(4);
+	});
+
+	it('preserves existing state.json.corrupt and writes a timestamped backup on subsequent corruptions', () => {
+		const filePath = path.join(dir, 'state.json');
+		fs.writeFileSync(filePath, '{corrupt-1');
+		new IdentityStore(dir).load();
+		expect(fs.readFileSync(`${filePath}.corrupt`, 'utf8')).toBe('{corrupt-1');
+
+		fs.writeFileSync(filePath, '{corrupt-2');
+		new IdentityStore(dir).load();
+
+		expect(fs.readFileSync(`${filePath}.corrupt`, 'utf8')).toBe('{corrupt-1');
+		const extraBackups = fs
+			.readdirSync(dir)
+			.filter((name) => name.startsWith('state.json.corrupt-'));
+		expect(extraBackups).toHaveLength(1);
+		expect(fs.readFileSync(path.join(dir, extraBackups[0]!), 'utf8')).toBe('{corrupt-2');
+	});
+
+	it('keeps memberId and circles in memory when migration save throws EPERM without creating .corrupt', () => {
+		const filePath = path.join(dir, 'state.json');
+		fs.writeFileSync(
+			filePath,
+			JSON.stringify({
+				version: 3,
+				memberId: 'keep-member-v3',
+				displayName: 'V3 User',
+				circles: [{ code: 'blue-table-42', relayUrl: 'wss://relay.example', joinedAt: '2026-01-01T00:00:00.000Z' }],
+			}),
+		);
+
+		const originalRename = fs.renameSync;
+		let failOnce = true;
+		const renameSpy = spyOn(fs, 'renameSync').mockImplementation(((from: fs.PathLike, to: fs.PathLike) => {
+			if (failOnce) {
+				failOnce = false;
+				throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+			}
+			return originalRename(from, to);
+		}) as typeof fs.renameSync);
+		const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
+
+		try {
+			const state = new IdentityStore(dir).load();
+			expect(state.memberId).toBe('keep-member-v3');
+			expect(state.circles).toHaveLength(1);
+			expect(state.circles[0]?.code).toBe('blue-table-42');
+			expect(fs.existsSync(`${filePath}.corrupt`)).toBe(false);
+		} finally {
+			renameSpy.mockRestore();
+			errorSpy.mockRestore();
+		}
+	});
+
+	it('propagates transient readFileSync I/O errors instead of wiping state.json to .corrupt', () => {
+		const filePath = path.join(dir, 'state.json');
+		const originalContent = JSON.stringify({
+			version: 4,
+			memberId: 'keep-on-eperm',
+			displayName: 'Safe',
+			circles: [],
+			localSalt: '00112233445566778899aabbccddeeff',
+		});
+		fs.writeFileSync(filePath, originalContent);
+
+		const readSpy = spyOn(fs, 'readFileSync').mockImplementation(() => {
+			throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+		});
+		try {
+			expect(() => new IdentityStore(dir).load()).toThrow(/EPERM/);
+		} finally {
+			readSpy.mockRestore();
+		}
+
+		expect(fs.existsSync(`${filePath}.corrupt`)).toBe(false);
+		expect(fs.readFileSync(filePath, 'utf8')).toBe(originalContent);
+	});
+
+	it('treats non-object JSON roots (arrays, primitives) as corrupt and recovers cleanly', () => {
+		const filePath = path.join(dir, 'state.json');
+		fs.writeFileSync(filePath, '[]');
+
+		const state = new IdentityStore(dir).load();
+		expect(state.version).toBe(4);
+		expect(state.circles).toEqual([]);
+		expect(fs.readFileSync(`${filePath}.corrupt`, 'utf8')).toBe('[]');
+	});
+
+	it('does not mask original save error when temp cleanup fails', () => {
+		const store = new IdentityStore(dir);
+		store.load();
+		const renameSpy = spyOn(fs, 'renameSync').mockImplementation(() => {
+			throw new Error('ENOSPC: no space left');
+		});
+		const rmSpy = spyOn(fs, 'rmSync').mockImplementation(() => {
+			throw new Error('cleanup EBUSY');
+		});
+		try {
+			expect(() => store.patch({ displayName: 'Fail' })).toThrow('ENOSPC: no space left');
+		} finally {
+			renameSpy.mockRestore();
+			rmSpy.mockRestore();
+		}
 	});
 
 	it('sweeps stale state.json.*.tmp files on load without disturbing state.json', () => {

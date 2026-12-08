@@ -1,6 +1,6 @@
-import { describe, expect, it, beforeEach, afterEach, jest } from 'bun:test';
+import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
 import { EventEmitter } from 'node:events';
-import { initUpdateService, type ScheduleFn, type UpdateSend } from '../update-service';
+import { initUpdateService, type ScheduleFn, type UpdateSend, type UpdateService } from '../update-service';
 import type { UpdateState } from '../../shared/types';
 import { FakeTimers } from '../../test-support/fake-timers';
 
@@ -63,16 +63,47 @@ function createScheduledTimers() {
 	return { scheduled, schedule, clearSchedule };
 }
 
+const createdServices: UpdateService[] = [];
+
+function trackService(
+	send: UpdateSend,
+	options: Parameters<typeof initUpdateService>[1],
+): UpdateService {
+	const service = initUpdateService(send, options);
+	createdServices.push(service);
+	return service;
+}
+
+function disposeTrackedServices(): void {
+	while (createdServices.length > 0) {
+		createdServices.pop()?.dispose();
+	}
+}
+
+async function flushMicrotasks(): Promise<void> {
+	await Promise.resolve();
+	await Promise.resolve();
+	await Promise.resolve();
+}
+
 describe('initUpdateService', () => {
+	let fakeTimers: FakeTimers;
+
+	beforeEach(() => {
+		fakeTimers = new FakeTimers();
+		fakeTimers.install();
+	});
+
 	afterEach(() => {
-		jest.useRealTimers();
+		disposeTrackedServices();
+		fakeTimers.restore();
 	});
 
 	it('skips auto-check in development mode', () => {
 		const { updater, checkSpy } = createMockUpdater();
 		const { send, states } = createSend();
 
-		initUpdateService(send, { autoUpdater: updater as never, isDev: true });
+		trackService(send, { autoUpdater: updater as never, isDev: true });
 
 		expect(checkSpy.calls).toBe(0);
 		expect(states).toHaveLength(0);
@@ -82,14 +113,13 @@ describe('initUpdateService', () => {
 		const { updater, checkSpy } = createMockUpdater();
 		const { send, states } = createSend();
 
-		initUpdateService(send, { autoUpdater: updater as never, isDev: false });
+		trackService(send, { autoUpdater: updater as never, isDev: false });
 
 		expect(checkSpy.calls).toBe(1);
 		expect(states).toHaveLength(0);
 	});
 
 	it('checks again every 24 hours in packaged mode', async () => {
-		jest.useFakeTimers({ legacyFakeTimers: true });
 		const updater = new MockAppUpdater();
 		let checkCount = 0;
 		updater.checkForUpdates = () => {
@@ -98,43 +128,39 @@ describe('initUpdateService', () => {
 		};
 		const { send } = createSend();
 
-		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false });
+		trackService(send, { autoUpdater: updater as never, isDev: false });
 		expect(checkCount).toBe(1);
 
-		await Promise.resolve();
-		await Promise.resolve();
-		await Promise.resolve();
+		await flushMicrotasks();
 
-		jest.advanceTimersByTime(24 * 60 * 60 * 1000);
-		await Promise.resolve();
+		fakeTimers.advance(24 * 60 * 60 * 1000);
+		await flushMicrotasks();
 		expect(checkCount).toBe(2);
 
-		jest.advanceTimersByTime(24 * 60 * 60 * 1000);
-		await Promise.resolve();
+		fakeTimers.advance(24 * 60 * 60 * 1000);
+		await flushMicrotasks();
 		expect(checkCount).toBe(3);
-
-		service.dispose();
 	});
 });
 
 describe('UpdateService state transitions', () => {
 	let updater: MockAppUpdater;
-	let service: ReturnType<typeof initUpdateService>;
 	let states: UpdateState[];
-	let fakeTimers: FakeTimers | null = null;
+	let fakeTimers: FakeTimers;
 
 	beforeEach(() => {
+		fakeTimers = new FakeTimers();
+		fakeTimers.install();
 		const mock = createMockUpdater();
 		updater = mock.updater;
 		const sendCapture = createSend();
 		states = sendCapture.states;
-		service = initUpdateService(sendCapture.send, { autoUpdater: updater as never, isDev: false });
+		trackService(sendCapture.send, { autoUpdater: updater as never, isDev: false });
 	});
 
 	afterEach(() => {
-		service.dispose();
-		fakeTimers?.restore();
-		fakeTimers = null;
+		disposeTrackedServices();
+		fakeTimers.restore();
 	});
 
 	it('transitions idle → checking → available → downloading → downloaded', () => {
@@ -160,21 +186,20 @@ describe('UpdateService state transitions', () => {
 	it('manual check invokes checkForUpdates', async () => {
 		const mock = createMockUpdater();
 		const sendCapture = createSend();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: mock.updater as never,
 			isDev: false,
 		});
-		expect(mock.checkSpy.calls).toBe(1); // auto-check on init
-		await new Promise((resolve) => setImmediate(resolve));
+		expect(mock.checkSpy.calls).toBe(1);
+		await flushMicrotasks();
 		expect(localService.check()).toEqual({ ok: true });
 		expect(mock.checkSpy.calls).toBe(2);
-		localService.dispose();
 	});
 
 	it('install requests confirmation when an update has been downloaded', () => {
 		const mock = createMockUpdater();
 		const sendCapture = createSend();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: mock.updater as never,
 			isDev: false,
 		});
@@ -188,7 +213,6 @@ describe('UpdateService state transitions', () => {
 
 		expect(localService.confirmInstall()).toEqual({ ok: true });
 		expect(mock.installSpy.calls).toBe(1);
-		localService.dispose();
 	});
 
 	it('skips manual check while a check is already in flight', async () => {
@@ -203,32 +227,28 @@ describe('UpdateService state transitions', () => {
 		};
 
 		const sendCapture = createSend();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: updater as never,
 			isDev: false,
 		});
 
-		// The auto-check from init is in flight.
 		expect(checkCount).toBe(1);
 		expect(localService.check()).toEqual({ ok: false });
 		expect(localService.check()).toEqual({ ok: false });
-		expect(checkCount).toBe(1); // duplicate calls ignored while in flight
+		expect(checkCount).toBe(1);
 
 		expect(resolveCheck).not.toBeNull();
 		resolveCheck!();
-		await new Promise((resolve) => setImmediate(resolve));
+		await flushMicrotasks();
 
-		// After the in-flight check resolves, subsequent manual checks are allowed.
 		expect(localService.check()).toEqual({ ok: true });
 		expect(checkCount).toBe(2);
-
-		localService.dispose();
 	});
 
 	it('skips check and install when an update is already downloaded', () => {
 		const mock = createMockUpdater();
 		const sendCapture = createSend();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: mock.updater as never,
 			isDev: false,
 		});
@@ -236,24 +256,20 @@ describe('UpdateService state transitions', () => {
 		mock.updater.emit('update-downloaded', { version: '0.2.0' });
 		expect(sendCapture.states.at(-1)).toEqual({ phase: 'downloaded', version: '0.2.0' });
 
-		// A new check should be ignored while an update is downloaded.
 		expect(localService.check()).toEqual({ ok: false });
-		expect(mock.checkSpy.calls).toBe(1); // only the init auto-check
+		expect(mock.checkSpy.calls).toBe(1);
 
-		// install() moves to confirmation; only confirmInstall() performs the quit.
 		expect(localService.install()).toEqual({ ok: true });
 		expect(sendCapture.states.at(-1)).toEqual({ phase: 'confirm', version: '0.2.0' });
 		expect(localService.confirmInstall()).toEqual({ ok: true });
 		expect(localService.confirmInstall()).toEqual({ ok: false });
 		expect(mock.installSpy.calls).toBe(1);
-
-		localService.dispose();
 	});
 
 	it('cancels the installation confirmation and returns to downloaded', () => {
 		const mock = createMockUpdater();
 		const sendCapture = createSend();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: mock.updater as never,
 			isDev: false,
 		});
@@ -265,14 +281,12 @@ describe('UpdateService state transitions', () => {
 		localService.cancelInstall();
 		expect(sendCapture.states.at(-1)).toEqual({ phase: 'downloaded', version: '0.2.0' });
 		expect(mock.installSpy.calls).toBe(0);
-
-		localService.dispose();
 	});
 
 	it('ignores confirmation actions outside the confirm phase', () => {
 		const mock = createMockUpdater();
 		const sendCapture = createSend();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: mock.updater as never,
 			isDev: false,
 		});
@@ -281,8 +295,6 @@ describe('UpdateService state transitions', () => {
 		localService.cancelInstall();
 		expect(mock.installSpy.calls).toBe(0);
 		expect(sendCapture.states).toHaveLength(0);
-
-		localService.dispose();
 	});
 
 	it('recovers from a synchronous quitAndInstall failure', () => {
@@ -291,7 +303,7 @@ describe('UpdateService state transitions', () => {
 			throw new Error('installer launch failed');
 		};
 		const sendCapture = createSend();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: updater as never,
 			isDev: false,
 		});
@@ -302,19 +314,16 @@ describe('UpdateService state transitions', () => {
 
 		expect(sendCapture.states.at(-1)).toEqual({ phase: 'error', error: 'Update check failed.' });
 
-		// After the error the flow must be retryable.
 		updater.emit('update-downloaded', { version: '0.2.0' });
 		localService.install();
 		expect(sendCapture.states.at(-1)).toEqual({ phase: 'confirm', version: '0.2.0' });
-
-		localService.dispose();
 	});
 
 	it('ignores cancel while an install is already in flight', () => {
 		const updater = new MockAppUpdater();
 		const sendCapture = createSend();
 		const timers = createScheduledTimers();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: updater as never,
 			isDev: false,
 			schedule: timers.schedule,
@@ -336,15 +345,13 @@ describe('UpdateService state transitions', () => {
 			phase: 'error',
 			error: 'Update install failed: the installer did not launch. Try confirming again or install the update manually.',
 		});
-
-		localService.dispose();
 	});
 
 	it('recovers the update flow after quit-and-install returns without quitting', async () => {
 		const mock = createMockUpdater();
 		const sendCapture = createSend();
 		const timers = createScheduledTimers();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: mock.updater as never,
 			isDev: false,
 			autoCheckEnabled: false,
@@ -362,14 +369,12 @@ describe('UpdateService state transitions', () => {
 		expect(sendCapture.states.at(-1)?.error).toContain('installer did not launch');
 
 		expect(localService.check()).toEqual({ ok: true });
-		await new Promise((resolve) => setImmediate(resolve));
+		await flushMicrotasks();
 		mock.updater.emit('update-downloaded', { version: '0.2.1' });
 		expect(localService.install()).toEqual({ ok: true });
 		expect(sendCapture.states.at(-1)).toEqual({ phase: 'confirm', version: '0.2.1' });
 		expect(localService.confirmInstall()).toEqual({ ok: true });
 		expect(mock.installSpy.calls).toBe(2);
-
-		localService.dispose();
 	});
 
 	it('does not arm quit detection when quitAndInstall throws synchronously', () => {
@@ -379,7 +384,7 @@ describe('UpdateService state transitions', () => {
 		};
 		const sendCapture = createSend();
 		const timers = createScheduledTimers();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: updater as never,
 			isDev: false,
 			schedule: timers.schedule,
@@ -392,15 +397,13 @@ describe('UpdateService state transitions', () => {
 
 		expect(timers.scheduled).toHaveLength(0);
 		expect(sendCapture.states.at(-1)).toEqual({ phase: 'error', error: 'Update check failed.' });
-
-		localService.dispose();
 	});
 
 	it('dispose cancels a pending quit detection', () => {
 		const updater = new MockAppUpdater();
 		const sendCapture = createSend();
 		const timers = createScheduledTimers();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: updater as never,
 			isDev: false,
 			schedule: timers.schedule,
@@ -423,9 +426,7 @@ describe('UpdateService state transitions', () => {
 	it('drives quit detection with injected fake timers', () => {
 		const updater = new MockAppUpdater();
 		const sendCapture = createSend();
-		fakeTimers = new FakeTimers();
-		fakeTimers.install();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: updater as never,
 			isDev: false,
 			schedule: (fn, ms) => setTimeout(fn, ms),
@@ -441,21 +442,19 @@ describe('UpdateService state transitions', () => {
 
 		fakeTimers.advance(1);
 		expect(sendCapture.states.at(-1)?.phase).toBe('error');
-
-		localService.dispose();
 	});
 
 	it('skips checks while another update flow is in progress', () => {
 		const mock = createMockUpdater();
 		const sendCapture = createSend();
-		const localService = initUpdateService(sendCapture.send, {
+		const localService = trackService(sendCapture.send, {
 			autoUpdater: mock.updater as never,
 			isDev: false,
 		});
 
 		mock.updater.emit('update-available', { version: '0.2.0' });
 		localService.check();
-		expect(mock.checkSpy.calls).toBe(1); // still only the init auto-check
+		expect(mock.checkSpy.calls).toBe(1);
 
 		mock.updater.emit('download-progress', { percent: 42 });
 		localService.check();
@@ -464,14 +463,12 @@ describe('UpdateService state transitions', () => {
 		mock.updater.emit('update-downloaded', { version: '0.2.0' });
 		localService.check();
 		expect(mock.checkSpy.calls).toBe(1);
-
-		localService.dispose();
 	});
 
 	it('clears stale downloaded version on idle and error', () => {
 		const updater = new MockAppUpdater();
 		const sendCapture = createSend();
-		const localService = initUpdateService(sendCapture.send, {
+		trackService(sendCapture.send, {
 			autoUpdater: updater as never,
 			isDev: false,
 		});
@@ -487,29 +484,33 @@ describe('UpdateService state transitions', () => {
 
 		updater.emit('error', new Error('net::ERR_INTERNET_DISCONNECTED'));
 		expect(sendCapture.states.at(-1)).toEqual({ phase: 'error', error: 'Update check failed: network error.' });
-
-		localService.dispose();
 	});
 });
 
 describe('UpdateService auto-check toggle (Plan 12 P3.7)', () => {
+	let fakeTimers: FakeTimers;
+
+	beforeEach(() => {
+		fakeTimers = new FakeTimers();
+		fakeTimers.install();
+	});
+
 	afterEach(() => {
-		jest.useRealTimers();
+		disposeTrackedServices();
+		fakeTimers.restore();
 	});
 
 	it('does not perform the launch check when autoCheckEnabled is false', () => {
 		const { updater, checkSpy } = createMockUpdater();
 		const { send, states } = createSend();
 
-		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: false });
+		trackService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: false });
 
 		expect(checkSpy.calls).toBe(0);
 		expect(states).toHaveLength(0);
-		service.dispose();
 	});
 
 	it('does not start the periodic loop when autoCheckEnabled is false', async () => {
-		jest.useFakeTimers({ legacyFakeTimers: true });
 		const updater = new MockAppUpdater();
 		let checkCount = 0;
 		updater.checkForUpdates = () => {
@@ -518,18 +519,15 @@ describe('UpdateService auto-check toggle (Plan 12 P3.7)', () => {
 		};
 		const { send } = createSend();
 
-		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: false });
+		trackService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: false });
 		expect(checkCount).toBe(0);
 
-		jest.advanceTimersByTime(24 * 60 * 60 * 1000);
-		await Promise.resolve();
+		fakeTimers.advance(24 * 60 * 60 * 1000);
+		await flushMicrotasks();
 		expect(checkCount).toBe(0);
-
-		service.dispose();
 	});
 
 	it('setAutoCheckEnabled(true) starts the periodic loop at runtime', async () => {
-		jest.useFakeTimers({ legacyFakeTimers: true });
 		const updater = new MockAppUpdater();
 		let checkCount = 0;
 		updater.checkForUpdates = () => {
@@ -538,21 +536,18 @@ describe('UpdateService auto-check toggle (Plan 12 P3.7)', () => {
 		};
 		const { send } = createSend();
 
-		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: false });
+		const service = trackService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: false });
 		expect(checkCount).toBe(0);
 
 		service.setAutoCheckEnabled(true);
 		expect(checkCount).toBe(0);
 
-		jest.advanceTimersByTime(24 * 60 * 60 * 1000);
-		await Promise.resolve();
+		fakeTimers.advance(24 * 60 * 60 * 1000);
+		await flushMicrotasks();
 		expect(checkCount).toBe(1);
-
-		service.dispose();
 	});
 
 	it('setAutoCheckEnabled(false) stops an in-progress periodic loop', async () => {
-		jest.useFakeTimers({ legacyFakeTimers: true });
 		const updater = new MockAppUpdater();
 		let checkCount = 0;
 		updater.checkForUpdates = () => {
@@ -561,51 +556,43 @@ describe('UpdateService auto-check toggle (Plan 12 P3.7)', () => {
 		};
 		const { send } = createSend();
 
-		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: true });
+		const service = trackService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: true });
 		expect(checkCount).toBe(1);
 
-		await Promise.resolve();
-		await Promise.resolve();
-		await Promise.resolve();
+		await flushMicrotasks();
 
 		service.setAutoCheckEnabled(false);
 
-		jest.advanceTimersByTime(24 * 60 * 60 * 1000);
-		await Promise.resolve();
+		fakeTimers.advance(24 * 60 * 60 * 1000);
+		await flushMicrotasks();
 		expect(checkCount).toBe(1);
-
-		service.dispose();
 	});
 
-	it('manual check() still works while auto-check is disabled', async () => {
+	it('manual check() still works while auto-check is disabled', () => {
 		const { updater, checkSpy } = createMockUpdater();
 		const { send } = createSend();
 
-		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: false });
+		const service = trackService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: false });
 		expect(checkSpy.calls).toBe(0);
 
 		service.check();
 		expect(checkSpy.calls).toBe(1);
-
-		service.dispose();
 	});
 
 	it('is a no-op to disable twice in a row (does not throw or double-clear)', () => {
 		const { updater } = createMockUpdater();
 		const { send } = createSend();
 
-		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: false });
+		const service = trackService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: false });
 		service.setAutoCheckEnabled(false);
 		service.setAutoCheckEnabled(false);
-
-		service.dispose();
 	});
 
 	it('keeps updater listeners after disabling and re-enabling auto-check', () => {
 		const { updater } = createMockUpdater();
 		const { send, states } = createSend();
 
-		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: true });
+		const service = trackService(send, { autoUpdater: updater as never, isDev: false, autoCheckEnabled: true });
 		service.setAutoCheckEnabled(false);
 		service.setAutoCheckEnabled(true);
 
@@ -617,46 +604,42 @@ describe('UpdateService auto-check toggle (Plan 12 P3.7)', () => {
 
 		updater.emit('error', new Error('net::ERR_INTERNET_DISCONNECTED'));
 		expect(states.at(-1)).toEqual({ phase: 'error', error: 'Update check failed: network error.' });
-
-		service.dispose();
 	});
 });
 
 describe('UpdateService error handling', () => {
+	afterEach(() => {
+		disposeTrackedServices();
+	});
+
 	it('reports a user-friendly message for signature errors', () => {
 		const { updater } = createMockUpdater();
 		const { send, states } = createSend();
-		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false });
+		trackService(send, { autoUpdater: updater as never, isDev: false });
 
 		updater.emit('error', new Error('Code signature verification failed'));
 		expect(states.at(-1)?.phase).toBe('error');
 		expect(states.at(-1)?.error).toContain('not signed');
-
-		service.dispose();
 	});
 
 	it('reports a user-friendly message for network errors', () => {
 		const { updater } = createMockUpdater();
 		const { send, states } = createSend();
-		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false });
+		trackService(send, { autoUpdater: updater as never, isDev: false });
 
 		updater.emit('error', new Error('net::ERR_INTERNET_DISCONNECTED'));
 		expect(states.at(-1)?.phase).toBe('error');
 		expect(states.at(-1)?.error).toBe('Update check failed: network error.');
-
-		service.dispose();
 	});
 
 	it('does not leak raw error details for generic failures', () => {
 		const { updater } = createMockUpdater();
 		const { send, states } = createSend();
-		const service = initUpdateService(send, { autoUpdater: updater as never, isDev: false });
+		trackService(send, { autoUpdater: updater as never, isDev: false });
 
 		updater.emit('error', new Error('internal C:\\Users\\secret\\path leaked'));
 		expect(states.at(-1)?.phase).toBe('error');
 		expect(states.at(-1)?.error).toBe('Update check failed.');
 		expect(states.at(-1)?.error).not.toContain('secret');
-
-		service.dispose();
 	});
 });

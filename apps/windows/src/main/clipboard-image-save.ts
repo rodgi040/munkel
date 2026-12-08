@@ -53,7 +53,6 @@ export const MAX_CLIPBOARD_PIXELS = 8 * 2048 * 2048;
 export interface SaveClipboardImageDeps {
 	ensureDir(): Promise<string>;
 	resetDir?(expectedDir?: string): void;
-	onDirUsed?(dir: string): void;
 	join(...parts: string[]): string;
 	writeFile(path: string, data: Uint8Array): Promise<void>;
 	uniqueSuffix?(): string;
@@ -86,7 +85,6 @@ export async function saveClipboardImageToTemp(
 	const attempt = async (): Promise<string> => {
 		const dir = await deps.ensureDir();
 		lastDir = dir;
-		deps.onDirUsed?.(dir);
 		const tempPath = deps.join(dir, filename);
 		await deps.writeFile(tempPath, bytes);
 		return tempPath;

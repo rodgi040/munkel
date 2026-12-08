@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -18,9 +19,19 @@ const cliPath = fileURLToPath(new URL("../src/munkel.ts", import.meta.url))
 
 let stopFakeApp: (() => void) | undefined
 const tempDirs: string[] = []
+const fakeAppPidFiles: string[] = []
 afterEach(async () => {
   stopFakeApp?.()
   stopFakeApp = undefined
+  for (const pidFile of fakeAppPidFiles.splice(0)) {
+    try {
+      const pid = Number(readFileSync(pidFile, "utf8").trim())
+      if (Number.isInteger(pid) && pid > 0) {
+        process.kill(pid)
+      }
+    } catch {
+    }
+  }
   for (const dir of tempDirs.splice(0)) {
     await rm(dir, { recursive: true, force: true })
   }
@@ -176,48 +187,18 @@ test("custom socket with no app yields a helpful error (no auto-launch)", async 
 })
 
 test("auto-launches the app when its socket is down", async () => {
-  const socketPath = join(
-    tmpdir(),
-    `munkel-launch-${process.pid}-${Math.random().toString(36).slice(2)}.sock`,
-  )
-  // Stands in for `open -b dev.uq.munkel` / `munkel.exe`: backgrounds a fake
-  // app that binds the socket a moment later, so the CLI exercises its launch
-  // + wait + retry. The launcher detaches itself via Bun.spawn({detached:true})
-  // so MUNKEL_LAUNCH_CMD returns immediately on every platform — POSIX `&` is
-  // not portable to `cmd /c` on Windows.
-  const launcher = join(
-    tmpdir(),
-    `munkel-launcher-${process.pid}-${Math.random().toString(36).slice(2)}.ts`,
-  )
-  await Bun.write(
-    launcher,
-    [
-      "const child = Bun.spawn({",
-      "  cmd: ['bun', process.argv[2], process.argv[3]],",
-      "  stdout: 'ignore',",
-      "  stderr: 'ignore',",
-      "  detached: true,",
-      "})",
-      "child.unref()",
-      // The fake-app body is the original launcher script; the child runs it
-      // detached so the parent can return and the CLI's launch command exits.
-      "const path = require('node:path')",
-      "const fs = require('node:fs')",
-      "const realLauncher = path.join(path.dirname(process.argv[2]), 'fake-app.ts')",
-      // The first argv after this script is the launcher marker; replace it
-      // with a fixed fake-app body the child runs directly. Simpler: write the
-      // fake-app body into a sibling file and point the child at it.",
-      "",
-    ].join("\n"),
-  )
-
-  const fakeAppPath = join(
-    tmpdir(),
-    `munkel-fake-app-${process.pid}-${Math.random().toString(36).slice(2)}.ts`,
-  )
+  const dir = await mkdtemp(join(tmpdir(), "munkel-cli-launch-"))
+  tempDirs.push(dir)
+  const socketPath = join(dir, "control.sock")
+  const pidFile = join(dir, "fake-app.pid")
+  fakeAppPidFiles.push(pidFile)
+  const launcher = join(dir, "launcher.ts")
+  const fakeAppPath = join(dir, "fake-app.ts")
   await Bun.write(
     fakeAppPath,
     [
+      "import { writeFileSync } from 'node:fs'",
+      "writeFileSync(process.argv[3], String(process.pid))",
       "const server = Bun.listen({",
       "  unix: process.argv[2],",
       "  socket: {",
@@ -230,12 +211,11 @@ test("auto-launches the app when its socket is down", async () => {
       "setTimeout(() => server.stop(true), 5000)",
     ].join("\n"),
   )
-  // Replace the body we wrote above with one that spawns fakeAppPath detached.
   await Bun.write(
     launcher,
     [
       "const child = Bun.spawn({",
-      "  cmd: ['bun', process.argv[2], process.argv[3]],",
+      "  cmd: ['bun', process.argv[2], process.argv[3], process.argv[4]],",
       "  stdout: 'ignore',",
       "  stderr: 'ignore',",
       "  detached: true,",
@@ -248,7 +228,7 @@ test("auto-launches the app when its socket is down", async () => {
     env: {
       ...process.env,
       MUNKEL_SOCKET: socketPath,
-      MUNKEL_LAUNCH_CMD: `bun ${launcher} ${fakeAppPath} ${socketPath}`,
+      MUNKEL_LAUNCH_CMD: `bun ${launcher} ${fakeAppPath} ${socketPath} ${pidFile}`,
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -581,12 +561,16 @@ test("waitForTransport probes pipe server brought up by launchApp", async () => 
       : join(dir, "control.sock")
   const launcherPath = join(dir, "launcher.ts")
   const fakeAppPath = join(dir, "fake-app.ts")
+  const pidFile = join(dir, "fake-app.pid")
+  fakeAppPidFiles.push(pidFile)
   const transportUrl = new URL("../../../packages/shared-wire/src/transport.ts", import.meta.url).href
 
   await Bun.write(
     fakeAppPath,
     [
+      "import { writeFileSync } from 'node:fs'",
       `import { createControlServer } from ${JSON.stringify(transportUrl)}`,
+      "writeFileSync(process.argv[3], String(process.pid))",
       "let server",
       "server = await createControlServer(process.argv[2], async () => {",
       "  setImmediate(() => { void server.close().then(() => process.exit(0)) })",
@@ -599,7 +583,7 @@ test("waitForTransport probes pipe server brought up by launchApp", async () => 
     launcherPath,
     [
       "const child = Bun.spawn({",
-      "  cmd: ['bun', process.argv[2], process.argv[3]],",
+      "  cmd: ['bun', process.argv[2], process.argv[3], process.argv[4]],",
       "  stdout: 'ignore',",
       "  stderr: 'ignore',",
       "  detached: true,",
@@ -611,7 +595,7 @@ test("waitForTransport probes pipe server brought up by launchApp", async () => 
   const env = { ...process.env }
   delete env.MUNKEL_SOCKET
   env.MUNKEL_PIPE = pipePath
-  env.MUNKEL_LAUNCH_CMD = `bun ${launcherPath} ${fakeAppPath} ${pipePath}`
+  env.MUNKEL_LAUNCH_CMD = `bun ${launcherPath} ${fakeAppPath} ${pipePath} ${pidFile}`
 
   const proc = Bun.spawn(["bun", cliPath, "channels"], {
     env,
@@ -637,14 +621,18 @@ test.if(process.platform === "win32")(
     const pipePath = `\\\\.\\pipe\\munkel-cli-coldstart-${process.pid}-${Math.random().toString(36).slice(2)}`
     const launcherPath = join(dir, "launcher.ts")
     const fakeAppPath = join(dir, "fake-app.ts")
+    const pidFile = join(dir, "fake-app.pid")
+    fakeAppPidFiles.push(pidFile)
     const transportUrl = new URL("../../../packages/shared-wire/src/transport.ts", import.meta.url).href
     const controlUrl = new URL("../../../packages/shared-wire/src/control.ts", import.meta.url).href
 
     await Bun.write(
       fakeAppPath,
       [
+        "import { writeFileSync } from 'node:fs'",
         `import { createControlServer } from ${JSON.stringify(transportUrl)}`,
         `import { writeControlPipeName } from ${JSON.stringify(controlUrl)}`,
+        "writeFileSync(process.argv[3], String(process.pid))",
         "let server",
         "server = await createControlServer(process.argv[2], async () => {",
         "  setImmediate(() => { void server.close().then(() => process.exit(0)) })",
@@ -658,7 +646,7 @@ test.if(process.platform === "win32")(
       launcherPath,
       [
         "const child = Bun.spawn({",
-        "  cmd: ['bun', process.argv[2], process.argv[3]],",
+        "  cmd: ['bun', process.argv[2], process.argv[3], process.argv[4]],",
         "  stdout: 'ignore',",
         "  stderr: 'ignore',",
         "  detached: true,",
@@ -671,7 +659,7 @@ test.if(process.platform === "win32")(
     delete env.MUNKEL_SOCKET
     delete env.MUNKEL_PIPE
     env.LOCALAPPDATA = dir
-    env.MUNKEL_LAUNCH_CMD = `bun ${launcherPath} ${fakeAppPath} ${pipePath}`
+    env.MUNKEL_LAUNCH_CMD = `bun ${launcherPath} ${fakeAppPath} ${pipePath} ${pidFile}`
 
     const proc = Bun.spawn(["bun", cliPath, "channels"], {
       env,

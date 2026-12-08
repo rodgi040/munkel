@@ -171,6 +171,7 @@ export class GitHubDeviceAuth {
 		try {
 			const response = await this.fetchImpl(sizedUrl.toString(), {
 				cache: 'no-store',
+				redirect: 'error',
 				headers: {
 					'User-Agent': 'munkel',
 				},
@@ -187,6 +188,33 @@ export class GitHubDeviceAuth {
 				if (Number.isFinite(declared) && declared > MAX_AVATAR_RESPONSE_BYTES) {
 					throw new GitHubAuthErrorResponse('malformed');
 				}
+			}
+
+			if (response.body) {
+				const reader = response.body.getReader();
+				const chunks: Uint8Array[] = [];
+				let totalBytes = 0;
+				try {
+					while (true) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						totalBytes += value.byteLength;
+						if (totalBytes > MAX_AVATAR_RESPONSE_BYTES) {
+							controller.abort();
+							throw new GitHubAuthErrorResponse('malformed');
+						}
+						chunks.push(value);
+					}
+				} finally {
+					reader.releaseLock();
+				}
+				const combined = new Uint8Array(totalBytes);
+				let offset = 0;
+				for (const chunk of chunks) {
+					combined.set(chunk, offset);
+					offset += chunk.byteLength;
+				}
+				return combined;
 			}
 
 			const bytes = await response.arrayBuffer();

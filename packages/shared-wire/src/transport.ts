@@ -19,18 +19,30 @@ export interface ControlServer {
   close(): Promise<void>;
 }
 
+export interface ControlServerOptions {
+  idleTimeoutMs?: number;
+}
+
 export function createControlServer(
   pipeName: string,
   handler: (request: ControlRequest) => Promise<ControlResponse>,
+  options?: ControlServerOptions,
 ): Promise<ControlServer> {
+  const idleTimeoutMs = options?.idleTimeoutMs ?? 10_000;
   return new Promise((resolve, reject) => {
     const server = net.createServer((socket) => {
       let buffer = '';
       let handled = false;
       socket.setEncoding('utf8');
+      socket.setTimeout(idleTimeoutMs, () => {
+        if (!handled) {
+          socket.destroy();
+        }
+      });
 
       const rejectOversized = () => {
         handled = true;
+        socket.setTimeout(0);
         buffer = '';
         socket.pause();
         const errResp: ControlResponse = {
@@ -64,6 +76,7 @@ export function createControlServer(
         }
 
         handled = true;
+        socket.setTimeout(0);
         buffer = '';
         const line = rawLine.trim();
 

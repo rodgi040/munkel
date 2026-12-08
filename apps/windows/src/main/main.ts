@@ -1,4 +1,4 @@
-import { app, ipcMain, BrowserWindow, IpcMainInvokeEvent, Tray, globalShortcut, safeStorage, dialog, screen, shell } from 'electron';
+import { app, ipcMain, BrowserWindow, session, Tray, Menu, nativeImage, clipboard, globalShortcut, safeStorage, dialog, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createMenuWindow, showMenuWindow, toggleMenuWindow } from './menu-window';
@@ -29,7 +29,6 @@ import {
 	type HoverCopyWindowLike,
 } from './hover-copy-shortcut';
 import { registerPaletteHotkey, rebindPaletteHotkey } from './palette-hotkey';
-import { DEFAULT_PALETTE_HOTKEY } from '../shared/accelerator';
 import { IdentityStore } from './identity-store';
 import { createSafeStorageCodec } from './safe-storage-codec';
 import { applyLaunchAtLogin, setLaunchAtLoginPreference } from './login-item';
@@ -37,6 +36,8 @@ import { applyContentProtection } from './content-protection';
 import { deriveGroupKeys } from '@munkel/shared-wire/crypto';
 import { AppState } from './session-store';
 import { registerSessionHandlers } from './session-handlers';
+import { registerWindowHandlers } from './window-handlers';
+import { installRendererCsp } from './window-security';
 import { GitHubLoginService } from './github-login';
 import { PresenceMonitor } from './presence-monitor';
 import { ElectronIdleTimeSource } from './electron-idle-source';
@@ -46,8 +47,10 @@ import { generatePipeName, getControlPipePath, writeControlPipeName } from '@mun
 import { broadcastStateUpdate } from './broadcast-state';
 import { isDismissSuppressed, isGitHubLoginActive } from './menu-dismiss';
 import { initUpdateService } from './update-service';
-import type { DisplayInfo, NotchMessage, UpdateState } from '../shared/types';
-import { IPC_CHANNELS, PUSH_CHANNELS } from '../shared/ipc-channels';
+import { whenWindowReady } from './window-ready';
+import { showNotchMessage, type NotchDispatchDeps } from './notch-dispatch';
+import type { NotchMessage, UpdateState } from '../shared/types';
+import { PUSH_CHANNELS } from '../shared/ipc-channels';
 
 const startupT0 = Date.now();
 function startupMark(label: string): void {
@@ -95,6 +98,17 @@ let githubLoginActive = false;
 const isDev = !app.isPackaged;
 const allowFakeInjector = process.env.NODE_ENV === 'development' && !app.isPackaged;
 
+const notchWindowDeps = {
+	screen,
+	createWindow: (options: Electron.BrowserWindowConstructorOptions) => new BrowserWindow(options),
+};
+const paletteWindowDeps = notchWindowDeps;
+const trayDeps = {
+	nativeImage,
+	createTray: (icon: Electron.NativeImage) => new Tray(icon),
+	buildMenuFromTemplate: (template: Electron.MenuItemConstructorOptions[]) => Menu.buildFromTemplate(template),
+};
+
 let reapplyPersistedContentProtection: () => void = () => {};
 
 function makeMenuWindow(): BrowserWindow {
@@ -120,7 +134,7 @@ function ensureMenuWindow(): BrowserWindow {
 
 function ensureNotchWindow(): BrowserWindow {
 	if (!notchWindow || notchWindow.isDestroyed()) {
-		notchWindow = createNotchWindow(() => activeAppState?.getPreferredDisplayId() ?? null);
+		notchWindow = createNotchWindow(() => activeAppState?.getPreferredDisplayId() ?? null, notchWindowDeps);
 		startupMark('window.notch.created');
 		reapplyPersistedContentProtection();
 	}
@@ -129,77 +143,16 @@ function ensureNotchWindow(): BrowserWindow {
 
 function ensurePaletteWindow(): BrowserWindow {
 	if (!paletteWindow || paletteWindow.isDestroyed()) {
-		paletteWindow = createPaletteWindow(() => activeAppState?.getPreferredDisplayId() ?? null);
+		paletteWindow = createPaletteWindow(() => activeAppState?.getPreferredDisplayId() ?? null, paletteWindowDeps);
 		startupMark('window.palette.created');
 		reapplyPersistedContentProtection();
 	}
 	return paletteWindow;
 }
 
-function whenWindowReady(win: BrowserWindow, run: () => void): void {
-	if (win.isDestroyed()) return;
-	if (win.webContents.isLoading()) {
-		const onFinish = () => {
-			cleanup();
-			if (!win.isDestroyed()) run();
-		};
-		const onFail = (
-			_event: Electron.Event,
-			errorCode: number,
-			errorDescription: string,
-			_validatedURL: string,
-			isMainFrame: boolean,
-		) => {
-			if (!isMainFrame) return;
-			cleanup();
-			console.error(`[munkel] window failed to load (${errorCode}): ${errorDescription}`);
-		};
-		const onDestroyed = () => {
-			cleanup();
-		};
-		const cleanup = () => {
-			win.webContents.removeListener('did-finish-load', onFinish);
-			win.webContents.removeListener('did-fail-load', onFail);
-			win.webContents.removeListener('destroyed', onDestroyed);
-		};
-		win.webContents.once('did-finish-load', onFinish);
-		win.webContents.on('did-fail-load', onFail);
-		win.webContents.once('destroyed', onDestroyed);
-		return;
-	}
-	run();
-}
-
 app.on('second-instance', () => {
 	showMenuWindow(ensureMenuWindow());
 });
-
-function isMenuSender(sender: Electron.WebContents): boolean {
-	return menuWindow !== null && BrowserWindow.fromWebContents(sender) === menuWindow;
-}
-
-function isNotchSender(sender: Electron.WebContents): boolean {
-	return notchWindow !== null && BrowserWindow.fromWebContents(sender) === notchWindow;
-}
-
-function isPaletteSender(sender: Electron.WebContents): boolean {
-	return paletteWindow !== null && BrowserWindow.fromWebContents(sender) === paletteWindow;
-}
-
-function parseSafeExternalUrl(raw: unknown): string | null {
-	if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return null;
-	if (/[\u0000-\u001f\u007f\s]/.test(raw) || raw.includes('\\\\')) return null;
-	let parsed: URL;
-	try {
-		parsed = new URL(raw);
-	} catch {
-		return null;
-	}
-	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-	if (parsed.username || parsed.password) return null;
-	if (!parsed.hostname || parsed.hostname.startsWith('\\')) return null;
-	return parsed.href;
-}
 
 function togglePalette() {
 	const win = ensurePaletteWindow();
@@ -207,7 +160,7 @@ function togglePalette() {
 		hidePalette(win);
 	} else {
 		whenWindowReady(win, () => {
-			positionPaletteWindow(win, activeAppState?.getPreferredDisplayId() ?? null);
+			positionPaletteWindow(win, activeAppState?.getPreferredDisplayId() ?? null, paletteWindowDeps);
 			showPalette(win);
 		});
 	}
@@ -221,20 +174,16 @@ function broadcastState(update: ReturnType<AppState['getState']>): void {
 	});
 }
 
-function showNotchMessage(message: NotchMessage, opts?: { silent?: boolean }): void {
-	const win = ensureNotchWindow();
-	if (message.silent) {
-		whenWindowReady(win, () => {
-			win.webContents.send(PUSH_CHANNELS.NOTCH_MESSAGE, message);
-		});
-		return;
-	}
-	const payload: NotchMessage = { ...message, silent: opts?.silent ?? false };
-	whenWindowReady(win, () => {
-		updateNotch(win, payload);
-		showNotch(win);
-		win.webContents.send(PUSH_CHANNELS.NOTCH_MESSAGE, payload);
-	});
+const notchDispatchDeps: NotchDispatchDeps = {
+	ensureNotchWindow,
+	whenWindowReady,
+	updateNotch,
+	showNotch,
+	sendNotchMessage: (win, data) => win.webContents.send(PUSH_CHANNELS.NOTCH_MESSAGE, data),
+};
+
+function dispatchNotchMessage(message: NotchMessage, opts?: { silent?: boolean }): void {
+	showNotchMessage(message, notchDispatchDeps, opts);
 }
 
 function relayError(message: string): void {
@@ -248,16 +197,17 @@ function pushGitHubLoginState(state: import('../shared/types').GitHubLoginState)
 }
 
 function pushUpdateState(state: UpdateState): void {
-	setTrayUpdateBadge(tray, state.phase);
+	setTrayUpdateBadge(tray, state.phase, trayDeps);
 	menuWindow?.webContents.send(PUSH_CHANNELS.UPDATE_STATE, state);
 	paletteWindow?.webContents.send(PUSH_CHANNELS.UPDATE_STATE, state);
 }
 
 app.whenReady().then(async () => {
 	startupMark('whenReady');
+	installRendererCsp(session.defaultSession, process.env.VITE_DEV_SERVER_URL);
 
 	if (allowFakeInjector) {
-		fakeNotchInjector = createFakeNotchInjector({ inject: showNotchMessage });
+		fakeNotchInjector = createFakeNotchInjector({ inject: dispatchNotchMessage });
 	}
 
 	try {
@@ -266,7 +216,7 @@ app.whenReady().then(async () => {
 			showPalette: () => {
 				const win = ensurePaletteWindow();
 				whenWindowReady(win, () => {
-					positionPaletteWindow(win, activeAppState?.getPreferredDisplayId() ?? null);
+					positionPaletteWindow(win, activeAppState?.getPreferredDisplayId() ?? null, paletteWindowDeps);
 					showPalette(win);
 				});
 			},
@@ -282,7 +232,7 @@ app.whenReady().then(async () => {
 						fakeNotchInjectorRunning: () => fakeNotchInjector?.isRunning() ?? false,
 					}
 				: {}),
-		});
+		}, trayDeps);
 		startupMark('tray');
 	} catch (err) {
 		console.error('[munkel] failed to create tray icon:', err);
@@ -311,7 +261,7 @@ app.whenReady().then(async () => {
 		identityStore,
 		broadcastState,
 		(message) =>
-			showNotchMessage(message, {
+			dispatchNotchMessage(message, {
 				silent: message.isOwn ? message.silent : presenceMonitor?.effectiveStatus !== 'online',
 			}),
 		relayError,
@@ -321,10 +271,10 @@ app.whenReady().then(async () => {
 	const repositionWindowsForDisplay = () => {
 		const preferredDisplayId = appState.getPreferredDisplayId();
 		if (notchWindow && !notchWindow.isDestroyed()) {
-			repositionNotchWindow(notchWindow, preferredDisplayId);
+			repositionNotchWindow(notchWindow, preferredDisplayId, notchWindowDeps);
 		}
 		if (paletteWindow && !paletteWindow.isDestroyed()) {
-			positionPaletteWindow(paletteWindow, preferredDisplayId);
+			positionPaletteWindow(paletteWindow, preferredDisplayId, paletteWindowDeps);
 		}
 	};
 	repositionWindowsForDisplay();
@@ -367,218 +317,113 @@ app.whenReady().then(async () => {
 			getMenuWindow: () => menuWindow,
 			getPaletteWindow: () => paletteWindow,
 			getNotchWindow: () => notchWindow,
+			fromWebContents: (sender) => BrowserWindow.fromWebContents(sender),
 		},
+		ipcMain,
+		app,
+		dialog,
+		clipboard,
 	});
 
 	updateService = initUpdateService(pushUpdateState, { isDev, autoCheckEnabled: persisted.autoUpdateCheck });
 
-	ipcMain.handle(IPC_CHANNELS.HIDE_WINDOW, (event: IpcMainInvokeEvent) => {
-		BrowserWindow.fromWebContents(event.sender)?.hide();
-	});
-	ipcMain.handle(IPC_CHANNELS.SHOW_PALETTE, (event: IpcMainInvokeEvent) => {
-		if (!isMenuSender(event.sender)) return;
-		const win = ensurePaletteWindow();
-		whenWindowReady(win, () => {
-			positionPaletteWindow(win, appState.getPreferredDisplayId());
-			showPalette(win);
-		});
-	});
-	ipcMain.handle(IPC_CHANNELS.QUIT_APP, (event: IpcMainInvokeEvent) => {
-		if (!isMenuSender(event.sender)) return;
-		app.quit();
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_BEGIN_REPLY, (event) => {
-		if (!isNotchSender(event.sender)) return;
-		focusNotchForReply(notchWindow);
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_END_REPLY, (event) => {
-		if (!isNotchSender(event.sender)) return;
-		unfocusNotchAfterReply(notchWindow);
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_INTERACTIVE, (event, interactive: boolean) => {
-		if (!isNotchSender(event.sender)) return;
-		setNotchInteractive(!!interactive);
-		syncNotchMouseInteractiveState(notchWindow);
-		handleNotchSetInteractive(hoverCopyController, !!interactive);
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_EMPTY, (event) => {
-		if (!isNotchSender(event.sender)) return;
-		requestNotchHide(notchWindow);
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_RESIZE, (event, contentHeight: number) => {
-		if (!isNotchSender(event.sender)) return;
-		resizeNotchToContent(notchWindow, contentHeight);
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_HOVER_COPY, (event, active: boolean) => {
-		if (!isNotchSender(event.sender)) {
-			console.warn('[munkel] rejected notch-set-hover-copy from non-notch sender');
-			return false;
-		}
-		return hoverCopyController?.setActive(!!active) ?? false;
-	});
-	ipcMain.handle(IPC_CHANNELS.OPEN_EXTERNAL_URL, async (event: IpcMainInvokeEvent, rawUrl: unknown) => {
-		if (!isNotchSender(event.sender) && !isMenuSender(event.sender)) {
-			console.warn('[munkel] rejected open-external-url from unauthorized sender');
-			return false;
-		}
-		const safeHref = parseSafeExternalUrl(rawUrl);
-		if (!safeHref) {
-			console.warn('[munkel] rejected unsafe external URL');
-			return false;
-		}
-		try {
-			await shell.openExternal(safeHref);
-			return true;
-		} catch (err) {
-			console.error('[munkel] shell.openExternal failed:', err);
-			return false;
-		}
-	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_PREVIEW_ACTIVE, (event, active: boolean) => {
-		if (!isNotchSender(event.sender)) return;
-		setPreviewActive(!!active);
-		try {
-			setNotchPreviewActive(notchWindow, !!active);
-		} finally {
+	registerWindowHandlers({
+		windows: {
+			getMenuWindow: () => menuWindow,
+			getPaletteWindow: () => paletteWindow,
+			getNotchWindow: () => notchWindow,
+			fromWebContents: (sender) => BrowserWindow.fromWebContents(sender),
+		},
+		ipcMain,
+		isDev,
+		showPalette: () => {
+			const win = ensurePaletteWindow();
+			whenWindowReady(win, () => {
+				positionPaletteWindow(win, appState.getPreferredDisplayId(), paletteWindowDeps);
+				showPalette(win);
+			});
+		},
+		quitApp: () => app.quit(),
+		focusNotchForReply: () => focusNotchForReply(notchWindow),
+		unfocusNotchAfterReply: () => unfocusNotchAfterReply(notchWindow),
+		setNotchInteractive: (interactive) => {
+			setNotchInteractive(interactive);
 			syncNotchMouseInteractiveState(notchWindow);
-		}
-	});
-	ipcMain.handle(IPC_CHANNELS.START_GITHUB_LOGIN, async (event: IpcMainInvokeEvent) => {
-		if (!isMenuSender(event.sender)) return;
-		githubLoginService.startGitHubLogin();
-	});
-	ipcMain.handle(IPC_CHANNELS.CANCEL_GITHUB_LOGIN, async (event: IpcMainInvokeEvent) => {
-		if (!isMenuSender(event.sender)) return;
-		githubLoginService.cancelGitHubLogin();
-	});
-	ipcMain.handle(IPC_CHANNELS.CHECK_FOR_UPDATES, async (event: IpcMainInvokeEvent) => {
-		if (!isMenuSender(event.sender)) return { ok: false };
-		return updateService?.check() ?? { ok: false };
-	});
-	ipcMain.handle(IPC_CHANNELS.INSTALL_UPDATE, async (event: IpcMainInvokeEvent) => {
-		if (!isMenuSender(event.sender)) return { ok: false };
-		return updateService?.install() ?? { ok: false };
-	});
-	ipcMain.handle(IPC_CHANNELS.CONFIRM_INSTALL_UPDATE, async (event: IpcMainInvokeEvent) => {
-		if (!isMenuSender(event.sender)) return { ok: false };
-		return updateService?.confirmInstall() ?? { ok: false };
-	});
-	ipcMain.handle(IPC_CHANNELS.CANCEL_INSTALL_UPDATE, async (event: IpcMainInvokeEvent) => {
-		if (!isMenuSender(event.sender)) return { ok: false };
-		return updateService?.cancelInstall() ?? { ok: false };
-	});
-	ipcMain.handle(IPC_CHANNELS.GET_LAUNCH_AT_LOGIN, (event) => {
-		if (!isMenuSender(event.sender)) return false;
-		return identityStore.load().launchAtLogin;
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_LAUNCH_AT_LOGIN, (event, enabled: boolean) => {
-		if (!isMenuSender(event.sender)) return false;
-		return setLaunchAtLoginPreference(app, identityStore, enabled);
-	});
-	ipcMain.handle(IPC_CHANNELS.GET_AUTO_UPDATE_CHECK, (event) => {
-		if (!isMenuSender(event.sender)) return true;
-		return identityStore.load().autoUpdateCheck;
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_AUTO_UPDATE_CHECK, (event, enabled: boolean) => {
-		if (!isMenuSender(event.sender)) return false;
-		const value = !!enabled;
-		identityStore.patch({ autoUpdateCheck: value });
-		updateService?.setAutoCheckEnabled(value);
-		return true;
-	});
-	ipcMain.handle(IPC_CHANNELS.GET_LAST_PALETTE_TARGET, (event) => {
-		if (!isPaletteSender(event.sender)) return { channel: null, member: null };
-		const state = identityStore.load();
-		return { channel: state.lastPaletteChannel, member: state.lastPaletteMember };
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_LAST_PALETTE_TARGET, (event, target: unknown) => {
-		if (!isPaletteSender(event.sender)) {
-			console.warn('[munkel] rejected set-last-palette-target from non-palette sender');
-			return;
-		}
-		identityStore.setLastPaletteTarget(target);
-	});
-	ipcMain.handle(IPC_CHANNELS.GET_PALETTE_HOTKEY, (event) => {
-		if (!isMenuSender(event.sender)) return DEFAULT_PALETTE_HOTKEY;
-		return currentPaletteHotkey;
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_PALETTE_HOTKEY, (event, accelerator: unknown) => {
-		if (!isMenuSender(event.sender)) {
-			console.warn('[munkel] rejected set-palette-hotkey from non-menu sender');
-			return { ok: false, accelerator: currentPaletteHotkey, error: 'registration-failed' };
-		}
-		const result = rebindPaletteHotkey(globalShortcut, currentPaletteHotkey, accelerator, togglePalette);
-		currentPaletteHotkey = result.accelerator;
-		if (result.accelerator !== null) identityStore.patch({ paletteHotkey: result.accelerator });
-		return result;
-	});
-
-	ipcMain.handle(IPC_CHANNELS.GET_IS_DEV, () => isDev);
-
-	ipcMain.handle(IPC_CHANNELS.GET_ALLOW_IN_SCREENSHOTS, (event) => {
-		if (!isDev) return false;
-		if (!isMenuSender(event.sender)) return false;
-		return identityStore.load().allowInScreenshots;
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_ALLOW_IN_SCREENSHOTS, (event, enabled: boolean) => {
-		if (!isDev) return false;
-		if (!isMenuSender(event.sender)) {
-			console.warn('[munkel] rejected set-allow-in-screenshots from non-menu sender');
-			return false;
-		}
-		const value = !!enabled;
-		identityStore.patch({ allowInScreenshots: value });
-		applyContentProtection([menuWindow, notchWindow, paletteWindow], value);
-		return true;
-	});
-
-	ipcMain.handle(IPC_CHANNELS.GET_SHOW_OWN_MESSAGES, (event: IpcMainInvokeEvent) => {
-		if (!isMenuSender(event.sender)) return true;
-		return appState.getShowOwnNotchMessages();
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_SHOW_OWN_MESSAGES, (event: IpcMainInvokeEvent, enabled: unknown) => {
-		if (!isMenuSender(event.sender)) {
-			console.warn('[munkel] rejected set-show-own-messages from non-menu sender');
-			return false;
-		}
-		appState.setShowOwnNotchMessages(Boolean(enabled));
-		return true;
-	});
-	ipcMain.handle(IPC_CHANNELS.GET_DISPLAYS, (event: IpcMainInvokeEvent): DisplayInfo[] => {
-		if (!isMenuSender(event.sender)) return [];
-		const primaryId = screen.getPrimaryDisplay().id;
-		return screen.getAllDisplays().map((display, index) => ({
-			id: display.id,
-			label: display.label && display.label.trim().length > 0 ? display.label : `Display ${index + 1}`,
-			isPrimary: display.id === primaryId,
-		}));
-	});
-	ipcMain.handle(IPC_CHANNELS.GET_PREFERRED_DISPLAY, (event: IpcMainInvokeEvent): number | null => {
-		if (!isMenuSender(event.sender)) return null;
-		return appState.getPreferredDisplayId();
-	});
-	ipcMain.handle(IPC_CHANNELS.SET_PREFERRED_DISPLAY, (event: IpcMainInvokeEvent, displayId: unknown): boolean => {
-		if (!isMenuSender(event.sender)) {
-			console.warn('[munkel] rejected set-preferred-display from non-menu sender');
-			return false;
-		}
-		if (displayId !== null && (typeof displayId !== 'number' || !Number.isFinite(displayId))) {
-			return false;
-		}
-		appState.setPreferredDisplayId(displayId);
-		repositionWindowsForDisplay();
-		return true;
-	});
-	ipcMain.handle(IPC_CHANNELS.SHOW_ABOUT, (event: IpcMainInvokeEvent) => {
-		if (!isMenuSender(event.sender)) return;
-		menuWindow?.hide();
-		void dialog.showMessageBox({
-			type: 'info',
-			title: 'About Munkel',
-			message: `Munkel ${app.getVersion()}`,
-			detail: 'Ephemeral, end-to-end encrypted messages between friends.\n\nLicense: MIT\nhttps://github.com/limehq/munkel',
-			buttons: ['OK'],
-		});
+			handleNotchSetInteractive(hoverCopyController, interactive);
+		},
+		requestNotchHide: () => requestNotchHide(notchWindow),
+		resizeNotchToContent: (contentHeight) => resizeNotchToContent(notchWindow, contentHeight),
+		setHoverCopyActive: (active) => hoverCopyController?.setActive(active) ?? false,
+		setNotchPreviewActive: (active) => {
+			setPreviewActive(active);
+			try {
+				setNotchPreviewActive(notchWindow, active, notchWindowDeps);
+			} finally {
+				syncNotchMouseInteractiveState(notchWindow);
+			}
+		},
+		openExternal: (url) => shell.openExternal(url),
+		startGitHubLogin: () => githubLoginService.startGitHubLogin(),
+		cancelGitHubLogin: () => githubLoginService.cancelGitHubLogin(),
+		checkForUpdates: () => updateService?.check() ?? { ok: false },
+		installUpdate: () => updateService?.install() ?? { ok: false },
+		confirmInstallUpdate: () => updateService?.confirmInstall() ?? { ok: false },
+		cancelInstallUpdate: () => updateService?.cancelInstall() ?? { ok: false },
+		getLaunchAtLogin: () => identityStore.load().launchAtLogin,
+		setLaunchAtLogin: (enabled) => setLaunchAtLoginPreference(app, identityStore, enabled),
+		getAutoUpdateCheck: () => identityStore.load().autoUpdateCheck,
+		setAutoUpdateCheck: (enabled) => {
+			identityStore.patch({ autoUpdateCheck: enabled });
+			updateService?.setAutoCheckEnabled(enabled);
+			return true;
+		},
+		getLastPaletteTarget: () => {
+			const state = identityStore.load();
+			return { channel: state.lastPaletteChannel, member: state.lastPaletteMember };
+		},
+		setLastPaletteTarget: (target) => identityStore.setLastPaletteTarget(target),
+		getPaletteHotkey: () => currentPaletteHotkey,
+		setPaletteHotkey: (accelerator) => {
+			const result = rebindPaletteHotkey(globalShortcut, currentPaletteHotkey, accelerator, togglePalette);
+			currentPaletteHotkey = result.accelerator;
+			if (result.accelerator !== null) identityStore.patch({ paletteHotkey: result.accelerator });
+			return result;
+		},
+		getAllowInScreenshots: () => identityStore.load().allowInScreenshots,
+		setAllowInScreenshots: (enabled) => {
+			identityStore.patch({ allowInScreenshots: enabled });
+			applyContentProtection([menuWindow, notchWindow, paletteWindow], enabled);
+			return true;
+		},
+		getShowOwnMessages: () => appState.getShowOwnNotchMessages(),
+		setShowOwnMessages: (enabled) => {
+			appState.setShowOwnNotchMessages(enabled);
+			return true;
+		},
+		getDisplays: () => {
+			const primaryId = screen.getPrimaryDisplay().id;
+			return screen.getAllDisplays().map((display, index) => ({
+				id: display.id,
+				label: display.label && display.label.trim().length > 0 ? display.label : `Display ${index + 1}`,
+				isPrimary: display.id === primaryId,
+			}));
+		},
+		getPreferredDisplay: () => appState.getPreferredDisplayId(),
+		setPreferredDisplay: (displayId) => {
+			appState.setPreferredDisplayId(displayId);
+			repositionWindowsForDisplay();
+			return true;
+		},
+		showAbout: () => {
+			menuWindow?.hide();
+			void dialog.showMessageBox({
+				type: 'info',
+				title: 'About Munkel',
+				message: `Munkel ${app.getVersion()}`,
+				detail: 'Ephemeral, end-to-end encrypted messages between friends.\n\nLicense: MIT\nhttps://github.com/limehq/munkel',
+				buttons: ['OK'],
+			});
+		},
 	});
 
 	controlPipeName = generatePipeName();
@@ -588,6 +433,21 @@ app.whenReady().then(async () => {
 			buildControlHandler(appState),
 		);
 		writeControlPipeName(controlPipeName);
+		if (process.platform !== 'win32') {
+			const sockDir = path.dirname(controlPipeName);
+			const ownSock = path.basename(controlPipeName);
+			try {
+				for (const entry of fs.readdirSync(sockDir)) {
+					if (entry !== ownSock && entry.startsWith('control-') && entry.endsWith('.sock')) {
+						try {
+							fs.unlinkSync(path.join(sockDir, entry));
+						} catch {
+						}
+					}
+				}
+			} catch {
+			}
+		}
 		startupMark('control');
 		if (isDev) {
 			console.log(`[munkel] control pipe: ${controlPipeName.slice(0, 12)}…`);

@@ -52,14 +52,18 @@ remains in UserDefaults until you remove the domain manually (for example
 
 The app writes persisted state to `%APPDATA%\munkel\state.json` (version 4,
 roaming application data). Stored values include `memberId`, `displayName`,
-downscaled `avatar`, `githubLogin`, `presenceStatus`, joined channel codes
-encrypted at rest with Windows DPAPI (`safeStorage` `codeEnc` + locally salted
-`HMAC-SHA256` `codeTag` and `localSalt`), per-channel `relayUrl`,
-`launchAtLogin`, `autoUpdateCheck`, `paletteHotkey` (default `Ctrl+Shift+M`),
-`allowInScreenshots` (effective in dev builds only), `showOwnNotchMessages`
-(default `true`), `preferredDisplayId`, and `lastPaletteChannel` /
-`lastPaletteMember`. If `state.json` is unreadable on startup, it is backed up to
-`state.json.corrupt` before resetting to defaults.
+downscaled `avatar`, `githubLogin`, `presenceStatus`, joined channel codes and
+`localSalt` encrypted at rest with Windows DPAPI (`safeStorage` `codeEnc` and
+`localSaltEnc`) when available (falling back to plaintext `code` / `localSalt`
+with a logged warning `[identity] encryption unavailable` if `safeStorage` is
+unavailable or fails), locally salted `HMAC-SHA256` `codeTag`s, per-channel
+`relayUrl`, `launchAtLogin`, `autoUpdateCheck`, `paletteHotkey` (default
+`Ctrl+Shift+M`), `allowInScreenshots` (effective in dev builds only),
+`showOwnNotchMessages` (default `true`), `preferredDisplayId`, and
+`lastPaletteChannel` / `lastPaletteMember`. If `state.json` is unreadable on
+startup, it is preserved as `state.json.corrupt` (or a timestamped
+`state.json.corrupt-<timestamp>` backup so existing backups are never
+overwritten) before resetting to defaults.
 
 **Clipboard temp files (transient exception):** Clipboard images pasted via
 `Ctrl+V` in the Menu or Quick-Send Palette are written temporarily as PNG files

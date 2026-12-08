@@ -29,11 +29,16 @@ export default function PaletteWindow() {
 	const [target, setTarget] = useState<Recipient | null>(null);
 	const [message, setMessage] = useState('');
 	const [imagePaths, setImagePaths] = useState<string[]>([]);
+	const imagePathsRef = useRef<string[]>([]);
 	const [sending, setSending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [remembered, setRemembered] = useState<LastPaletteTarget | null>(null);
 	const [openToken, setOpenToken] = useState(0);
 	const selectionPendingRef = useRef(true);
+
+	useEffect(() => {
+		imagePathsRef.current = imagePaths;
+	}, [imagePaths]);
 
 	const recipients = useMemo<Recipient[]>(() => {
 		const out: Recipient[] = [];
@@ -74,6 +79,10 @@ export default function PaletteWindow() {
 	const safeSelectedIndex = filtered.length === 0 ? -1 : Math.min(selectedIndex, filtered.length - 1);
 
 	function clearCompose() {
+		for (const imgPath of imagePathsRef.current) {
+			void window.electronAPI.discardClipboardImage(imgPath);
+		}
+		imagePathsRef.current = [];
 		setTarget(null);
 		setMessage('');
 		setImagePaths([]);
@@ -187,6 +196,7 @@ export default function PaletteWindow() {
 					setError(result.error ?? 'Channel offline — message not sent.');
 					return;
 				}
+				imagePathsRef.current = [];
 				setMessage('');
 				setImagePaths([]);
 				if (result.skipped?.length) {
@@ -199,6 +209,7 @@ export default function PaletteWindow() {
 					setError(result.error ?? 'Channel offline — message not sent.');
 					return;
 				}
+				imagePathsRef.current = [];
 				setMessage('');
 				setImagePaths([]);
 			}

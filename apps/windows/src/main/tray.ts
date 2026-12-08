@@ -1,4 +1,3 @@
-import * as electron from 'electron';
 import type { Menu, MenuItemConstructorOptions, NativeImage, Tray } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -7,9 +6,9 @@ import { debugTray } from './logger';
 import type { UpdatePhase } from '../shared/types';
 
 export interface TrayDeps {
-	nativeImage?: { createFromPath: (imagePath: string) => NativeImage };
-	createTray?: (image: NativeImage) => Tray;
-	buildMenuFromTemplate?: (template: MenuItemConstructorOptions[]) => Menu;
+	nativeImage: { createFromPath: (imagePath: string) => NativeImage };
+	createTray: (image: NativeImage) => Tray;
+	buildMenuFromTemplate: (template: MenuItemConstructorOptions[]) => Menu;
 	existsSync?: (filePath: string) => boolean;
 }
 
@@ -32,11 +31,11 @@ export function isUpdateBadgePhase(phase: UpdatePhase): boolean {
 
 function loadTrayIcon(
 	badged = false,
-	deps?: Pick<TrayDeps, 'nativeImage' | 'existsSync'>,
+	deps: Pick<TrayDeps, 'nativeImage' | 'existsSync'>,
 ): NativeImage {
 	const assetDir = path.join(__dirname, '../assets');
-	const hasFile = deps?.existsSync ?? fs.existsSync;
-	const nativeImg = deps?.nativeImage ?? electron.nativeImage;
+	const hasFile = deps.existsSync ?? fs.existsSync;
+	const nativeImg = deps.nativeImage;
 	const candidates = badged
 		? [
 				path.join(assetDir, 'tray-icon-badge-32.png'),
@@ -63,7 +62,7 @@ function loadTrayIcon(
 export function setTrayUpdateBadge(
 	tray: Tray | null,
 	phase: UpdatePhase,
-	deps?: Pick<TrayDeps, 'nativeImage' | 'existsSync'>,
+	deps: Pick<TrayDeps, 'nativeImage' | 'existsSync'>,
 ): void {
 	if (!tray || tray.isDestroyed()) return;
 	const badged = isUpdateBadgePhase(phase);
@@ -101,19 +100,19 @@ function buildTrayMenuTemplate(handlers: TrayHandlers, rebuild: () => void): Ele
 export function rebuildTrayMenu(
 	tray: Tray,
 	handlers: TrayHandlers,
-	deps?: Pick<TrayDeps, 'buildMenuFromTemplate'>,
+	deps: Pick<TrayDeps, 'buildMenuFromTemplate'>,
 ): void {
 	if (process.platform === 'win32') {
 		return;
 	}
-	const buildMenu = deps?.buildMenuFromTemplate ?? electron.Menu.buildFromTemplate;
+	const buildMenu = deps.buildMenuFromTemplate;
 	const rebuild = () => rebuildTrayMenu(tray, handlers, deps);
 	tray.setContextMenu(buildMenu(buildTrayMenuTemplate(handlers, rebuild)));
 }
 
-export function createTray(handlers: TrayHandlers, deps?: TrayDeps): Tray {
+export function createTray(handlers: TrayHandlers, deps: TrayDeps): Tray {
 	const icon = loadTrayIcon(false, deps);
-	const tray = deps?.createTray ? deps.createTray(icon) : new electron.Tray(icon);
+	const tray = deps.createTray(icon);
 	trayBadgeState.set(tray, false);
 
 	tray.setToolTip('Munkel');
@@ -129,7 +128,7 @@ export function createTray(handlers: TrayHandlers, deps?: TrayDeps): Tray {
 	if (process.platform !== 'win32') {
 		rebuildTrayMenu(tray, handlers, deps);
 	} else {
-		const buildMenu = deps?.buildMenuFromTemplate ?? electron.Menu.buildFromTemplate;
+		const buildMenu = deps.buildMenuFromTemplate;
 		tray.on('right-click', (_event, bounds) => {
 			debugTray('right-click fired');
 			const rebuild = () => {

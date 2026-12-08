@@ -1,7 +1,6 @@
-import * as electron from 'electron';
 import type {
 	BrowserWindow,
-	IpcMainInvokeEvent,
+	IpcMain,
 	NativeImage,
 	OpenDialogOptions,
 	OpenDialogReturnValue,
@@ -27,13 +26,13 @@ import {
 } from './clipboard-image-save';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
 
-const MAX_AVATAR_DATA_CHARS = 256 * 1024;
+const MAX_AVATAR_DATA_CHARS = 32 * 1024;
 
 export interface SessionWindowGetters {
 	getMenuWindow: () => BrowserWindow | null;
 	getPaletteWindow: () => BrowserWindow | null;
 	getNotchWindow: () => BrowserWindow | null;
-	fromWebContents?: (sender: WebContents) => BrowserWindow | null;
+	fromWebContents: (sender: WebContents) => BrowserWindow | null;
 }
 
 export interface SessionSenderGuards {
@@ -44,7 +43,7 @@ export interface SessionSenderGuards {
 }
 
 export function createSessionSenderGuards(windows: SessionWindowGetters): SessionSenderGuards {
-	const resolveWindow = windows.fromWebContents ?? ((sender: WebContents) => electron.BrowserWindow.fromWebContents(sender));
+	const resolveWindow = windows.fromWebContents;
 	const isMenuSender = (sender: WebContents): boolean => {
 		const menu = windows.getMenuWindow();
 		return menu !== null && resolveWindow(sender) === menu;
@@ -85,16 +84,14 @@ export interface SessionHandlerOptions {
 	isNotchSender?: (sender: WebContents) => boolean;
 	isAppWindowSender?: (sender: WebContents) => boolean;
 	windows?: SessionWindowGetters;
-	ipcMain?: {
-		handle: (channel: string, listener: (event: IpcMainInvokeEvent, ...args: never[]) => unknown) => void;
-	};
-	app?: {
+	ipcMain: Pick<IpcMain, 'handle'>;
+	app: {
 		on: (event: 'will-quit', listener: () => void) => void;
 	};
-	dialog?: {
+	dialog: {
 		showOpenDialog: (options: OpenDialogOptions) => Promise<OpenDialogReturnValue>;
 	};
-	clipboard?: {
+	clipboard: {
 		readImage: () => NativeImage;
 	};
 }
@@ -110,17 +107,16 @@ export function registerSessionHandlers(
 	const isNotchSender = options.isNotchSender ?? guards?.isNotchSender ?? (() => false);
 	const isImagePasteSender = options.isImagePasteSender ?? guards?.isImagePasteSender ?? (() => false);
 	const isAppWindowSender = options.isAppWindowSender ?? guards?.isAppWindowSender ?? (() => false);
-	const ipcMainImpl = options.ipcMain ?? electron.ipcMain;
-	const appImpl = options.app ?? electron.app;
-	const dialogImpl = options.dialog ?? electron.dialog;
-	const clipboardImpl = options.clipboard ?? electron.clipboard;
+	const ipcMainImpl = options.ipcMain;
+	const appImpl = options.app;
+	const dialogImpl = options.dialog;
+	const clipboardImpl = options.clipboard;
 
 	const ownedClipboardTempPaths = new Set<string>();
-	const privateDirs = new Set<string>();
 	const clipboardTempDir = createClipboardTempDir({ tmpdir: () => os.tmpdir(), join: path.join, mkdtemp });
 
 	appImpl.on('will-quit', () => {
-		removeOwnedClipboardTempFilesSync(ownedClipboardTempPaths, privateDirs, {
+		removeOwnedClipboardTempFilesSync(ownedClipboardTempPaths, clipboardTempDir.dirs(), {
 			unlinkSync,
 			rmdirSync,
 			resolve: path.resolve,
@@ -164,7 +160,7 @@ export function registerSessionHandlers(
 		if (result.ok) {
 			await cleanupClipboardTempPaths(paths, ownedClipboardTempPaths, {
 				unlink,
-				rootDirs: () => privateDirs,
+				rootDirs: () => clipboardTempDir.dirs(),
 				resolve: path.resolve,
 				sep: path.sep,
 			});
@@ -238,11 +234,7 @@ export function registerSessionHandlers(
 			return null;
 		}
 		const tempPath = await saveClipboardImageToTemp(clipboardImpl.readImage(), {
-			ensureDir: async () => {
-				const dir = await clipboardTempDir.ensure();
-				privateDirs.add(dir);
-				return dir;
-			},
+			ensureDir: clipboardTempDir.ensure,
 			resetDir: clipboardTempDir.reset,
 			join: path.join,
 			writeFile: (file, data) => writeFile(file, data, { mode: 0o600 }),
@@ -261,7 +253,7 @@ export function registerSessionHandlers(
 		}
 		return discardClipboardTempPath(filePath, ownedClipboardTempPaths, {
 			unlink,
-			rootDirs: () => privateDirs,
+			rootDirs: () => clipboardTempDir.dirs(),
 			resolve: path.resolve,
 			sep: path.sep,
 		});

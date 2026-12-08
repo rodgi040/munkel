@@ -2,7 +2,7 @@
 
 ## Windows distribution
 
-Windows ships as a one-click **NSIS installer** (`Munkel-Setup-<version>.exe`, recommended — includes Start Menu & Desktop shortcuts and `deleteAppDataOnUninstall`), a **zip** archive, and a portable directory (`win-unpacked`), with in-place auto-updates via `electron-updater` against GitHub Releases (`rodgi040/munkel` + `.sha256` checksums). **Caveat:** fork beta builds are currently **unsigned** (`verifyUpdateCodeSignature: false` in `apps/windows/electron-builder.yml`); SmartScreen prompts on first run and update trust rests on HTTPS feed checksums until Authenticode signing (`#60`) is configured.
+Windows ships as a one-click **NSIS installer** (`Munkel-Setup-<version>.exe`, recommended — includes Start Menu & Desktop shortcuts and `deleteAppDataOnUninstall`), a **zip** archive, and a portable directory (`win-unpacked`), with in-place auto-updates via `electron-updater` against GitHub Releases (with `.sha256` checksums). **Caveat:** Windows beta builds are currently **unsigned** (`verifyUpdateCodeSignature: false` in `apps/windows/electron-builder.yml`); SmartScreen prompts on first run and update trust rests on HTTPS feed checksums until Authenticode signing (`rodgi040/munkel#60`) is configured.
 
 Single source of truth for **where Munkel launches** and which launch badges
 we collect. Tracks status per platform so the landing-page badge track

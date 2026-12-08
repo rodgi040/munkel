@@ -310,25 +310,31 @@ All own sends route through `GroupSession.sendChat` / `GroupSession.sendImages`
   `%APPDATA%\munkel` (the userData path is pinned in [`main.ts`](../apps/windows/src/main/main.ts)).
   [`identity-store.ts`](../apps/windows/src/main/identity-store.ts) reads and
   writes it atomically (`state.json.<pid>.tmp` → `renameSync`), sweeps stale
-  `.tmp` files on startup, and backs up unreadable files to `state.json.corrupt`.
+  `.tmp` files on startup, and backs up unreadable files to `state.json.corrupt`
+  (or timestamped `state.json.corrupt-<timestamp>` if a backup already exists).
   It holds `memberId`, `displayName`, `avatar`, `githubLogin`, `presenceStatus`,
-  `localSalt`, `circles`, and user preferences (`launchAtLogin`, `autoUpdateCheck`,
-  `paletteHotkey`, `allowInScreenshots`, `showOwnNotchMessages`, `preferredDisplayId`,
-  `lastPaletteChannel`, `lastPaletteMember`).
-- Channel codes are encrypted at rest with Electron `safeStorage` (DPAPI, current
-  Windows user) into `circles[].codeEnc`, indexed by a non-secret locally salted
-  `codeTag = HMAC-SHA256(localSalt, normalizeCircleCode(code))` so even
-  undecryptable `retained` entries can be deduplicated or removed without storing
-  plaintext `code` or `groupId` on disk.
+  `localSaltEnc` (or `localSalt` fallback), `circles`, and user preferences
+  (`launchAtLogin`, `autoUpdateCheck`, `paletteHotkey`, `allowInScreenshots`,
+  `showOwnNotchMessages`, `preferredDisplayId`, `lastPaletteChannel`,
+  `lastPaletteMember`).
+- Windows generates 4-word+2-digit channel codes (`w1-w2-w3-w4-NN`, ≥ 48 bits
+  via `crypto.getRandomValues`, join-compatible with macOS `word-word-NN` codes).
+  Channel codes (`circles[].codeEnc`) and `localSalt` (`localSaltEnc`) are
+  encrypted at rest with Electron `safeStorage` (DPAPI, current Windows user)
+  when available — falling back to plaintext `code` / `localSalt` with a logged
+  warning (`[identity] encryption unavailable`) if `safeStorage` is unavailable
+  or fails — and indexed by a locally salted `codeTag = HMAC-SHA256(localSalt,
+  normalizeCircleCode(code))` so even undecryptable `retained` entries can be
+  deduplicated or removed without storing `groupId` on disk.
 - Message text and notch history are not written to disk.
 - Documented exception: clipboard images pasted in the palette or menu are written
   as plaintext PNG temp files into a private per-instance directory
   (`munkel-clipboard-dir-XXXXXX` under the system temp directory, `mkdtemp`;
   [`clipboard-image-save.ts`](../apps/windows/src/main/clipboard-image-save.ts)).
   `ClipboardTempDir.reset(expectedDir)` prevents concurrent `ENOENT` races and
-  `session-handlers.ts` tracks all `privateDirs`. Files are deleted immediately
-  on attachment removal (`discard-clipboard-image`), after a successful send, at
-  `will-quit`, or by the 1-hour startup sweep.
+  `session-handlers.ts` tracks created directories via `clipboardTempDir.dirs()`.
+  Files are deleted immediately on attachment removal (`discard-clipboard-image`),
+  after a successful send, at `will-quit`, or by the 1-hour startup sweep.
 
 ### Relay and crypto
 

@@ -663,4 +663,43 @@ describe('PaletteWindow M3 parity and hardening', () => {
 		});
 		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\palette-clip.png');
 	});
+
+	it('discards attached clipboard images when clearCompose runs via Back, Escape, or onPaletteHide', async () => {
+		electronApi.selectImages = () => Promise.resolve(['C:\\temp\\clear-1.png', 'C:\\temp\\clear-2.png']);
+		const discardSpy = spyOn(electronApi, 'discardClipboardImage');
+		const view = await renderPalette();
+
+		const attachTwo = async () => {
+			await act(async () => {
+				view.root.findByProps({ className: 'recipient-row selected' }).props.onClick();
+			});
+			await act(async () => {
+				view.root.findByProps({ title: 'Attach images' }).props.onClick();
+				await Promise.resolve();
+			});
+		};
+
+		await attachTwo();
+		await act(async () => {
+			view.root.findByProps({ title: 'Back' }).props.onClick();
+		});
+		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\clear-1.png');
+		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\clear-2.png');
+
+		discardSpy.mockClear();
+		await attachTwo();
+		await act(async () => {
+			view.root.findByProps({ className: 'frosted-field' }).props.onKeyDown({ key: 'Escape' });
+		});
+		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\clear-1.png');
+		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\clear-2.png');
+
+		discardSpy.mockClear();
+		await attachTwo();
+		await act(async () => {
+			electronApi.simulatePaletteHide();
+		});
+		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\clear-1.png');
+		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\clear-2.png');
+	});
 });

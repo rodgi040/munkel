@@ -7,14 +7,14 @@ const VALID_KEY = 'keyabcd123456789';
 function createFakeDownloadTimers() {
 	let nextId = 1;
 	const pending = new Map<number, () => void>();
-	const timers: DownloadTimers = {
+	const timers: DownloadTimers<number> = {
 		setTimeout: (fn) => {
 			const id = nextId++;
 			pending.set(id, fn);
 			return id;
 		},
-		clearTimeout: (id: never) => {
-			pending.delete(id as unknown as number);
+		clearTimeout: (id: number) => {
+			pending.delete(id);
 		},
 	};
 	return {

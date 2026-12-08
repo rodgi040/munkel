@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'bun:test';
-import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from 'electron';
+import { afterEach, describe, expect, it } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { BrowserWindow, IpcMainInvokeEvent, NativeImage, WebContents } from 'electron';
 import { MAX_MESSAGE_CHARS } from '@munkel/shared-wire/message-limits';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
 import { createSessionSenderGuards, registerSessionHandlers } from '../session-handlers';
@@ -7,8 +9,18 @@ import type { AppState } from '../session-store';
 import type { GitHubLoginService } from '../github-login';
 import type { PresenceMonitor } from '../presence-monitor';
 
-function createHarness() {
+const cleanups: Array<() => void> = [];
+
+afterEach(() => {
+	while (cleanups.length > 0) {
+		cleanups.pop()?.();
+	}
+});
+
+function createHarness(options?: { clipboardImage?: NativeImage }) {
 	const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
+	const willQuitListeners: Array<() => void> = [];
+	const createdTempDirs = new Set<string>();
 	const calls = {
 		joinCircle: [] as Array<{ code: string; relayUrl?: string }>,
 		leaveCircle: [] as string[],
@@ -91,6 +103,12 @@ function createHarness() {
 		},
 	} as unknown as PresenceMonitor;
 
+	const defaultClipboardImage = {
+		isEmpty: () => true,
+		getSize: () => ({ width: 0, height: 0 }),
+		toPNG: () => new Uint8Array(),
+	} as unknown as NativeImage;
+
 	registerSessionHandlers(appState, githubLoginService, presenceMonitor, {
 		windows,
 		ipcMain: {
@@ -99,14 +117,35 @@ function createHarness() {
 			},
 		},
 		app: {
-			on: () => {},
+			on: (_event, listener) => {
+				willQuitListeners.push(listener);
+			},
+		},
+		dialog: {
+			showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+		},
+		clipboard: {
+			readImage: () => options?.clipboardImage ?? defaultClipboardImage,
 		},
 	});
 
-	const invoke = (channel: string, sender: WebContents, ...args: unknown[]) => {
+	cleanups.push(() => {
+		for (const listener of willQuitListeners) {
+			listener();
+		}
+		for (const dir of createdTempDirs) {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	const invoke = async (channel: string, sender: WebContents, ...args: unknown[]) => {
 		const handler = handlers.get(channel);
 		if (!handler) throw new Error(`Missing handler for ${channel}`);
-		return handler({ sender } as IpcMainInvokeEvent, ...args);
+		const result = await handler({ sender } as IpcMainInvokeEvent, ...args);
+		if (channel === IPC_CHANNELS.SAVE_CLIPBOARD_IMAGE && typeof result === 'string') {
+			createdTempDirs.add(path.dirname(result));
+		}
+		return result;
 	};
 
 	return {
@@ -196,6 +235,26 @@ describe('session-handlers sender guards & validation', () => {
 		expect(h.calls.sendImages).toHaveLength(2);
 	});
 
+	it('saves a clipboard image and deletes it on authorized DISCARD_CLIPBOARD_IMAGE roundtrip', async () => {
+		const fakeImage = {
+			isEmpty: () => false,
+			getSize: () => ({ width: 2, height: 2 }),
+			toPNG: () => new Uint8Array([137, 80, 78, 71]),
+		} as unknown as NativeImage;
+		const h = createHarness({ clipboardImage: fakeImage });
+
+		const savedPath = await h.invoke(IPC_CHANNELS.SAVE_CLIPBOARD_IMAGE, h.menuSender);
+		expect(typeof savedPath).toBe('string');
+		expect(fs.existsSync(savedPath as string)).toBe(true);
+
+		const discarded = await h.invoke(IPC_CHANNELS.DISCARD_CLIPBOARD_IMAGE, h.paletteSender, savedPath);
+		expect(discarded).toBe(true);
+		expect(fs.existsSync(savedPath as string)).toBe(false);
+
+		const secondDiscard = await h.invoke(IPC_CHANNELS.DISCARD_CLIPBOARD_IMAGE, h.menuSender, savedPath);
+		expect(secondDiscard).toBe(false);
+	});
+
 	it('allows FETCH_FULL_IMAGE from menu, palette, and notch windows while rejecting foreign senders', async () => {
 		const h = createHarness();
 
@@ -212,16 +271,37 @@ describe('session-handlers sender guards & validation', () => {
 		expect(h.calls.fetchFullImage).toHaveLength(3);
 	});
 
-	it('clamps UPDATE_PROFILE displayName and enforces avatar type and 256 KiB cap', async () => {
+	it('allows SEND_CHAT and GET_STATE from menu, palette, and notch windows while rejecting foreign and null senders', async () => {
+		const h = createHarness();
+		const nullSender = { id: 'null-wc' } as unknown as WebContents;
+
+		for (const sender of [h.foreignSender, nullSender]) {
+			expect(await h.invoke(IPC_CHANNELS.SEND_CHAT, sender, 'blue-table-42', 'hi')).toEqual({
+				ok: false,
+				error: 'Not allowed from this window',
+			});
+			await expect(h.invoke(IPC_CHANNELS.GET_STATE, sender)).rejects.toThrow('Not allowed from this window');
+		}
+		expect(h.calls.sendChat).toHaveLength(0);
+
+		for (const sender of [h.menuSender, h.paletteSender, h.notchSender]) {
+			expect(await h.invoke(IPC_CHANNELS.SEND_CHAT, sender, 'blue-table-42', 'hi')).toEqual({ ok: true });
+			const state = (await h.invoke(IPC_CHANNELS.GET_STATE, sender)) as { identity: { memberId: string } };
+			expect(state.identity.memberId).toBe('m-1');
+		}
+		expect(h.calls.sendChat).toHaveLength(3);
+	});
+
+	it('clamps UPDATE_PROFILE displayName and enforces avatar type and 32 KiB cap', async () => {
 		const h = createHarness();
 
 		await h.invoke(IPC_CHANNELS.UPDATE_PROFILE, h.menuSender, 12345);
 		await h.invoke(IPC_CHANNELS.UPDATE_PROFILE, h.menuSender, 'Alice', 999);
-		await h.invoke(IPC_CHANNELS.UPDATE_PROFILE, h.menuSender, 'Alice', 'a'.repeat(256 * 1024 + 1));
+		await h.invoke(IPC_CHANNELS.UPDATE_PROFILE, h.menuSender, 'Alice', 'a'.repeat(32 * 1024 + 1));
 		expect(h.calls.updateIdentity).toHaveLength(0);
 
 		const longName = 'x'.repeat(MAX_MESSAGE_CHARS + 50);
-		const validAvatar = 'a'.repeat(256 * 1024);
+		const validAvatar = 'a'.repeat(32 * 1024);
 		await h.invoke(IPC_CHANNELS.UPDATE_PROFILE, h.menuSender, longName, validAvatar);
 
 		expect(h.calls.updateIdentity).toHaveLength(1);

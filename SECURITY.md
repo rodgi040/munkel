@@ -69,9 +69,12 @@ with anything sensitive.
   and swept by a per-minute cron; the relay never holds the key
   (`apps/server/src/blob.ts`).
 - **No accounts.** There is nothing to register, no password, and no server-
-  side identity. A channel is born from a shared human-readable code
-  (`blue-table-42`); the code never leaves the clients, and the relay only ever
-  sees the derived `groupId`.
+  side identity. A channel is born from a shared human-readable code (Windows
+  generates 4-word+2-digit codes such as `amber-cedar-harbor-willow-42`, ≥ 48
+  bits of entropy via `crypto.getRandomValues`, while remaining join-compatible
+  with macOS `word-word-NN` convenience codes such as `blue-table-42`); the
+  code never leaves the clients, and the relay only ever sees the derived
+  `groupId`.
 - **On-screen surfaces are excluded from screen capture.**
   - **macOS:** Every window that shows message content or channel codes (notch
     panel, menu popover, command palette) sets `NSWindow.sharingType = .none`,
@@ -94,8 +97,8 @@ with anything sensitive.
   image temp files, or channel/settings mutations), `r2Key` inputs match
   `BLOB_KEY_REGEX`, `open-external-url` permits `http:`/`https:` URLs only
   (rejecting credentials, control characters, and UNC paths), and the local
-  CLI control pipe (`%LOCALAPPDATA%\Munkel\control.pipe`) uses a fail-closed
-  per-launch randomized pipe name with a 64 KiB line cap.
+  CLI control pipe (pipe name published in `%LOCALAPPDATA%\Munkel\control.pipe`)
+  uses a fail-closed per-launch randomized pipe name with a 64 KiB line cap.
 - **Ephemerality by design.** With no message history, no message persistence
   in the relay, and a short-TTL blob bucket, there is no chat log to leak; what
   you missed while offline is simply gone.
@@ -105,8 +108,11 @@ with anything sensitive.
 - **No protection from anyone who has the channel code.** The channel code is a
   shared symmetric secret: every current channel member derives the same
   `messageKey`. Anyone who knows the code can read and send messages for that
-  channel. Treat generated codes as convenience-grade secrets and use a longer
-  custom code for more sensitive conversations.
+  channel. Windows generates 4-word+2-digit codes (`word-word-word-word-NN`,
+  ≥ 48 bits of entropy via `crypto.getRandomValues`) and keeps cross-platform
+  join compatibility with macOS `word-word-NN` convenience codes; treat
+  generated codes as convenience-grade secrets and use a longer custom code for
+  more sensitive conversations.
 - **No pairwise or forward-secret direct messages in v1.** Direct messages
   (`to`) are relay-targeted: the server enforces delivery to one member, but
   they are encrypted under the same shared channel key, not a pairwise key.
@@ -138,7 +144,7 @@ followed by adversaries that are explicitly out of scope.
 | **Passive network or relay observer** (anyone watching the wire or running the relay) | Payloads are end-to-end encrypted with AES-256-GCM on-device; the relay only sees the derived `groupId`, member IDs, sizes, and timing — never plaintext or the channel code. Image blobs in R2 are opaque ciphertext with a short TTL. |
 | **Screen capture / screen sharing** (Zoom, Teams, screenshots, recorders) | macOS sets `NSWindow.sharingType = .none` via `CaptureExclusion` (reliable on legacy capture and SCK ≤ 15.3; full-display SCK on 15.4+ can bypass it). Windows calls `setContentProtection(true)` (`WDA_EXCLUDEFROMCAPTURE` on Windows 10 2004+). |
 | **A malicious or curious channel member** | Limited by design: the message key is shared, so a member can read channel traffic. The relay enforces targeted delivery for direct messages, and there is no message history for a member to exfiltrate after the fact. To exclude someone, rotate to a new channel code. |
-| **A lost or unlocked device** | No message history is stored and no GitHub token is persisted (the token is RAM-only and discarded after one profile fetch). On macOS, settings live in UserDefaults. On Windows, channel codes in `%APPDATA%\munkel\state.json` (`version: 4`) are encrypted at rest with DPAPI (`safeStorage`) and indexed by a locally salted `HMAC-SHA256` `codeTag` (no plaintext code or `groupId` on disk); pasted clipboard images use a short-lived private `%TEMP%\munkel-clipboard-dir-*` folder deleted immediately on attachment removal (`discard-clipboard-image`), after successful send, on `will-quit`, or via the 1 h startup sweep. |
+| **A lost or unlocked device** | No message history is stored and no GitHub token is persisted (the token is RAM-only and discarded after one profile fetch). On macOS, settings live in UserDefaults. On Windows, in `%APPDATA%\munkel\state.json` (`version: 4`), channel codes (`codeEnc`) and `localSalt` (`localSaltEnc`) are encrypted at rest with DPAPI (`safeStorage`) when available (falling back to plaintext `code` / `localSalt` with a logged warning `[identity] encryption unavailable` if `safeStorage` is unavailable or fails) and indexed by a locally salted `HMAC-SHA256` `codeTag` (no `groupId` on disk); pasted clipboard images use a short-lived private `%TEMP%\munkel-clipboard-dir-*` folder deleted immediately on attachment removal (`discard-clipboard-image`), after successful send, on `will-quit`, or via the 1 h startup sweep. |
 
 ### Out of scope
 

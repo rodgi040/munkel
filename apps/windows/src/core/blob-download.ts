@@ -10,19 +10,19 @@ export interface DownloadResult {
 
 export const BLOB_DOWNLOAD_TIMEOUT_MS = 30_000;
 
-export interface DownloadTimers {
-	setTimeout: (fn: () => void, ms: number) => unknown;
-	clearTimeout: (id: never) => void;
+export interface DownloadTimers<T = unknown> {
+	setTimeout: (fn: () => void, ms: number) => T;
+	clearTimeout: (id: T) => void;
 }
 
-export async function downloadBlob(
+export async function downloadBlob<T = unknown>(
 	relayUrl: string,
 	groupId: string,
 	r2Key: string,
 	maxBytes: number = MAX_BLOB_BYTES,
 	fetchImpl: typeof fetch = fetch,
 	timeoutMs: number = BLOB_DOWNLOAD_TIMEOUT_MS,
-	timers?: DownloadTimers,
+	timers?: DownloadTimers<T>,
 ): Promise<DownloadResult> {
 	if (!groupId || !r2Key) {
 		return { ok: false, error: 'Missing groupId or r2Key' };
@@ -37,11 +37,11 @@ export async function downloadBlob(
 	const url = `${blobBaseUrl(relayUrl)}blob/${groupId}/${r2Key}`;
 	const controller = new AbortController();
 	const scheduleTimeout =
-		timers?.setTimeout ?? ((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms));
+		timers?.setTimeout ?? ((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms) as unknown as T);
 	const cancelTimeout =
 		timers?.clearTimeout ??
-		((id: unknown) => globalThis.clearTimeout(id as ReturnType<typeof setTimeout>));
-	let timer: unknown;
+		((id: T) => globalThis.clearTimeout(id as unknown as ReturnType<typeof setTimeout>));
+	let timer: T | undefined;
 
 	async function run(): Promise<DownloadResult> {
 		let res: Response;
@@ -115,7 +115,7 @@ export async function downloadBlob(
 		return { ok: false, error: 'Blob download timed out' };
 	} finally {
 		if (timer !== undefined) {
-			cancelTimeout(timer as never);
+			cancelTimeout(timer);
 		}
 	}
 }

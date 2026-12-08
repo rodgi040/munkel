@@ -4,7 +4,16 @@ import type { ClientMessage, ServerMessage } from '../core';
 
 const PING_INTERVAL_MS = 30_000;
 const PONG_TIMEOUT_MS = PING_INTERVAL_MS * 2;
-const MAX_INBOUND_FRAME_BYTES = 64 * 1024;
+export const MAX_INBOUND_FRAME_BYTES = 64 * 1024;
+
+export type WebSocketConstructor = new (url: string, options: WebSocket.ClientOptions) => WebSocket;
+
+export function createRelayWebSocket(
+	url: string,
+	WebSocketCtor: WebSocketConstructor = WebSocket,
+): WebSocket {
+	return new WebSocketCtor(url, { maxPayload: MAX_INBOUND_FRAME_BYTES });
+}
 
 export class RelayClient extends EventEmitter {
 	private readonly url: string;
@@ -22,14 +31,14 @@ export class RelayClient extends EventEmitter {
 		relayUrl: string,
 		groupId: string,
 		memberId: string,
-		options?: { createWebSocket?: (url: string) => WebSocket },
+		options?: { createWebSocket?: (url: string) => WebSocket; webSocketCtor?: WebSocketConstructor },
 	) {
 		super();
 		const base = relayUrl.replace(/\/+$/, '').replace(/\/ws$/, '');
 		this.groupId = groupId;
 		this.url = `${base}/ws?group=${groupId}&member=${memberId}`;
 		this.logUrl = `${base}/ws?group=${groupId}&member=${memberId.slice(0, 8)}…`;
-		this.createWebSocket = options?.createWebSocket ?? ((url) => new WebSocket(url, { maxPayload: MAX_INBOUND_FRAME_BYTES }));
+		this.createWebSocket = options?.createWebSocket ?? ((url) => createRelayWebSocket(url, options?.webSocketCtor));
 	}
 
 	private log(event: string, data: Record<string, unknown> = {}): void {

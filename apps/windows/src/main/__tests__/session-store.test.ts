@@ -1,8 +1,10 @@
-import { describe, expect, it, afterEach } from 'bun:test';
+import { describe, expect, it, afterEach, spyOn } from 'bun:test';
 import { AppState, validateRelayUrl } from '../session-store';
 import type { IdentityStore, PersistedState } from '../identity-store';
-import { deriveGroupKeys, normalizeCircleCode, sealRaw } from '../../core';
+import { deriveGroupKeys, normalizeCircleCode, seal, sealRaw } from '../../core';
+import { generateWordCode } from '../../renderer/lib/word-codes';
 import type { GroupSession } from '../group-session';
+import { FakeTimers } from '../../test-support/fake-timers';
 
 /**
  * Minimal in-memory stand-in for `IdentityStore`, so these tests exercise
@@ -94,7 +96,7 @@ describe('AppState.showOwnNotchMessages', () => {
 	});
 });
 
-describe('AppState.loadFullImage (Plan 14 task 2)', () => {
+describe('AppState.fetchFullImage MIME sanitization', () => {
 	const originalFetch = globalThis.fetch;
 	let joinedCode: string | null = null;
 	let appStateToClean: AppState | null = null;
@@ -108,60 +110,57 @@ describe('AppState.loadFullImage (Plan 14 task 2)', () => {
 		appStateToClean = null;
 	});
 
-	it('returns null when no session is joined for the (normalized) code', async () => {
+	it('coerces peer image/svg+xml MIME to image/avif in fetchFullImage while keeping image/gif', async () => {
 		const { store } = stubIdentityStore();
 		const appState = new AppState(store, noop, noop);
-
-		expect(await appState.loadFullImage('  Some-Circle\n', 'any-key')).toBeNull();
-	});
-
-	it('delegates to the joined session and returns the decrypted bytes on success', async () => {
-		const { store } = stubIdentityStore();
-		const appState = new AppState(store, noop, noop);
-		const code = 'preview-delegate-happy';
+		const code = 'mime-sanitize-circle';
 		joinedCode = code;
 		appStateToClean = appState;
 
 		await appState.joinCircle(code, 'wss://relay.invalid/ws');
+		const sessions = (appState as unknown as { sessions: Map<string, GroupSession> }).sessions;
+		const session = sessions.get(code)!;
 
 		const { messageKey } = await deriveGroupKeys(code);
+		const svgKey = 'svg-key-00000001';
+		const gifKey = 'gif-key-00000001';
+		const imagePayload = {
+			kind: 'image',
+			items: [
+				{ r2Key: svgKey, mime: 'image/svg+xml', width: 100, height: 100, byteLen: 12, thumb: 'AA' },
+				{ r2Key: gifKey, mime: 'image/gif', width: 100, height: 100, byteLen: 12, thumb: 'BB' },
+			],
+			caption: '',
+			sentAt: '2026-01-01T00:00:00.000Z',
+		};
+		const sealedFrame = await seal(JSON.stringify(imagePayload), messageKey);
+		session.relayClient.emit('frame', { type: 'message', from: 'peer-1', payload: sealedFrame });
+		await Promise.resolve();
+		await Promise.resolve();
+
 		const plaintext = new Uint8Array([10, 20, 30]);
-		const sealed = await sealRaw(plaintext, messageKey);
-		globalThis.fetch = (async () => new Response(sealed, { status: 200 })) as typeof fetch;
+		const sealedBlob = await sealRaw(plaintext, messageKey);
+		globalThis.fetch = (async () => new Response(sealedBlob, { status: 200 })) as typeof fetch;
 
-		const result = await appState.loadFullImage(code, 'r2-key-1-valid-16');
+		const svgResult = await appState.fetchFullImage(code, svgKey);
+		expect(svgResult).toEqual({ ok: true, data: plaintext, mime: 'image/avif' });
 
-		expect(result).toEqual(plaintext);
+		const gifResult = await appState.fetchFullImage(code, gifKey);
+		expect(gifResult).toEqual({ ok: true, data: plaintext, mime: 'image/gif' });
 	});
 
-	it('normalizes the code before looking the session up (case/whitespace-insensitive)', async () => {
+	it('joins a generated 4-word+NN Windows channel code through AppState.joinCircle', async () => {
 		const { store } = stubIdentityStore();
 		const appState = new AppState(store, noop, noop);
-		const code = 'preview-delegate-normalize';
+		const code = generateWordCode();
 		joinedCode = code;
 		appStateToClean = appState;
 
 		await appState.joinCircle(code, 'wss://relay.invalid/ws');
-
-		const { messageKey } = await deriveGroupKeys(code);
-		const plaintext = new Uint8Array([1]);
-		const sealed = await sealRaw(plaintext, messageKey);
-		globalThis.fetch = (async () => new Response(sealed, { status: 200 })) as typeof fetch;
-
-		const result = await appState.loadFullImage(`  ${code.toUpperCase()}\n`, 'r2-key-1-valid-16');
-
-		expect(result).toEqual(plaintext);
-	});
-
-	it('returns null once the circle has been left, instead of resurrecting a stale session', async () => {
-		const { store } = stubIdentityStore();
-		const appState = new AppState(store, noop, noop);
-		const code = 'preview-delegate-left';
-
-		await appState.joinCircle(code, 'wss://relay.invalid/ws');
-		await appState.leaveCircle(code);
-
-		expect(await appState.loadFullImage(code, 'any-key')).toBeNull();
+		const state = appState.getState();
+		expect(state.circles).toHaveLength(1);
+		expect(state.circles[0]!.code).toBe(code);
+		expect(state.circles[0]!.groupId).toMatch(/^[0-9a-f]{32}$/);
 	});
 });
 
@@ -179,8 +178,10 @@ describe('validateRelayUrl', () => {
 		expect(() => validateRelayUrl('ws://relay.example.com/ws', true)).toThrow(/wss:\/\//);
 	});
 
-	it('rejects credentials, http/https, and invalid URLs', () => {
+	it('rejects credentials, query strings, hashes, http/https, and invalid URLs', () => {
 		expect(() => validateRelayUrl('wss://user:pass@relay.munkel.app', false)).toThrow(/credentials/);
+		expect(() => validateRelayUrl('wss://relay.munkel.app/?a=1', false)).toThrow(/query or hash/);
+		expect(() => validateRelayUrl('wss://relay.munkel.app/#x', false)).toThrow(/query or hash/);
 		expect(() => validateRelayUrl('https://relay.munkel.app', false)).toThrow(/wss:\/\//);
 		expect(() => validateRelayUrl('http://127.0.0.1:8787', true)).toThrow(/wss:\/\//);
 		expect(() => validateRelayUrl('not-a-url', true)).toThrow(/Invalid relay URL/);
@@ -230,12 +231,49 @@ describe('AppState.restoreCircles localhost repair', () => {
 		expect(createdUrls).toHaveLength(1);
 		expect(createdUrls[0].startsWith('wss://')).toBe(true);
 	});
+
+	it('does not rewrite non-loopback hostnames containing localhost such as wss://localhost.example.com', async () => {
+		const createdUrls: string[] = [];
+		const { store } = stubIdentityStore({
+			circles: [
+				{ code: 'non-loopback-host', relayUrl: 'wss://localhost.example.com/ws', joinedAt: '2026-01-01T00:00:00.000Z' },
+			],
+		});
+		appState = new AppState(store, noop, noop, undefined, {
+			isDev: false,
+			createSession: async (code, relayUrl) => {
+				createdUrls.push(relayUrl);
+				return {
+					code: normalizeCircleCode(code),
+					connect: noop,
+					disconnect: noop,
+					toState: () => ({
+						code: normalizeCircleCode(code),
+						groupId: 'g-1',
+						isConnected: false,
+						members: [],
+						relayUrl,
+					}),
+				} as unknown as GroupSession;
+			},
+		});
+
+		await appState.restoreCircles();
+
+		expect(createdUrls).toEqual(['wss://localhost.example.com/ws']);
+	});
 });
 
 describe('AppState M2 hardening (setRelayUrl rollback, updateIdentity rollback, dispose)', () => {
 	let appState: AppState | null = null;
+	let timers: FakeTimers | null = null;
+	let setTimeoutSpy: ReturnType<typeof spyOn> | null = null;
 
 	afterEach(() => {
+		setTimeoutSpy?.mockRestore();
+		setTimeoutSpy = null;
+		timers?.restore();
+		timers = null;
 		appState?.dispose();
 		appState = null;
 	});
@@ -280,13 +318,93 @@ describe('AppState M2 hardening (setRelayUrl rollback, updateIdentity rollback, 
 
 	it('updateIdentity persists before mutating in-memory identity and skips scheduling after dispose', () => {
 		const { store } = stubIdentityStore();
-		(store as unknown as { patch: () => void }).patch = () => {
-			throw new Error('patch failed');
+		let failPatch = true;
+		const originalPatch = store.patch.bind(store);
+		(store as unknown as { patch: (fields: Partial<PersistedState>) => void }).patch = (fields) => {
+			if (failPatch) throw new Error('patch failed');
+			originalPatch(fields);
 		};
-		appState = new AppState(store, noop, noop);
+
+		let profileBroadcasts = 0;
+		appState = new AppState(store, noop, noop, undefined, {
+			createSession: async (code, relayUrl) =>
+				({
+					code: normalizeCircleCode(code),
+					connect: noop,
+					disconnect: noop,
+					updateIdentity: noop,
+					sendProfile: async () => {
+						profileBroadcasts += 1;
+						return { ok: true };
+					},
+					toState: () => ({
+						code: normalizeCircleCode(code),
+						groupId: 'g-1',
+						isConnected: true,
+						members: [],
+						relayUrl,
+					}),
+				}) as unknown as GroupSession,
+		});
 
 		expect(() => appState!.updateIdentity({ displayName: 'New Name' })).toThrow('patch failed');
 		expect(appState.getIdentity().displayName).toBe('Stub User');
+
+		timers = new FakeTimers();
+		timers.install();
+		setTimeoutSpy = spyOn(globalThis, 'setTimeout');
+
+		failPatch = false;
+		appState.updateIdentity({ displayName: 'Before Dispose' });
+		expect(setTimeoutSpy).toHaveBeenCalledTimes(1);
+
+		appState.dispose();
+		setTimeoutSpy.mockClear();
+
+		appState.updateIdentity({ displayName: 'After Dispose' });
+		expect(setTimeoutSpy).not.toHaveBeenCalled();
+		timers.advance(5000);
+		expect(profileBroadcasts).toBe(0);
+	});
+
+	it('joinCircle rolls back session and leaves circles empty when addCircle throws, allowing retry', async () => {
+		const events: string[] = [];
+		const { store } = stubIdentityStore();
+		let failAdd = true;
+		let sessionIndex = 0;
+		(store as unknown as { addCircle: (code: string, url: string) => void }).addCircle = (code, url) => {
+			if (failAdd) throw new Error('persist addCircle failed');
+			events.push(`addCircle:${code}:${url}`);
+		};
+
+		appState = new AppState(store, noop, noop, undefined, {
+			createSession: async (code, relayUrl) => {
+				const id = ++sessionIndex;
+				return {
+					code: normalizeCircleCode(code),
+					connect: () => events.push(`connect:${id}`),
+					disconnect: () => events.push(`disconnect:${id}`),
+					toState: () => ({
+						code: normalizeCircleCode(code),
+						groupId: 'g-1',
+						isConnected: false,
+						members: [],
+						relayUrl,
+					}),
+				} as unknown as GroupSession;
+			},
+		});
+
+		await expect(appState.joinCircle('ghost-check', 'wss://relay.one/ws')).rejects.toThrow('persist addCircle failed');
+		expect(events).toContain('disconnect:1');
+		expect(events).not.toContain('connect:1');
+		expect(appState.getState().circles).toEqual([]);
+
+		failAdd = false;
+		await appState.joinCircle('ghost-check', 'wss://relay.one/ws');
+		expect(appState.getState().circles).toHaveLength(1);
+		expect(events).toContain('addCircle:ghost-check:wss://relay.one/ws');
+		expect(events).toContain('connect:2');
 	});
 
 	it('dispose disconnects all sessions and clears state', async () => {

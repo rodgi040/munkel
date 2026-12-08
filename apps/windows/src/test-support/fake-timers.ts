@@ -32,8 +32,9 @@ export class FakeTimers {
 	}
 
 	advance(ms: number) {
-		this.now += ms;
-		this.runDue();
+		const targetNow = ms > 0 ? this.now + ms : this.now;
+		this.runDue(targetNow);
+		this.now = targetNow;
 	}
 
 	private add(fn: () => void, delay: number, repeat: boolean): number {
@@ -48,15 +49,22 @@ export class FakeTimers {
 		}
 	}
 
-	private runDue() {
-		const due = [...this.timers.entries()]
-			.filter(([, timer]) => timer.time <= this.now)
-			.sort((a, b) => a[1].time - b[1].time);
-
-		for (const [id, timer] of due) {
-			if (!this.timers.has(id)) continue;
+	private runDue(targetNow: number) {
+		while (true) {
+			let nextEntry: [number, { fn: () => void; time: number; delay: number; repeat: boolean }] | null = null;
+			for (const entry of this.timers.entries()) {
+				if (entry[1].time > targetNow) continue;
+				if (!nextEntry || entry[1].time < nextEntry[1].time) {
+					nextEntry = entry;
+				}
+			}
+			if (!nextEntry) break;
+			const [id, timer] = nextEntry;
+			if (timer.time > this.now) {
+				this.now = timer.time;
+			}
 			if (timer.repeat) {
-				timer.time += timer.delay;
+				timer.time += timer.delay > 0 ? timer.delay : 1;
 			} else {
 				this.timers.delete(id);
 			}

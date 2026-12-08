@@ -22,14 +22,14 @@ the calling `BrowserWindow` against its allowed window scope.
 | `join-circle` | `(code: string, relayUrl?: string) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Join or create a channel (`relayUrl` validated: `wss://` in packaged builds, `ws://` loopback-only in dev). |
 | `leave-circle` | `(code: string) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Leave a channel (serialized via `withCircleLock`). |
 | `send-chat` | `(code: string, text: string, to?: string) => Promise<SendResult>` | `session-handlers.ts` | **Menu, palette, or notch.** Encrypt and send a chat message. Distinguishes `notchWindow` (`source: 'notch-reply'`, silent own-history append) from `menuWindow`/`paletteWindow` (`source: 'gui'`, wakes notch when `showOwnNotchMessages` is `true`). |
-| `send-images` | `(code: string, paths: string[], caption: string, to?: string) => Promise<SendResult>` | `session-handlers.ts` | **Menu or palette only** (`isImagePasteSender`). Read, AVIF-transcode, seal, and upload up to 8 images; send the album payload. On success, deletes owned clipboard temp files inside `privateDirs`; on failure, retains them for retry. `skipped?` reports per-image skips. |
+| `send-images` | `(code: string, paths: string[], caption: string, to?: string) => Promise<SendResult>` | `session-handlers.ts` | **Menu or palette only** (`isImagePasteSender`). Read, AVIF-transcode, seal, and upload up to 8 images; send the album payload. On success, deletes owned clipboard temp files inside `clipboardTempDir.dirs()`; on failure, retains them for retry. `skipped?` reports per-image skips. |
 | `update-profile` | `(displayName: string, avatar?: string) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Clamps `displayName` (`clampMessageText`) and caps `avatar` (`256 KiB`), persists, and broadcasts profile. |
 | `set-presence-status` | `(status: PresenceStatus) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Validates `'online' \| 'dnd' \| 'away'` and updates `PresenceMonitor`. |
 | `set-relay-url` | `(code: string, relayUrl: string) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Validates URL, constructs/connects new `GroupSession` before persisting, then replaces the old session under `withCircleLock`. |
 | `get-state` | `() => Promise<StateUpdate>` | `session-handlers.ts` | **Menu, palette, or notch.** Returns current identity and channels. |
 | `select-images` | `() => Promise<string[] \| undefined>` | `session-handlers.ts` | **Menu or palette only.** Opens system file picker for images. Returns `undefined` when cancelled. |
-| `save-clipboard-image` | `() => Promise<string \| null>` | `session-handlers.ts` (`clipboard-image-save.ts`) | **Menu or palette only.** Reads OS clipboard image via Electron `clipboard`, checks `MAX_CLIPBOARD_PIXELS` (`8 × 2048²`), writes `munkel-clipboard-*.png` in a private per-instance directory (`munkel-clipboard-dir-XXXXXX`), tracks the path in `ownedClipboardTempPaths` (FIFO cap `200`) and `privateDirs`. |
-| `discard-clipboard-image` | `(filePath: string) => Promise<boolean>` | `session-handlers.ts` (`clipboard-image-save.ts`) | **Menu or palette only.** Immediately unlinks a clipboard temp attachment when the user clicks `×`, strictly gated on `ownedClipboardTempPaths` membership, naming check, and `privateDirs` containment (`OP#1937`). |
+| `save-clipboard-image` | `() => Promise<string \| null>` | `session-handlers.ts` (`clipboard-image-save.ts`) | **Menu or palette only.** Reads OS clipboard image via Electron `clipboard`, checks `MAX_CLIPBOARD_PIXELS` (`8 × 2048²`), writes `munkel-clipboard-*.png` in a private per-instance directory (`munkel-clipboard-dir-XXXXXX`), tracks the path in `ownedClipboardTempPaths` (FIFO cap `200`) and `clipboardTempDir.dirs()`. |
+| `discard-clipboard-image` | `(filePath: string) => Promise<boolean>` | `session-handlers.ts` (`clipboard-image-save.ts`) | **Menu or palette only.** Immediately unlinks a clipboard temp attachment when the user clicks `×`, strictly gated on `ownedClipboardTempPaths` membership, naming check, and `clipboardTempDir.dirs()` containment. |
 | `github-logout` | `() => Promise<void>` | `session-handlers.ts` | **Menu-only.** Clears persisted `githubLogin` + avatar, keeps `displayName`, and broadcasts profile. |
 | `start-github-login` | `() => Promise<void>` | `main.ts` | **Menu-only.** Starts the GitHub OAuth device flow. Access tokens stay in main-process RAM only. |
 | `cancel-github-login` | `() => Promise<void>` | `main.ts` | **Menu-only.** Cancels any in-flight GitHub device-flow attempt and resets state to `idle`. |
@@ -202,7 +202,7 @@ re-reads `control.pipe` dynamically on each attempt and probes readiness with
 `probeControlPipe()` (`MUNKEL_PIPE` overrides discovery for tests). Both
 `createControlServer` and `createControlClient` enforce one newline-delimited
 JSON request/response per connection and a `64 KiB` (`MAX_CONTROL_LINE_BYTES`)
-line cap (`OP#1928`).
+line cap.
 
 ### `ControlRequest`
 

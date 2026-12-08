@@ -3,8 +3,6 @@ import type { SendResult } from './send-result';
 
 export type { PresenceStatus, SendResult };
 
-export type WindowType = 'menu' | 'notch' | 'palette';
-
 export type SendSource = 'gui' | 'notch-reply' | 'cli';
 
 export interface DisplayInfo {

@@ -15,6 +15,14 @@ export const CODE_COPY_FEEDBACK_MS = 1_500;
 
 const MAX_IMAGES_PER_MESSAGE = 8;
 
+function formatIpcError(err: unknown, fallback: string): string {
+	if (!(err instanceof Error)) return fallback;
+	const stripped = err.message
+		.replace(/^(?:Error invoking remote method '[^']+':\s*)+(?:Error:\s*)?/, '')
+		.trim();
+	return stripped || fallback;
+}
+
 export default function MenuWindow() {
 	const {
 		state,
@@ -331,7 +339,7 @@ export default function MenuWindow() {
 			setJoinCode('');
 			setJoinRelay('');
 		} catch (err) {
-			setJoinError(err instanceof Error ? err.message : 'Failed to join channel.');
+			setJoinError(formatIpcError(err, 'Failed to join channel.'));
 		} finally {
 			setJoining(false);
 		}
@@ -342,7 +350,7 @@ export default function MenuWindow() {
 		try {
 			await leaveCircle(code);
 		} catch (err) {
-			setLeaveError(err instanceof Error ? err.message : 'Failed to leave channel.');
+			setLeaveError(formatIpcError(err, 'Failed to leave channel.'));
 		}
 	}
 

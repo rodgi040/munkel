@@ -1,10 +1,10 @@
 # Munkel Windows — Manual GUI & Release Verification Checklist
 
-Manual runtime QA gate for Windows 10 (2004+) / Windows 11 hardware (`#117`, `OP#1914`, `OP#1916`, `#53`/`#69`, `#60`). Automated unit/build checks cannot verify native DWM transparency, capture exclusion, multi-monitor DPI scaling, DPAPI user-profile binding, or OS installer behavior.
+Manual runtime QA gate for Windows 10 (2004+) / Windows 11 hardware (`rodgi040/munkel#117`, `rodgi040/munkel#53`/`rodgi040/munkel#69`, `rodgi040/munkel#60`). Automated unit/build checks cannot verify native DWM transparency, capture exclusion, multi-monitor DPI scaling, DPAPI user-profile binding, or OS installer behavior.
 
 ---
 
-## 1. Multi-Monitor, DPI Scaling & Taskbar Clearance (`OP#1914`)
+## 1. Multi-Monitor, DPI Scaling & Taskbar Clearance
 
 - [ ] **100% / 125% / 150% DPI Scaling:** Verify Menu (`320×520`), Palette (`640×440`), and Notch (`280px` wide, `40–480px` tall) render crisp typography without blurred borders, clipped buttons, or `ResizeObserver` resize oscillation at 100%, 125%, and 150% display scaling.
 - [ ] **Mixed-DPI Multi-Monitor:** Connect two displays with different scaling factors (e.g., 100% primary + 150% secondary). Open Settings → **Preferred display**, switch between `Auto (Primary)` and the secondary display, and verify both the Notch and Quick-Send Palette reposition cleanly into the target display's `workArea`.
@@ -36,21 +36,21 @@ Manual runtime QA gate for Windows 10 (2004+) / Windows 11 hardware (`#117`, `OP
   2. Send via `munkel` CLI and via inline notch reply; verify history updates silently without stealing focus or cancelling the `"Sent to …"` chip.
   3. Uncheck `Show sent messages in notch` and verify Menu/Palette sends no longer wake the notch.
 
-## 4. DPAPI Persistence (`state.json` v4) & Corrupt Recovery (`OP#1936`)
+## 4. DPAPI Persistence (`state.json` v4) & Corrupt Recovery
 
-- [ ] **Encrypted Storage at Rest:** Join a channel (e.g. via the dice button producing `word-word-NN`), inspect `%APPDATA%\munkel\state.json`, and verify `"version": 4`, a non-empty `"localSalt"`, `"codeEnc"` (no plaintext `"code"`), and `"codeTag"`. Restart the app and confirm the channel reconnects automatically.
-- [ ] **Corrupt Recovery & `.tmp` Cleanup:** Stop the app, corrupt `%APPDATA%\munkel\state.json` with invalid JSON, and leave a stale `state.json.99999.tmp` file alongside it. Launch the app and verify `state.json.99999.tmp` is swept, the corrupt file is preserved as `state.json.corrupt`, and the app boots cleanly with defaults.
+- [ ] **Encrypted Storage at Rest:** Join a channel (e.g. via the dice button producing `word-word-word-word-NN`), inspect `%APPDATA%\munkel\state.json`, and verify `"version": 4`, a non-empty `"localSaltEnc"` when DPAPI is active (or `"localSalt"` fallback if `safeStorage` is unavailable), `"codeEnc"` (no plaintext `"code"`), and `"codeTag"`. Restart the app and confirm the channel reconnects automatically.
+- [ ] **Corrupt Recovery & `.tmp` Cleanup:** Stop the app, corrupt `%APPDATA%\munkel\state.json` with invalid JSON, and leave a stale `state.json.99999.tmp` file alongside it. Launch the app and verify `state.json.99999.tmp` is swept, the corrupt file is preserved as `state.json.corrupt` (or timestamped `state.json.corrupt-<timestamp>` if a backup already exists), and the app boots cleanly with defaults.
 
 ## 5. Clipboard Temp Files, CLI Cold-Start & GitHub Device Flow
 
-- [ ] **Clipboard Temp Lifecycle (`OP#1937`):** Paste an image via `Ctrl+V` in Menu or Palette, inspect `%TEMP%\munkel-clipboard-dir-*`, then click `×` on the attachment chip (`discardClipboardImage`) and verify the PNG file is deleted immediately. Paste again and send; verify the PNG is deleted upon successful send.
-- [ ] **CLI Cold-Start & `munkel image` (`#121`):** Quit the desktop app completely, verify `%LOCALAPPDATA%\Munkel\control.pipe` is gone, then run `munkel channels` (with `MUNKEL_EXE` or installed app on `PATH`). Verify `munkel` auto-launches the desktop app, discovers the new randomized `control.pipe`, and prints joined channels. Then run `munkel image <peer> .\shot.png --caption "test"` without specifying a channel and verify delivery.
-- [ ] **Cross-User Named-Pipe Isolation (`#53`, `#69`):** Under a second unprivileged Windows local user account on the same machine, attempt to open or write to the first user's `\\.\pipe\Munkel-<user>-<hex>` pipe and `%LOCALAPPDATA%\Munkel\control.pipe`. Verify Windows denies access.
+- [ ] **Clipboard Temp Lifecycle:** Paste an image via `Ctrl+V` in Menu or Palette, inspect `%TEMP%\munkel-clipboard-dir-*`, then click `×` on the attachment chip (`discardClipboardImage`) and verify the PNG file is deleted immediately. Paste again and send; verify the PNG is deleted upon successful send.
+- [ ] **CLI Cold-Start & `munkel image` (`rodgi040/munkel#121`):** Quit the desktop app completely, verify `%LOCALAPPDATA%\Munkel\control.pipe` is gone, then run `munkel channels` (with `MUNKEL_EXE` or installed app on `PATH`). Verify `munkel` auto-launches the desktop app, discovers the new randomized `control.pipe`, and prints joined channels. Then run `munkel image <peer> .\shot.png --caption "test"` without specifying a channel and verify delivery.
+- [ ] **Cross-User Named-Pipe Isolation (`rodgi040/munkel#53`, `rodgi040/munkel#69`):** Under a second unprivileged Windows local user account on the same machine, attempt to open or write to the first user's `\\.\pipe\Munkel-<user>-<hex>` pipe and `%LOCALAPPDATA%\Munkel\control.pipe`. Verify Windows denies access.
 - [ ] **GitHub OAuth Device Flow:** Click **Sign in** in Menu, verify browser opens to GitHub, click the new **Copy** button next to the user code (`Copied` feedback), complete auth, verify avatar and display name populate, and click **Sign out** to confirm clean logout without dropping channels.
 
-## 6. NSIS Installer, Auto-Update & Tray Badge (`OP#1916`, `#60`)
+## 6. NSIS Installer, Auto-Update & Tray Badge (`rodgi040/munkel#60`)
 
-- [ ] **NSIS Install & Shortcuts:** Run `Munkel-Setup-<version>.exe` on a clean Windows VM. Record SmartScreen behavior (unsigned beta: **More info → Run anyway** until `#60` Authenticode signing is configured), verify Start Menu + Desktop shortcuts, and verify **Launch at login** toggle adds/removes the Windows startup entry.
+- [ ] **NSIS Install & Shortcuts:** Run `Munkel-Setup-<version>.exe` on a clean Windows VM. Record SmartScreen behavior (unsigned beta: **More info → Run anyway** until `rodgi040/munkel#60` Authenticode signing is configured), verify Start Menu + Desktop shortcuts, and verify **Launch at login** toggle adds/removes the Windows startup entry.
 - [ ] **Tray Update Badge & `electron-updater`:** Trigger an update against a test GitHub release feed (`available` → `downloaded` → `confirm` → `Install now`). Verify the tray icon swaps to the badged icon (`tray-icon-badge-*.png`), the restart prompt appears, and joined channels + `state.json` survive the in-place update.
 - [ ] **NSIS Uninstall:** Uninstall Munkel from Windows Settings → Installed apps and verify `%APPDATA%\munkel` is removed (`deleteAppDataOnUninstall: true`).
 - [ ] **macOS ↔ Windows E2E Interop:** Exchange text broadcasts, DMs, `word-word-NN` channel joins, presence changes (`Online` / `DND` / `Away`), and multi-image albums (AVIF + GIF) between a live macOS build and the Windows build.
