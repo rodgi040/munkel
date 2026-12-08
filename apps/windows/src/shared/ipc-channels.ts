@@ -23,6 +23,7 @@ export const IPC_CHANNELS = {
   GET_STATE: 'get-state',
   SELECT_IMAGES: 'select-images',
   SAVE_CLIPBOARD_IMAGE: 'save-clipboard-image',
+  DISCARD_CLIPBOARD_IMAGE: 'discard-clipboard-image',
   GITHUB_LOGOUT: 'github-logout',
 
   START_GITHUB_LOGIN: 'start-github-login',

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { getWindowUrl } from './window-url';
 import { hardenWindowNavigation } from './window-security';
 import { unfocusNotchAfterReply } from './notch-focus';
+import { resetNotchInteractiveState } from './notch-interactive-state';
 import type { NotchMessage } from '../shared/types';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
 
@@ -137,6 +138,10 @@ function clearPendingHide(): void {
 }
 
 export function createNotchWindow(): BrowserWindow {
+	clearPendingHide();
+	previewActive = false;
+	compactBounds = null;
+	resetNotchInteractiveState();
 	const { width } = screen.getPrimaryDisplay().workAreaSize;
 
 	const win = new BrowserWindow({
@@ -192,7 +197,7 @@ export function requestNotchHide(win: BrowserWindow | null): void {
 	clearPendingHide();
 	pendingHide = setTimeout(() => {
 		pendingHide = null;
-		win.hide();
+		if (!win.isDestroyed?.()) win.hide();
 	}, NOTCH_HIDE_DELAY_MS);
 }
 

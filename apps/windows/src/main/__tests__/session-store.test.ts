@@ -17,15 +17,20 @@ function stubIdentityStore(overrides?: Partial<PersistedState>): {
 } {
 	const patches: Array<Partial<PersistedState>> = [];
 	const state: PersistedState = {
-		version: 1,
+		version: 4,
 		memberId: 'stub-member',
 		displayName: 'Stub User',
+		presenceStatus: 'online',
 		circles: [],
+		localSalt: '00112233445566778899aabbccddeeff',
 		launchAtLogin: false,
 		autoUpdateCheck: true,
 		paletteHotkey: 'Ctrl+Shift+M',
 		allowInScreenshots: false,
-		devEchoBroadcasts: true,
+		showOwnNotchMessages: true,
+		preferredDisplayId: null,
+		lastPaletteChannel: null,
+		lastPaletteMember: null,
 		...overrides,
 	};
 	return {
@@ -45,91 +50,41 @@ function stubIdentityStore(overrides?: Partial<PersistedState>): {
 
 function noop() {}
 
-describe('AppState.getDevEchoBroadcasts (Plan 13 item 6)', () => {
-	it('is false when constructed without isDev, regardless of the persisted value', () => {
-		const { store } = stubIdentityStore({ devEchoBroadcasts: true });
-		const appState = new AppState(store, noop, noop);
-		expect(appState.getDevEchoBroadcasts()).toBe(false);
-	});
-
-	// Packaged-build security invariant: main.ts computes `isDev = !app.isPackaged`,
-	// so a shipped release always passes `{ isDev: false }`. Even a dev-populated
-	// state.json (devEchoBroadcasts: true) copied into a packaged build's userData
-	// folder must never let the release echo the user's own broadcasts.
-	it('is false when isDev is explicitly false (packaged build) even with a dev-populated state.json', () => {
-		const { store } = stubIdentityStore({ devEchoBroadcasts: true });
-		const appState = new AppState(store, noop, noop, undefined, { isDev: false });
-		expect(appState.getDevEchoBroadcasts()).toBe(false);
-	});
-
-	it('is false when isDev is true but the persisted value is false', () => {
-		const { store } = stubIdentityStore({ devEchoBroadcasts: false });
-		const appState = new AppState(store, noop, noop, undefined, { isDev: true });
-		expect(appState.getDevEchoBroadcasts()).toBe(false);
-	});
-
-	it('is true only when both isDev and the persisted value are true', () => {
-		const { store } = stubIdentityStore({ devEchoBroadcasts: true });
-		const appState = new AppState(store, noop, noop, undefined, { isDev: true });
-		expect(appState.getDevEchoBroadcasts()).toBe(true);
-	});
-
-	it('defaults to true (matching macOS DEBUG default) when isDev is true and nothing has overridden the persisted default', () => {
+describe('AppState.getDevEchoBroadcasts', () => {
+	it('always returns false (stubbed in M2)', () => {
 		const { store } = stubIdentityStore();
 		const appState = new AppState(store, noop, noop, undefined, { isDev: true });
-		expect(appState.getDevEchoBroadcasts()).toBe(true);
+		appState.setDevEchoBroadcasts(true);
+		expect(appState.getDevEchoBroadcasts()).toBe(false);
 	});
 });
 
-describe('AppState.setDevEchoBroadcasts (Plan 13 item 6)', () => {
-	it('persists the new value via identityStore.patch', () => {
-		const { store, patches } = stubIdentityStore({ devEchoBroadcasts: true });
-		const appState = new AppState(store, noop, noop, undefined, { isDev: true });
-
-		appState.setDevEchoBroadcasts(false);
-
-		expect(patches).toEqual([{ devEchoBroadcasts: false }]);
+describe('AppState.showOwnNotchMessages', () => {
+	it('defaults to true and reads persisted showOwnNotchMessages regardless of isDev', () => {
+		expect(new AppState(stubIdentityStore().store, noop, noop).getShowOwnNotchMessages()).toBe(true);
+		expect(
+			new AppState(stubIdentityStore({ showOwnNotchMessages: false }).store, noop, noop, undefined, {
+				isDev: false,
+			}).getShowOwnNotchMessages(),
+		).toBe(false);
+		expect(
+			new AppState(stubIdentityStore({ showOwnNotchMessages: false }).store, noop, noop, undefined, {
+				isDev: true,
+			}).getShowOwnNotchMessages(),
+		).toBe(false);
 	});
 
-	it('updates the effective value returned by getDevEchoBroadcasts when isDev is true', () => {
-		const { store } = stubIdentityStore({ devEchoBroadcasts: false });
-		const appState = new AppState(store, noop, noop, undefined, { isDev: true });
-		expect(appState.getDevEchoBroadcasts()).toBe(false);
-
-		appState.setDevEchoBroadcasts(true);
-
-		expect(appState.getDevEchoBroadcasts()).toBe(true);
-	});
-
-	it('never surfaces true from getDevEchoBroadcasts when isDev is false, even after setDevEchoBroadcasts(true)', () => {
-		// Defense in depth: main.ts's IPC handler is the primary gate (it
-		// refuses to call this at all outside a dev build), but this proves
-		// the effective value can't leak true even if that gate were bypassed.
-		const { store } = stubIdentityStore({ devEchoBroadcasts: false });
+	it('persists via identityStore.patch and coerces non-boolean values', () => {
+		const { store, patches } = stubIdentityStore({ showOwnNotchMessages: true });
 		const appState = new AppState(store, noop, noop);
 
-		appState.setDevEchoBroadcasts(true);
+		appState.setShowOwnNotchMessages(false);
+		expect(appState.getShowOwnNotchMessages()).toBe(false);
+		expect(patches).toEqual([{ showOwnNotchMessages: false }]);
 
-		expect(appState.getDevEchoBroadcasts()).toBe(false);
-	});
-
-	it('still persists the requested value even while isDev is false, so a later dev build sees the preference', () => {
-		const { store, patches } = stubIdentityStore({ devEchoBroadcasts: false });
-		const appState = new AppState(store, noop, noop);
-
-		appState.setDevEchoBroadcasts(true);
-
-		expect(patches).toEqual([{ devEchoBroadcasts: true }]);
-	});
-
-	it('coerces a non-boolean enabled value before persisting/effective-flagging', () => {
-		const { store, patches } = stubIdentityStore({ devEchoBroadcasts: false });
-		const appState = new AppState(store, noop, noop, undefined, { isDev: true });
-
-		appState.setDevEchoBroadcasts('yes' as unknown as boolean);
-
-		expect(patches).toEqual([{ devEchoBroadcasts: true }]);
-		expect(appState.getDevEchoBroadcasts()).toBe(true);
+		appState.setShowOwnNotchMessages('yes' as unknown as boolean);
+		expect(appState.getShowOwnNotchMessages()).toBe(true);
+		expect(patches).toEqual([{ showOwnNotchMessages: false }, { showOwnNotchMessages: true }]);
 	});
 });
 
@@ -268,5 +223,91 @@ describe('AppState.restoreCircles localhost repair', () => {
 
 		expect(createdUrls).toHaveLength(1);
 		expect(createdUrls[0].startsWith('wss://')).toBe(true);
+	});
+});
+
+describe('AppState M2 hardening (setRelayUrl rollback, updateIdentity rollback, dispose)', () => {
+	let appState: AppState | null = null;
+
+	afterEach(() => {
+		appState?.dispose();
+		appState = null;
+	});
+
+	it('setRelayUrl creates new session inside withCircleLock without deadlock and rolls back on addCircle failure', async () => {
+		const events: string[] = [];
+		const { store } = stubIdentityStore();
+		let failAdd = false;
+		let sessionIndex = 0;
+		(store as unknown as { addCircle: (code: string, url: string) => void }).addCircle = (code, url) => {
+			if (failAdd) throw new Error('disk write failed');
+			events.push(`addCircle:${code}:${url}`);
+		};
+
+		appState = new AppState(store, noop, noop, undefined, {
+			createSession: async (code, relayUrl) => {
+				const id = ++sessionIndex;
+				return {
+					code: normalizeCircleCode(code),
+					connect: () => events.push(`connect:${id}:${relayUrl}`),
+					disconnect: () => events.push(`disconnect:${id}`),
+					toState: () => ({
+						code: normalizeCircleCode(code),
+						groupId: 'g-1',
+						isConnected: false,
+						members: [],
+						relayUrl,
+					}),
+				} as unknown as GroupSession;
+			},
+		});
+
+		await appState.setRelayUrl('rollback-circle', 'wss://relay.one/ws');
+		expect(appState.getState().circles[0]?.relayUrl).toBe('wss://relay.one/ws');
+
+		failAdd = true;
+		await expect(appState.setRelayUrl('rollback-circle', 'wss://relay.two/ws')).rejects.toThrow('disk write failed');
+		expect(appState.getState().circles[0]?.relayUrl).toBe('wss://relay.one/ws');
+		expect(events).toContain('disconnect:2');
+		expect(events).not.toContain('disconnect:1');
+	});
+
+	it('updateIdentity persists before mutating in-memory identity and skips scheduling after dispose', () => {
+		const { store } = stubIdentityStore();
+		(store as unknown as { patch: () => void }).patch = () => {
+			throw new Error('patch failed');
+		};
+		appState = new AppState(store, noop, noop);
+
+		expect(() => appState!.updateIdentity({ displayName: 'New Name' })).toThrow('patch failed');
+		expect(appState.getIdentity().displayName).toBe('Stub User');
+	});
+
+	it('dispose disconnects all sessions and clears state', async () => {
+		const disconnected: string[] = [];
+		const { store } = stubIdentityStore();
+		appState = new AppState(store, noop, noop, undefined, {
+			createSession: async (code, relayUrl) =>
+				({
+					code: normalizeCircleCode(code),
+					connect: noop,
+					disconnect: () => disconnected.push(normalizeCircleCode(code)),
+					toState: () => ({
+						code: normalizeCircleCode(code),
+						groupId: 'g-1',
+						isConnected: true,
+						members: [],
+						relayUrl,
+					}),
+				}) as unknown as GroupSession,
+		});
+
+		await appState.joinCircle('dispose-one', 'wss://relay.invalid/ws');
+		await appState.joinCircle('dispose-two', 'wss://relay.invalid/ws');
+		expect(appState.getState().circles).toHaveLength(2);
+
+		appState.dispose();
+		expect(disconnected).toEqual(['dispose-one', 'dispose-two']);
+		expect(appState.getState().circles).toEqual([]);
 	});
 });

@@ -127,6 +127,7 @@ export interface IpcApi {
 	// instead of a separate raw-bytes path. Resolves `null` when the
 	// clipboard has no image or the temp-file write failed.
 	saveClipboardImage: () => Promise<string | null>;
+	discardClipboardImage: (filePath: string) => Promise<boolean>;
 
 	beginNotchReply: () => Promise<void>;
 	endNotchReply: () => Promise<void>;

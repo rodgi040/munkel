@@ -979,6 +979,97 @@ describe('GroupSession', () => {
 
 		session.disconnect();
 	});
+
+	test('clamps incoming peer profile displayName to 64 graphemes and drops oversized avatar and invalid avatarURL', async () => {
+		const wss = startServer();
+		const relayUrl = `ws://127.0.0.1:${getPort(wss)}`;
+		const code = 'profile-hardening';
+		const { messageKey } = await deriveGroupKeys(code);
+
+		const states = new Collector<CircleState>();
+		const session = await createSession(
+			code,
+			relayUrl,
+			memberId,
+			{ displayName: 'Windows User', presenceStatus: 'online' },
+			{
+				onStateChange: (state) => states.push(state),
+				onChat: () => {},
+				onNotch: () => {},
+				getColorIndex: () => 0,
+			},
+		);
+		session.connect();
+
+		await connected;
+		serverSocket!.send(JSON.stringify({ type: 'welcome', members: ['peer-1'] }));
+		await states.until(() => states.some((s) => s.isConnected));
+
+		const longName = '😀'.repeat(70);
+		const badUrlProfile = encodeProfile(longName, {
+			avatarURL: 'https://evil.example.com/avatar.png',
+		});
+		const sealedBadUrl = await seal(JSON.stringify(badUrlProfile), messageKey);
+		serverSocket!.send(JSON.stringify({ type: 'message', from: 'peer-1', payload: sealedBadUrl }));
+
+		await states.until(() =>
+			states.some((s) => s.members.some((m) => m.memberId === 'peer-1' && m.displayName === '😀'.repeat(64))),
+		);
+		const peerAfterBadUrl = states[states.length - 1]!.members.find((m) => m.memberId === 'peer-1');
+		expect(peerAfterBadUrl?.avatarURL).toBeUndefined();
+
+		const oversizedAvatar = 'a'.repeat(256 * 1024 + 1);
+		const badAvatarProfile = encodeProfile('Alice', { avatar: oversizedAvatar });
+		const sealedBadAvatar = await seal(JSON.stringify(badAvatarProfile), messageKey);
+		session.relayClient.emit('frame', { type: 'message', from: 'peer-1', payload: sealedBadAvatar });
+
+		await states.until(() =>
+			states.some((s) => s.members.some((m) => m.memberId === 'peer-1' && m.displayName === 'Alice')),
+		);
+		const peerAfterOversizedAvatar = states[states.length - 1]!.members.find((m) => m.memberId === 'peer-1');
+		expect(peerAfterOversizedAvatar?.avatar).toBeUndefined();
+
+		const goodUrl = 'https://avatars.githubusercontent.com/u/583231?v=4';
+		const goodProfile = encodeProfile('Alice', { avatarURL: goodUrl });
+		const sealedGood = await seal(JSON.stringify(goodProfile), messageKey);
+		serverSocket!.send(JSON.stringify({ type: 'message', from: 'peer-1', payload: sealedGood }));
+
+		await states.until(() =>
+			states.some((s) => s.members.some((m) => m.memberId === 'peer-1' && m.avatarURL === goodUrl)),
+		);
+
+		session.disconnect();
+	});
+
+	test('sendChat echoes clamped payload.text instead of raw overlong text', async () => {
+		const wss = startServer();
+		const relayUrl = `ws://127.0.0.1:${getPort(wss)}`;
+		const code = 'chat-clamp-echo';
+
+		const notches = new Collector<NotchMessage>();
+		const session = await createSession(
+			code,
+			relayUrl,
+			memberId,
+			{ displayName: 'Windows User', presenceStatus: 'online' },
+			{
+				onStateChange: () => {},
+				onChat: () => {},
+				onNotch: (msg) => notches.push(msg),
+				getColorIndex: () => 0,
+				shouldEchoBroadcasts: () => true,
+			},
+		);
+		session.connect();
+
+		await handshake();
+		const res = await session.sendChat('z'.repeat(MAX_CHAT_CHARS + 100));
+		expect(res.ok).toBe(true);
+		expect(notches).toHaveLength(1);
+		expect(notches[0]!.text).toBe('z'.repeat(MAX_CHAT_CHARS));
+
+		session.disconnect();
+	});
 });
 
 async function decrypt(payload: string, messageKey: CryptoKey): Promise<{ kind: string; text?: string }> {

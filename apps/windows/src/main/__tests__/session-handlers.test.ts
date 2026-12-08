@@ -195,12 +195,13 @@ describe('session-handlers sender guards & validation', () => {
 		expect(h.calls.logoutGitHub).toBe(1);
 	});
 
-	it('restricts SELECT_IMAGES, SEND_IMAGES, and SAVE_CLIPBOARD_IMAGE to menuWindow and paletteWindow', async () => {
+	it('restricts SELECT_IMAGES, SEND_IMAGES, SAVE_CLIPBOARD_IMAGE, and DISCARD_CLIPBOARD_IMAGE to menuWindow and paletteWindow', async () => {
 		const h = createHarness();
 
 		for (const sender of [h.notchSender, h.foreignSender]) {
 			expect(await h.invoke(IPC_CHANNELS.SELECT_IMAGES, sender)).toBeUndefined();
 			expect(await h.invoke(IPC_CHANNELS.SAVE_CLIPBOARD_IMAGE, sender)).toBeNull();
+			expect(await h.invoke(IPC_CHANNELS.DISCARD_CLIPBOARD_IMAGE, sender, '/tmp/munkel-clipboard-1.png')).toBe(false);
 			expect(await h.invoke(IPC_CHANNELS.SEND_IMAGES, sender, 'blue-table-42', ['a.png'], 'hi')).toEqual({
 				ok: false,
 				error: 'Not allowed from this window',
@@ -208,6 +209,8 @@ describe('session-handlers sender guards & validation', () => {
 		}
 		expect(h.calls.sendImages).toHaveLength(0);
 
+		expect(await h.invoke(IPC_CHANNELS.DISCARD_CLIPBOARD_IMAGE, h.menuSender, 123)).toBe(false);
+		expect(await h.invoke(IPC_CHANNELS.DISCARD_CLIPBOARD_IMAGE, h.paletteSender, '/tmp/unowned.png')).toBe(false);
 		expect(await h.invoke(IPC_CHANNELS.SEND_IMAGES, h.menuSender, 'blue-table-42', ['a.png'], 'hi')).toEqual({
 			ok: true,
 		});

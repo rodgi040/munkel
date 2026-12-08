@@ -48,13 +48,10 @@ export const CLIPBOARD_TEMP_DIR_PREFIX = 'munkel-clipboard-dir-';
 export interface ClipboardTempDir {
 	ensure(): Promise<string>;
 	current(): string | null;
-	reset(): void;
+	reset(expectedDir?: string): void;
+	dirs(): ReadonlySet<string>;
 }
 
-/** Lazily creates one private directory per app instance (`mkdtemp` yields
- * an unguessable name; POSIX mode 0o700) and reuses it. A failed creation is
- * not cached, so a later paste can retry. `reset` drops the cached path (e.g.
- * after another instance's sweep removed the directory). */
 export function createClipboardTempDir(deps: {
 	tmpdir(): string;
 	join(...parts: string[]): string;
@@ -62,6 +59,7 @@ export function createClipboardTempDir(deps: {
 }): ClipboardTempDir {
 	let dir: string | null = null;
 	let pending: Promise<string> | null = null;
+	const createdDirs = new Set<string>();
 	return {
 		ensure() {
 			if (dir !== null) return Promise.resolve(dir);
@@ -69,6 +67,7 @@ export function createClipboardTempDir(deps: {
 				.mkdtemp(deps.join(deps.tmpdir(), CLIPBOARD_TEMP_DIR_PREFIX))
 				.then((created) => {
 					dir = created;
+					createdDirs.add(created);
 					return created;
 				})
 				.finally(() => {
@@ -77,9 +76,12 @@ export function createClipboardTempDir(deps: {
 			return pending;
 		},
 		current: () => dir,
-		reset() {
-			dir = null;
+		reset(expectedDir?: string) {
+			if (expectedDir === undefined || dir === expectedDir) {
+				dir = null;
+			}
 		},
+		dirs: () => createdDirs,
 	};
 }
 
@@ -99,15 +101,11 @@ export function createClipboardTempDir(deps: {
 export const MAX_CLIPBOARD_PIXELS = 8 * 2048 * 2048;
 
 export interface SaveClipboardImageDeps {
-	/** Resolves the private per-instance directory (see `createClipboardTempDir`). */
 	ensureDir(): Promise<string>;
-	/** Drops the cached directory so the next `ensureDir` creates a fresh one. */
-	resetDir?(): void;
-	/** e.g. `node:path`'s `join` */
+	resetDir?(expectedDir?: string): void;
+	onDirUsed?(dir: string): void;
 	join(...parts: string[]): string;
-	/** e.g. `node:fs/promises`' `writeFile` */
 	writeFile(path: string, data: Uint8Array): Promise<void>;
-	/** Unique filename suffix; injectable for deterministic tests. */
 	uniqueSuffix?(): string;
 }
 
@@ -142,8 +140,12 @@ export async function saveClipboardImageToTemp(
 	const suffix = deps.uniqueSuffix?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 	const filename = `${CLIPBOARD_TEMP_PREFIX}${suffix}.png`;
 	let bytes: Uint8Array = new Uint8Array();
+	let lastDir: string | undefined;
 	const attempt = async (): Promise<string> => {
-		const tempPath = deps.join(await deps.ensureDir(), filename);
+		const dir = await deps.ensureDir();
+		lastDir = dir;
+		deps.onDirUsed?.(dir);
+		const tempPath = deps.join(dir, filename);
 		await deps.writeFile(tempPath, bytes);
 		return tempPath;
 	};
@@ -153,7 +155,7 @@ export async function saveClipboardImageToTemp(
 			return await attempt();
 		} catch (err) {
 			if ((err as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT' || !deps.resetDir) throw err;
-			deps.resetDir();
+			deps.resetDir(lastDir);
 			return await attempt();
 		}
 	} catch (err) {
@@ -175,54 +177,75 @@ export function isClipboardTempPath(filePath: string): boolean {
 
 export interface CleanupDeps {
 	unlink(path: string): Promise<void>;
-	/** The private per-instance directory every deletable file must live in. */
-	rootDir(): string | null;
-	/** e.g. `node:path`'s `resolve` */
+	rootDir?: () => string | null;
+	rootDirs?: () => Iterable<string>;
 	resolve(...parts: string[]): string;
-	/** e.g. `node:path`'s `sep` */
 	sep: string;
 }
 
-/**
- * Deletes the clipboard temp files among `paths` (step 3 of the lifecycle —
- * call after a SUCCESSFUL send).
- *
- * The renderer chooses which paths it passes to `send-images`, so nothing
- * about a path string itself may grant deletion. A path is deleted only if
- * ALL of the following hold (review MAJOR "Datei-Lösch-Primitiv"):
- *
- * 1. **Ownership (the authorization):** the exact path string is in
- *    `ownedTempPaths` — the set of paths THIS instance's
- *    `save-clipboard-image` handler itself created and returned. A
- *    renderer-invented path (matching basename, `..` traversal, absolute
- *    foreign path) is never in the set and is skipped.
- * 2. Basename matches the module's naming scheme (secondary filter).
- * 3. The resolved path is inside the resolved private directory
- *    (secondary containment filter — paranoia against a corrupted set
- *    entry).
- *
- * Successfully deleted paths are removed from the set. Unlink errors are
- * logged and swallowed (quit cleanup and the startup sweep are the backstops).
- */
+function resolveAllowedRoots(deps: {
+	rootDir?: () => string | null;
+	rootDirs?: () => Iterable<string>;
+	resolve(...parts: string[]): string;
+}): string[] {
+	const roots: string[] = [];
+	if (deps.rootDirs) {
+		for (const dir of deps.rootDirs()) {
+			if (dir) roots.push(deps.resolve(dir));
+		}
+	}
+	const current = deps.rootDir?.();
+	if (current) {
+		const resolved = deps.resolve(current);
+		if (!roots.includes(resolved)) roots.push(resolved);
+	}
+	return roots;
+}
+
 export async function cleanupClipboardTempPaths(
 	paths: string[],
 	ownedTempPaths: Set<string>,
 	deps: CleanupDeps,
 ): Promise<void> {
-	const rootDir = deps.rootDir();
-	if (rootDir === null) return;
-	const root = deps.resolve(rootDir);
+	const roots = resolveAllowedRoots(deps);
+	if (roots.length === 0) return;
 	for (const path of paths) {
 		if (!ownedTempPaths.has(path)) continue;
 		if (!isClipboardTempPath(path)) continue;
 		const resolved = deps.resolve(path);
-		if (!resolved.startsWith(root + deps.sep)) continue;
+		if (!roots.some((root) => resolved.startsWith(root + deps.sep))) continue;
 		try {
 			await deps.unlink(path);
 			ownedTempPaths.delete(path);
 		} catch (err) {
 			console.warn('[munkel] failed to delete clipboard temp file (quit cleanup / startup sweep will retry):', err);
 		}
+	}
+}
+
+export async function discardClipboardTempPath(
+	filePath: string,
+	ownedTempPaths: Set<string>,
+	deps: CleanupDeps,
+): Promise<boolean> {
+	if (typeof filePath !== 'string' || filePath.length === 0) return false;
+	const roots = resolveAllowedRoots(deps);
+	if (roots.length === 0) return false;
+	if (!ownedTempPaths.has(filePath)) return false;
+	if (!isClipboardTempPath(filePath)) return false;
+	const resolved = deps.resolve(filePath);
+	if (!roots.some((root) => resolved.startsWith(root + deps.sep))) return false;
+	try {
+		await deps.unlink(filePath);
+		ownedTempPaths.delete(filePath);
+		return true;
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+			ownedTempPaths.delete(filePath);
+			return false;
+		}
+		console.warn('[munkel] failed to discard clipboard temp file:', err);
+		return false;
 	}
 }
 
@@ -275,14 +298,17 @@ export interface QuitCleanupDeps {
  */
 export function removeOwnedClipboardTempFilesSync(
 	ownedTempPaths: Set<string>,
-	privateDir: string | null,
+	privateDir: string | Iterable<string> | null,
 	deps: QuitCleanupDeps,
 ): void {
 	if (privateDir === null) return;
-	const root = deps.resolve(privateDir);
+	const dirs = typeof privateDir === 'string' ? [privateDir] : [...privateDir];
+	if (dirs.length === 0) return;
+	const roots = dirs.map((dir) => deps.resolve(dir));
 	for (const path of [...ownedTempPaths]) {
 		if (!isClipboardTempPath(path)) continue;
-		if (!deps.resolve(path).startsWith(root + deps.sep)) continue;
+		const resolved = deps.resolve(path);
+		if (!roots.some((root) => resolved.startsWith(root + deps.sep))) continue;
 		try {
 			deps.unlinkSync(path);
 			ownedTempPaths.delete(path);
@@ -290,10 +316,11 @@ export function removeOwnedClipboardTempFilesSync(
 			console.warn('[munkel] failed to delete clipboard temp file at quit (startup sweep will retry):', err);
 		}
 	}
-	try {
-		deps.rmdirSync(privateDir);
-	} catch {
-		// Not empty (failed unlink, or an evicted file) or already gone.
+	for (const dir of dirs) {
+		try {
+			deps.rmdirSync(dir);
+		} catch {
+		}
 	}
 }
 

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'bun:test';
+import { afterEach, describe, it, expect, mock } from 'bun:test';
 import {
 	imageCodec,
 	isSourceSafe,
@@ -183,5 +183,67 @@ describe('isCanvasDecodeAvailable', () => {
 		const expected =
 			typeof createImageBitmap === 'function' && typeof OffscreenCanvas === 'function';
 		expect(isCanvasDecodeAvailable()).toBe(expected);
+	});
+});
+
+describe('imageCodec bitmap cleanup and avifReady recovery', () => {
+	const origCreateImageBitmap = globalThis.createImageBitmap;
+	const origOffscreenCanvas = globalThis.OffscreenCanvas;
+
+	afterEach(() => {
+		globalThis.createImageBitmap = origCreateImageBitmap;
+		globalThis.OffscreenCanvas = origOffscreenCanvas;
+	});
+
+	it('resets avifReady when init fails and always closes ImageBitmap in finally', async () => {
+		let initCalls = 0;
+		let closeCalls = 0;
+
+		mock.module('@jsquash/avif/encode', () => ({
+			default: async () => new Uint8Array([1, 2, 3, 4]).buffer,
+			init: async () => {
+				initCalls += 1;
+				if (initCalls === 1) {
+					throw new Error('wasm init failed');
+				}
+			},
+		}));
+		mock.module('@jsquash/avif/decode', () => ({
+			init: async () => {},
+		}));
+
+		globalThis.createImageBitmap = (async () =>
+			({
+				width: 64,
+				height: 64,
+				close: () => {
+					closeCalls += 1;
+				},
+			}) as unknown as ImageBitmap) as typeof createImageBitmap;
+
+		globalThis.OffscreenCanvas = class {
+			constructor(public width: number, public height: number) {}
+			getContext() {
+				return {
+					drawImage: () => {},
+					getImageData: () => ({
+						width: this.width,
+						height: this.height,
+						data: new Uint8ClampedArray(this.width * this.height * 4),
+					}),
+				};
+			}
+		} as unknown as typeof OffscreenCanvas;
+
+		const png = makeSolidPng(64, 64, 0x11, 0x22, 0x33);
+
+		await expect(imageCodec.prepareFull(png)).rejects.toThrow('wasm init failed');
+		expect(closeCalls).toBe(1);
+
+		const prepared = await imageCodec.prepareFull(png);
+		expect(initCalls).toBe(2);
+		expect(closeCalls).toBe(2);
+		expect(prepared).not.toBeNull();
+		expect(prepared?.mime).toBe('image/avif');
 	});
 });

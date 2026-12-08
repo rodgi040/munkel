@@ -12,6 +12,7 @@ import {
 	addOwnedClipboardTempPath,
 	cleanupClipboardTempPaths,
 	createClipboardTempDir,
+	discardClipboardTempPath,
 	removeOwnedClipboardTempFilesSync,
 	saveClipboardImageToTemp,
 	sweepClipboardTempFiles,
@@ -92,10 +93,11 @@ export function registerSessionHandlers(
 	const appImpl = options.app ?? app;
 
 	const ownedClipboardTempPaths = new Set<string>();
+	const privateDirs = new Set<string>();
 	const clipboardTempDir = createClipboardTempDir({ tmpdir: () => os.tmpdir(), join: path.join, mkdtemp });
 
 	appImpl.on('will-quit', () => {
-		removeOwnedClipboardTempFilesSync(ownedClipboardTempPaths, clipboardTempDir.current(), {
+		removeOwnedClipboardTempFilesSync(ownedClipboardTempPaths, privateDirs, {
 			unlinkSync,
 			rmdirSync,
 			resolve: path.resolve,
@@ -138,7 +140,7 @@ export function registerSessionHandlers(
 		if (result.ok) {
 			await cleanupClipboardTempPaths(paths, ownedClipboardTempPaths, {
 				unlink,
-				rootDir: clipboardTempDir.current,
+				rootDirs: () => privateDirs,
 				resolve: path.resolve,
 				sep: path.sep,
 			});
@@ -212,13 +214,33 @@ export function registerSessionHandlers(
 			return null;
 		}
 		const tempPath = await saveClipboardImageToTemp(clipboard.readImage(), {
-			ensureDir: clipboardTempDir.ensure,
+			ensureDir: async () => {
+				const dir = await clipboardTempDir.ensure();
+				privateDirs.add(dir);
+				return dir;
+			},
 			resetDir: clipboardTempDir.reset,
 			join: path.join,
 			writeFile: (file, data) => writeFile(file, data, { mode: 0o600 }),
 		});
 		if (tempPath) addOwnedClipboardTempPath(ownedClipboardTempPaths, tempPath);
 		return tempPath;
+	});
+
+	ipcMainImpl.handle(IPC_CHANNELS.DISCARD_CLIPBOARD_IMAGE, async (event, filePath: unknown) => {
+		if (!isImagePasteSender(event.sender)) {
+			console.warn('[munkel] rejected discard-clipboard-image from unauthorized sender');
+			return false;
+		}
+		if (typeof filePath !== 'string') {
+			return false;
+		}
+		return discardClipboardTempPath(filePath, ownedClipboardTempPaths, {
+			unlink,
+			rootDirs: () => privateDirs,
+			resolve: path.resolve,
+			sep: path.sep,
+		});
 	});
 
 	ipcMainImpl.handle(IPC_CHANNELS.GITHUB_LOGOUT, async (event) => {

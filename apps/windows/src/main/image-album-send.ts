@@ -54,91 +54,93 @@ async function prepareOneImage(
 	relayUrl: string,
 	groupId: string,
 	deps: ImageAlbumSendDeps,
-	readLimiter: ReadLimiter,
+	pipelineLimiter: ReadLimiter,
 ): Promise<PreparedSlot> {
-	let fileStat;
+	await pipelineLimiter.acquire();
 	try {
-		fileStat = await deps.stat(path);
-	} catch (err) {
-		const code = (err as { code?: string }).code;
-		if (code === 'ENOENT') {
-			return { index, skip: { path, reason: `File not found: ${path}` } };
+		let fileStat;
+		try {
+			fileStat = await deps.stat(path);
+		} catch (err) {
+			const code = (err as { code?: string }).code;
+			if (code === 'ENOENT') {
+				return { index, skip: { path, reason: `File not found: ${path}` } };
+			}
+			return {
+				index,
+				skip: {
+					path,
+					reason: `Could not access ${path}: ${err instanceof Error ? err.message : String(err)}`,
+				},
+			};
 		}
+
+		if (!fileStat.isFile()) {
+			return { index, skip: { path, reason: `Not a file: ${path}` } };
+		}
+
+		if (fileStat.size > MAX_SOURCE_BYTES) {
+			return {
+				index,
+				skip: { path, reason: fileTooLargeReason(path, fileStat.size, MAX_SOURCE_BYTES) },
+			};
+		}
+
+		let source: Uint8Array;
+		try {
+			source = new Uint8Array(await deps.readFile(path));
+		} catch (err) {
+			return {
+				index,
+				skip: {
+					path,
+					reason: `Could not read ${path}: ${err instanceof Error ? err.message : String(err)}`,
+				},
+			};
+		}
+
+		if (source.byteLength > MAX_SOURCE_BYTES) {
+			return {
+				index,
+				skip: { path, reason: fileTooLargeReason(path, source.byteLength, MAX_SOURCE_BYTES) },
+			};
+		}
+
+		if (!isSourceSafe(source)) {
+			return { index, skip: { path, reason: `Could not encode ${path}` } };
+		}
+
+		const full = await imageCodec.prepareFull(source);
+		if (!full) {
+			return { index, skip: { path, reason: `Could not encode ${path}` } };
+		}
+
+		const sealedFull = await sealRaw(full.data, messageKey);
+		const r2Key = generateBlobKey();
+		const upload = await uploadBlob(relayUrl, groupId, r2Key, sealedFull);
+		if (!upload.ok) {
+			return { index, skip: { path, reason: upload.error ?? 'Blob upload failed' } };
+		}
+
+		const thumb = await imageCodec.makeThumbnail(source, perThumb);
+		if (!thumb) {
+			return { index, skip: { path, reason: `Could not thumbnail ${path}` } };
+		}
+
 		return {
 			index,
-			skip: {
-				path,
-				reason: `Could not access ${path}: ${err instanceof Error ? err.message : String(err)}`,
-			},
-		};
-	}
-
-	if (!fileStat.isFile()) {
-		return { index, skip: { path, reason: `Not a file: ${path}` } };
-	}
-
-	if (fileStat.size > MAX_SOURCE_BYTES) {
-		return {
-			index,
-			skip: { path, reason: fileTooLargeReason(path, fileStat.size, MAX_SOURCE_BYTES) },
-		};
-	}
-
-	await readLimiter.acquire();
-	let source: Uint8Array;
-	try {
-		source = new Uint8Array(await deps.readFile(path));
-	} catch (err) {
-		return {
-			index,
-			skip: {
-				path,
-				reason: `Could not read ${path}: ${err instanceof Error ? err.message : String(err)}`,
+			item: {
+				r2Key,
+				mime: 'image/avif',
+				width: full.width,
+				height: full.height,
+				byteLen: sealedFull.byteLength,
+				thumb: Buffer.from(thumb.data).toString('base64'),
 			},
 		};
 	} finally {
-		readLimiter.release();
+		pipelineLimiter.release();
 	}
-
-	if (source.byteLength > MAX_SOURCE_BYTES) {
-		return {
-			index,
-			skip: { path, reason: fileTooLargeReason(path, source.byteLength, MAX_SOURCE_BYTES) },
-		};
-	}
-
-	if (!isSourceSafe(source)) {
-		return { index, skip: { path, reason: `Could not encode ${path}` } };
-	}
-
-	const full = await imageCodec.prepareFull(source);
-	if (!full) {
-		return { index, skip: { path, reason: `Could not encode ${path}` } };
-	}
-
-	const sealedFull = await sealRaw(full.data, messageKey);
-	const r2Key = generateBlobKey();
-	const upload = await uploadBlob(relayUrl, groupId, r2Key, sealedFull);
-	if (!upload.ok) {
-		return { index, skip: { path, reason: upload.error ?? 'Blob upload failed' } };
-	}
-
-	const thumb = await imageCodec.makeThumbnail(source, perThumb);
-	if (!thumb) {
-		return { index, skip: { path, reason: `Could not thumbnail ${path}` } };
-	}
-
-	return {
-		index,
-		item: {
-			r2Key,
-			mime: 'image/avif',
-			width: full.width,
-			height: full.height,
-			byteLen: sealedFull.byteLength,
-			thumb: Buffer.from(thumb.data).toString('base64'),
-		},
-	};
 }
 
 export async function prepareImageAlbum(

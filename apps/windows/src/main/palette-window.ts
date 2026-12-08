@@ -44,15 +44,28 @@ export function createPaletteWindow(): BrowserWindow {
 	return win;
 }
 
+let pendingPaletteHide: ReturnType<typeof setTimeout> | null = null;
+
+function clearPendingPaletteHide(): void {
+	if (!pendingPaletteHide) return;
+	clearTimeout(pendingPaletteHide);
+	pendingPaletteHide = null;
+}
+
 export function showPalette(win: BrowserWindow | null): void {
-	if (!win) return;
+	if (!win || win.isDestroyed()) return;
+	clearPendingPaletteHide();
 	win.show();
 	win.focus();
 	win.webContents.send(PUSH_CHANNELS.PALETTE_SHOW);
 }
 
 export function hidePalette(win: BrowserWindow | null): void {
-	if (!win) return;
+	if (!win || win.isDestroyed()) return;
+	clearPendingPaletteHide();
 	win.webContents.send('palette-hide');
-	setTimeout(() => win.hide(), 150);
+	pendingPaletteHide = setTimeout(() => {
+		pendingPaletteHide = null;
+		if (!win.isDestroyed()) win.hide();
+	}, 150);
 }

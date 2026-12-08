@@ -289,7 +289,7 @@ describe('IdentityStore allowInScreenshots (Plan 13 item 5)', () => {
 	});
 });
 
-describe('IdentityStore devEchoBroadcasts (Plan 13 item 6)', () => {
+describe('IdentityStore showOwnNotchMessages & v4 fields', () => {
 	let dir: string;
 
 	beforeEach(() => {
@@ -300,47 +300,43 @@ describe('IdentityStore devEchoBroadcasts (Plan 13 item 6)', () => {
 		fs.rmSync(dir, { recursive: true, force: true });
 	});
 
-	it('defaults devEchoBroadcasts to false for a freshly created store (opt-in)', () => {
-		const store = new IdentityStore(dir);
-		expect(store.load().devEchoBroadcasts).toBe(false);
-		expect(store.load().version).toBe(3);
-	});
-
-	it('persists devEchoBroadcasts=false via patch and reflects it on the next load', () => {
-		const store = new IdentityStore(dir);
-		store.patch({ devEchoBroadcasts: false });
-
-		expect(store.load().devEchoBroadcasts).toBe(false);
-	});
-
-	it('persists devEchoBroadcasts=true via patch after previously being false', () => {
-		const store = new IdentityStore(dir);
-		store.patch({ devEchoBroadcasts: false });
-		store.patch({ devEchoBroadcasts: true });
-
-		expect(store.load().devEchoBroadcasts).toBe(true);
-	});
-
-	it('migrates a legacy state.json (no devEchoBroadcasts field) to default false', () => {
-		const filePath = path.join(dir, 'state.json');
-		fs.writeFileSync(
-			filePath,
-			JSON.stringify({
-				version: 1,
-				memberId: 'legacy-member',
-				displayName: 'Legacy',
-				circles: [],
-			}),
-		);
-
+	it('defaults showOwnNotchMessages to true, preferredDisplayId to null, and version to 4', () => {
 		const store = new IdentityStore(dir);
 		const state = store.load();
-		expect(state.devEchoBroadcasts).toBe(false);
-		expect(state.version).toBe(3);
-		expect(state.memberId).toBe('legacy-member');
+		expect(state.showOwnNotchMessages).toBe(true);
+		expect(state.preferredDisplayId).toBeNull();
+		expect(state.localSalt).toHaveLength(32);
+		expect(state.version).toBe(4);
 	});
 
-	it('v1→v2 migration resets a persisted echo-true (old default) to false once', () => {
+	it('persists showOwnNotchMessages=false via patch and reflects it on the next load', () => {
+		const store = new IdentityStore(dir);
+		store.patch({ showOwnNotchMessages: false });
+
+		expect(store.load().showOwnNotchMessages).toBe(false);
+	});
+
+	it('persists showOwnNotchMessages=true via patch after previously being false', () => {
+		const store = new IdentityStore(dir);
+		store.patch({ showOwnNotchMessages: false });
+		store.patch({ showOwnNotchMessages: true });
+
+		expect(store.load().showOwnNotchMessages).toBe(true);
+	});
+
+	it('persists preferredDisplayId via patch and resets invalid values to null', () => {
+		const store = new IdentityStore(dir);
+		store.patch({ preferredDisplayId: 42 });
+		expect(store.load().preferredDisplayId).toBe(42);
+
+		const filePath = path.join(dir, 'state.json');
+		const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+		raw.preferredDisplayId = 'not-a-number';
+		fs.writeFileSync(filePath, JSON.stringify(raw));
+		expect(new IdentityStore(dir).load().preferredDisplayId).toBeNull();
+	});
+
+	it('migrates legacy state.json to v4, sets localSalt, and strips devEchoBroadcasts', () => {
 		const filePath = path.join(dir, 'state.json');
 		fs.writeFileSync(
 			filePath,
@@ -355,8 +351,50 @@ describe('IdentityStore devEchoBroadcasts (Plan 13 item 6)', () => {
 
 		const store = new IdentityStore(dir);
 		const state = store.load();
-		expect(state.devEchoBroadcasts).toBe(false);
-		expect(state.version).toBe(3);
+		expect(state.showOwnNotchMessages).toBe(true);
+		expect(state.version).toBe(4);
+		expect(state.localSalt).toHaveLength(32);
+		expect(state.memberId).toBe('legacy-member');
+		const onDisk = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+		expect(onDisk.version).toBe(4);
+		expect(onDisk.devEchoBroadcasts).toBeUndefined();
+	});
+});
+
+describe('IdentityStore recovery & temp sweep', () => {
+	let dir: string;
+
+	beforeEach(() => {
+		dir = fs.mkdtempSync(path.join(os.tmpdir(), 'munkel-identity-store-'));
+	});
+
+	afterEach(() => {
+		fs.rmSync(dir, { recursive: true, force: true });
+	});
+
+	it('backs up unreadable state.json to state.json.corrupt before resetting to default', () => {
+		const filePath = path.join(dir, 'state.json');
+		fs.writeFileSync(filePath, '{corrupt json!!!');
+
+		const state = new IdentityStore(dir).load();
+		expect(state.version).toBe(4);
+		expect(state.circles).toEqual([]);
+		expect(fs.readFileSync(`${filePath}.corrupt`, 'utf8')).toBe('{corrupt json!!!');
+		expect(JSON.parse(fs.readFileSync(filePath, 'utf8')).version).toBe(4);
+	});
+
+	it('sweeps stale state.json.*.tmp files on load without disturbing state.json', () => {
+		const store = new IdentityStore(dir);
+		const initial = store.load();
+		const staleTmp = path.join(dir, 'state.json.99999.tmp');
+		const unrelated = path.join(dir, 'other.tmp');
+		fs.writeFileSync(staleTmp, 'partial');
+		fs.writeFileSync(unrelated, 'keep');
+
+		const reloaded = new IdentityStore(dir).load();
+		expect(reloaded.memberId).toBe(initial.memberId);
+		expect(fs.existsSync(staleTmp)).toBe(false);
+		expect(fs.existsSync(unrelated)).toBe(true);
 	});
 });
 

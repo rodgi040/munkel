@@ -1,9 +1,8 @@
-import type { IdentityStore } from './identity-store';
 import type { AppState } from './session-store';
 import type { PresenceStatus } from '../shared/types';
 
-const AWAY_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes
-const IDLE_POLL_INTERVAL_MS = 30 * 1000; // 30 seconds
+const AWAY_THRESHOLD_MS = 5 * 60 * 1000;
+const IDLE_POLL_INTERVAL_MS = 30 * 1000;
 
 export interface IdleTimeSource {
 	getIdleTimeMs(): number;
@@ -13,10 +12,10 @@ export interface IdleTimeSource {
 	onResume(cb: () => void): () => void;
 }
 
-interface PresenceMonitorDependencies {
+export interface PresenceMonitorOptions {
 	idleSource: IdleTimeSource;
-	identityStore: IdentityStore;
 	sessionStore: AppState;
+	initialStatus?: PresenceStatus;
 	onStatusChange?: (status: PresenceStatus) => void;
 }
 
@@ -24,7 +23,6 @@ export class PresenceMonitor {
 	localStatus: PresenceStatus;
 	isAutoAway = false;
 	private readonly idleSource: IdleTimeSource;
-	private readonly identityStore: IdentityStore;
 	private readonly sessionStore: AppState;
 	private readonly onStatusChange?: (status: PresenceStatus) => void;
 	private readonly pollTimer: ReturnType<typeof setInterval>;
@@ -34,12 +32,14 @@ export class PresenceMonitor {
 	private readonly unsubscribeResume: () => void;
 	private lastEffectiveStatus: PresenceStatus;
 
-	constructor(deps: PresenceMonitorDependencies) {
+	constructor(deps: PresenceMonitorOptions) {
 		this.idleSource = deps.idleSource;
-		this.identityStore = deps.identityStore;
 		this.sessionStore = deps.sessionStore;
 		this.onStatusChange = deps.onStatusChange;
-		this.localStatus = deps.identityStore.load().presenceStatus ?? 'online';
+		const storeStatus =
+			(deps.sessionStore as { localPresenceStatus?: PresenceStatus }).localPresenceStatus ??
+			deps.sessionStore.getIdentity?.().presenceStatus;
+		this.localStatus = deps.initialStatus ?? storeStatus ?? 'online';
 		this.lastEffectiveStatus = this.effectiveStatus;
 
 		this.pollTimer = setInterval(() => this.pollIdle(), IDLE_POLL_INTERVAL_MS);
@@ -54,18 +54,10 @@ export class PresenceMonitor {
 	}
 
 	chooseStatus(status: PresenceStatus): void {
-		const clearedAutoAway = this.isAutoAway;
 		this.isAutoAway = false;
 		if (this.localStatus !== status) {
 			this.localStatus = status;
-			this.identityStore.patch({ presenceStatus: status });
 			this.sessionStore.setPresenceStatus(status);
-		} else if (clearedAutoAway) {
-			this.applyPresence();
-		}
-		// If the new explicit status is not online, auto-away must not override it.
-		if (status !== 'online') {
-			this.isAutoAway = false;
 		}
 		this.applyPresence();
 	}

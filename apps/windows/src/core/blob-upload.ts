@@ -53,17 +53,16 @@ export interface UploadResult {
 	error?: string;
 }
 
-/**
- * PUT sealed ciphertext to `<relay>/blob/<groupId>/<r2Key>`. Returns
- * `{ok:true}` on 204, otherwise a structured failure suitable for
- * surfacing via `SendResult.error`.
- */
+export const UPLOAD_TIMEOUT_MS = 30_000;
+
 export async function uploadBlob(
 	relayUrl: string,
 	groupId: string,
 	r2Key: string,
 	body: Uint8Array,
 	fetchImpl: typeof fetch = fetch,
+	timeoutMs: number = UPLOAD_TIMEOUT_MS,
+	signal?: AbortSignal,
 ): Promise<UploadResult> {
 	if (!groupId || !r2Key) {
 		return { ok: false, error: 'Missing groupId or r2Key' };
@@ -80,27 +79,69 @@ export async function uploadBlob(
 			error: `Body too large (${body.byteLength} bytes; max ${MAX_BLOB_BYTES})`,
 		};
 	}
+	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+		return { ok: false, error: 'Invalid timeoutMs' };
+	}
+	if (signal?.aborted) {
+		return { ok: false, error: 'Blob upload aborted' };
+	}
 	const url = `${blobBaseUrl(relayUrl)}blob/${groupId}/${r2Key}`;
-	let res: Response;
-	try {
-		res = await fetchImpl(url, {
-			method: 'PUT',
-			body: body as BodyInit,
-			headers: { 'content-type': 'application/octet-stream' },
-		});
-	} catch (err) {
+	const controller = new AbortController();
+	let timedOut = false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let settleAbort!: (err: Error) => void;
+	const abortRace = new Promise<never>((_, reject) => {
+		settleAbort = reject;
+	});
+	const onAbort = () => {
+		controller.abort();
+		settleAbort(new Error('Blob upload aborted'));
+	};
+	signal?.addEventListener('abort', onAbort, { once: true });
+
+	async function run(): Promise<UploadResult> {
+		let res: Response;
+		try {
+			res = await fetchImpl(url, {
+				method: 'PUT',
+				body: body as BodyInit,
+				headers: { 'content-type': 'application/octet-stream' },
+				signal: controller.signal,
+			});
+		} catch (err) {
+			if (timedOut) {
+				return { ok: false, error: 'Blob upload timed out' };
+			}
+			if (controller.signal.aborted) {
+				return { ok: false, error: 'Blob upload aborted' };
+			}
+			return {
+				ok: false,
+				error: `Blob upload failed: ${err instanceof Error ? err.message : String(err)}`,
+			};
+		}
+		if (res.status === 204) {
+			return { ok: true, status: res.status };
+		}
+		const text = await res.text().catch(() => '');
 		return {
 			ok: false,
-			error: `Blob upload failed: ${err instanceof Error ? err.message : String(err)}`,
+			status: res.status,
+			error: `Blob upload failed (${res.status}): ${text || res.statusText}`,
 		};
 	}
-	if (res.status === 204) {
-		return { ok: true, status: res.status };
+
+	try {
+		timer = setTimeout(() => {
+			timedOut = true;
+			controller.abort();
+			settleAbort(new Error('Blob upload timed out'));
+		}, timeoutMs);
+		return await Promise.race([run(), abortRace]);
+	} catch {
+		return { ok: false, error: timedOut ? 'Blob upload timed out' : 'Blob upload aborted' };
+	} finally {
+		clearTimeout(timer);
+		signal?.removeEventListener('abort', onAbort);
 	}
-	const text = await res.text().catch(() => '');
-	return {
-		ok: false,
-		status: res.status,
-		error: `Blob upload failed (${res.status}): ${text || res.statusText}`,
-	};
 }
