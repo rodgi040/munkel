@@ -1,5 +1,9 @@
 # Launch platforms
 
+## Windows distribution
+
+Windows ships as a one-click **NSIS installer** (`Munkel-Setup-<version>.exe`, recommended — includes Start Menu & Desktop shortcuts and `deleteAppDataOnUninstall`), a **zip** archive, and a portable directory (`win-unpacked`), with in-place auto-updates via `electron-updater` against the Windows HTTPS feed (`https://github.com/limehq/munkel/releases/download/windows-latest`, with `.sha256` checksums on GitHub Releases). **Caveat:** Windows builds are currently **unsigned** (`verifyUpdateCodeSignature: false` in `apps/windows/electron-builder.yml`); SmartScreen prompts on first run and update trust rests on HTTPS feed checksums until Authenticode signing (`limehq/munkel#235`) is configured.
+
 Single source of truth for **where Munkel launches** and which launch badges
 we collect. Tracks status per platform so the landing-page badge track
 (`apps/landing` → `LAUNCH_PLATFORMS`) and the launch effort stay in sync.
@@ -8,7 +12,7 @@ Related: issue [#8](https://github.com/limehq/munkel/issues/8).
 
 ## How this maps to the code
 
-`LAUNCH_PLATFORMS` in `apps/landing/src/routes/index.tsx` mirrors the **live**
+`LAUNCH_PLATFORMS` in `apps/landing/src/components/sections/launch-badges.tsx` mirrors the **live**
 rows below. Until a platform is live, its badge renders in-house
 ("Launching on …"). When it goes live:
 

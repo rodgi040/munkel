@@ -2,25 +2,26 @@ import Combine
 import Foundation
 import MunkelKit
 
-/// A target the palette can send to: one member, or a whole circle.
+/// A target the palette can send to: one member, or a whole channel.
 struct Recipient: Identifiable, Equatable {
-    /// Stable across circles: a member who is in two circles is two distinct
+    /// Stable across channels: a member who is in two channels is two distinct
     /// send targets. `\u{1}` can't appear in a code or member id.
     let id: String
-    let circle: String       // join code
-    let memberId: String?    // nil = broadcast to the whole circle
+    let channel: String       // join code
+    let memberId: String?    // nil = broadcast to the whole channel
     let label: String        // display name, or "Everyone"
     let avatar: Data?
+    let status: PresenceStatus?
 
     var isEveryone: Bool { memberId == nil }
 }
 
 /// Transient palette state, owned by the presenter so it survives the
 /// SwiftUI view being rebuilt and can be mutated from the AppKit key
-/// monitor. Reads live circle/member data straight from AppModel.
+/// monitor. Reads live channel/member data straight from AppModel.
 ///
 /// Single phase: pick a target chip (↑↓ or click) and type in the message
-/// field — both live in one compact view, mirroring the in-app circle card.
+/// field — both live in one compact view, mirroring the in-app channel card.
 @MainActor
 final class CommandPaletteState: ObservableObject {
     @Published var selectedIndex = 0
@@ -53,8 +54,8 @@ final class CommandPaletteState: ObservableObject {
         return true
     }
 
-    /// Every send target across all joined circles, in circle order: a
-    /// broadcast entry per circle, then its online members. The flat order
+    /// Every send target across all joined channels, in channel order: a
+    /// broadcast entry per channel, then its online members. The flat order
     /// is what ↑↓ navigates and what `selectedIndex` points into.
     var recipients: [Recipient] {
         guard let app else { return [] }
@@ -62,18 +63,20 @@ final class CommandPaletteState: ObservableObject {
             let members = app.session(for: code)?.members ?? []
             let everyone = Recipient(
                 id: "\(code)\u{1}*",
-                circle: code,
+                channel: code,
                 memberId: nil,
                 label: "Everyone",
-                avatar: nil
+                avatar: nil,
+                status: nil
             )
             let people = members.map { member in
                 Recipient(
                     id: "\(code)\u{1}\(member.id)",
-                    circle: code,
+                    channel: code,
                     memberId: member.id,
                     label: member.label,
-                    avatar: member.avatar
+                    avatar: member.avatar,
+                    status: member.status
                 )
             }
             return [everyone] + people
@@ -85,35 +88,56 @@ final class CommandPaletteState: ObservableObject {
     }
 
     func reset() {
-        selectedIndex = 0
+        selectedIndex = rememberedIndex
         message = ""
         attachedImages = []
     }
 
-    // MARK: - D-pad navigation
+    // MARK: - Remembered target
 
-    enum Direction { case left, right, up, down }
+    private static let lastChannelKey = "lastPaletteChannel"
+    private static let lastMemberKey = "lastPaletteMember"
 
-    /// Flat-index ranges, one per circle, in display order.
-    private var circleRanges: [Range<Int>] {
+    func select(_ index: Int) {
+        guard let recipient = recipients[safe: index] else { return }
+        selectedIndex = index
+        UserDefaults.standard.set(recipient.channel, forKey: Self.lastChannelKey)
+        UserDefaults.standard.set(recipient.memberId, forKey: Self.lastMemberKey)
+    }
+
+    private var rememberedIndex: Int {
+        let defaults = UserDefaults.standard
+        guard let channel = defaults.string(forKey: Self.lastChannelKey) else { return 0 }
+        let member = defaults.string(forKey: Self.lastMemberKey)
+        let all = recipients
+        let sameTarget = all.firstIndex { $0.channel == channel && $0.memberId == member }
+        let sameChannel = all.firstIndex { $0.channel == channel }
+        return sameTarget ?? sameChannel ?? 0
+    }
+
+    // MARK: - Recipient navigation
+
+    enum Direction { case up, down }
+
+    /// Flat-index ranges, one per channel, in display order.
+    private var channelRanges: [Range<Int>] {
         var ranges: [Range<Int>] = []
         let r = recipients
         var i = 0
         while i < r.count {
-            let circle = r[i].circle
+            let channel = r[i].channel
             var j = i
-            while j < r.count, r[j].circle == circle { j += 1 }
+            while j < r.count, r[j].channel == channel { j += 1 }
             ranges.append(i..<j)
             i = j
         }
         return ranges
     }
 
-    /// Left/right move within the current circle; up/down jump to the
-    /// adjacent circle keeping the column (clamped). With a single circle
-    /// all four arrows move within it.
+    /// ↑/↓ move the selection: within one channel by a step; across several
+    /// channels they jump to the adjacent channel, keeping the column (clamped).
     func move(_ dir: Direction) {
-        let ranges = circleRanges
+        let ranges = channelRanges
         guard !ranges.isEmpty,
               let row = ranges.firstIndex(where: { $0.contains(selectedIndex) })
         else { return }
@@ -122,37 +146,33 @@ final class CommandPaletteState: ObservableObject {
         let single = ranges.count <= 1
 
         switch dir {
-        case .left:
-            selectedIndex = max(here.lowerBound, selectedIndex - 1)
-        case .right:
-            selectedIndex = min(here.upperBound - 1, selectedIndex + 1)
         case .up:
             if single {
-                selectedIndex = max(here.lowerBound, selectedIndex - 1)
+                select(max(here.lowerBound, selectedIndex - 1))
             } else {
                 let target = ranges[max(0, row - 1)]
-                selectedIndex = target.lowerBound + min(col, target.count - 1)
+                select(target.lowerBound + min(col, target.count - 1))
             }
         case .down:
             if single {
-                selectedIndex = min(here.upperBound - 1, selectedIndex + 1)
+                select(min(here.upperBound - 1, selectedIndex + 1))
             } else {
                 let target = ranges[min(ranges.count - 1, row + 1)]
-                selectedIndex = target.lowerBound + min(col, target.count - 1)
+                select(target.lowerBound + min(col, target.count - 1))
             }
         }
     }
 
-    /// Tab navigation: cycle forward/backward through recipients, skipping within-circle
+    /// Tab navigation: cycle forward/backward through recipients, skipping within-channel
     /// navigation for a streamlined flow. Forward wraps globally; backward does likewise.
     func moveTab(backward: Bool) {
         let r = recipients
         guard !r.isEmpty else { return }
 
         if backward {
-            selectedIndex = selectedIndex == 0 ? r.count - 1 : selectedIndex - 1
+            select(selectedIndex == 0 ? r.count - 1 : selectedIndex - 1)
         } else {
-            selectedIndex = selectedIndex == r.count - 1 ? 0 : selectedIndex + 1
+            select(selectedIndex == r.count - 1 ? 0 : selectedIndex + 1)
         }
     }
 }

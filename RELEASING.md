@@ -15,8 +15,10 @@ binary inside the bundle).
 Direct download: the `Munkel-<version>.dmg` release asset is a classic
 drag-to-Applications image. It carries the CLI too, but inert: DMG users put
 `munkel` on their PATH from the app's **Install Command Line Tool…** menu
-(`Sources/MunkelApp/CLIInstaller.swift`), which symlinks the embedded binary
-into `/usr/local/bin` after one admin prompt. The CLI talks to the running app
+(`apps/macos/Sources/MunkelApp/CLIInstaller.swift`), which checks three fixed
+directories (`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`) in order and
+symlinks the embedded binary into the first writable one (creating `~/.local/bin`
+and adding it to `~/.zshrc` or `~/.bash_profile` if needed) with no admin prompt. The CLI talks to the running app
 over a Unix socket, so it is useless without the app either way, hence no
 standalone CLI distribution.
 
@@ -38,12 +40,31 @@ the app's control socket), so they never get separate numbers. The
 Conventional Commits on `main` (`feat:` → minor, `fix:` → patch, `feat!:`
 → breaking) feed a rolling release PR that maintains `CHANGELOG.md` and
 computes the next version. **Merging that PR is the release**: it creates
-tag + GitHub release and dispatches the desktop build. Note the scope:
-release-please watches the whole repo, so server/landing commits also land
-in the product changelog, which is intentional (one product, one version).
+tag + GitHub release and dispatches the desktop build. Scope: the version is
+the **desktop app's** version, so release-please's root package excludes the
+independently-deployed surfaces via `exclude-paths` in `release-please-config.json`
+(`apps/landing`, `apps/server`, `apps/windows`, and the generated `graphify-out/`). A commit that
+only touches those excluded paths never cuts a macOS app release (`apps/landing` and `apps/server`
+have path-triggered deploy workflows; `apps/windows` is released separately via `win-v*` tags or
+manual `workflow_dispatch`). Protocol/crypto changes in `packages/shared-wire` (not excluded)
+and their Swift mirror in `apps/macos` still land in the release.
 
-Escape hatch: a manually pushed `v*` tag still triggers `release.yml`
-directly, bypassing release-please.
+## Tag namespaces
+
+Two tag namespaces trigger release workflows, and they are disjoint:
+
+| Namespace | Workflow | What it produces |
+|---|---|---|
+| `v*` | `release.yml` | macOS: DMG, Sparkle appcast, Homebrew cask bump |
+| `win-v*` | `release-windows.yml` | Windows: NSIS installer + `latest.yml` updater feed + blockmaps |
+
+Any other tag name — including merge-marker tags in any naming style — starts
+**no** release run: the prefixes are enforced by the workflows' `on: push`
+trigger patterns, not by convention. A manually pushed `v*` tag still triggers
+`release.yml` directly (bypassing release-please) — that is the macOS release
+path, not a shared one. Windows releases are cut separately (see **Windows
+releases**); release-please never dispatches `release-windows.yml`, so a
+release-please cut from `main` produces macOS artifacts only.
 
 Forcing a specific version: add a `Release-As: <x.y.z>` footer to any commit on
 `main` (e.g. a quick patch to exercise the in-app Sparkle updater). release-please
@@ -81,10 +102,45 @@ Pushing a tag `v<version>` runs `.github/workflows/release.yml`:
 4. `scripts/build-appcast.sh` EdDSA-signs the notarized DMG and renders the
    Sparkle auto-update feed `appcast.xml` (see **Auto-updates** below).
 5. GitHub release with `Munkel-<version>.dmg` (+ `.sha256` + Sigstore bundle
-   + `appcast.xml`).
+   + `appcast.xml`). release-please creates the release as a **prerelease**
+   (`prerelease: true` in `release-please-config.json`); `release.yml` clears
+   that flag and marks it `latest` only **after** the assets are attached
+   (`gh release edit … --prerelease=false --latest`). Until then GitHub's
+   `releases/latest` skips it, so the Sparkle feed never resolves to a release
+   whose `appcast.xml` isn't uploaded yet (see **Auto-updates**).
 6. `scripts/build-brew-cask.sh` renders `Casks/munkel.rb` (with `auto_updates
    true`) with the new version + DMG sha256 and pushes it to
    `limehq/homebrew-tap`.
+
+## Windows releases
+
+The Windows installer is released from its own tag namespace. Pushing a tag
+`win-v<version>` runs `.github/workflows/release-windows.yml`, which builds
+and packs the NSIS installer in `apps/windows` and uploads
+`Munkel-Setup-<version>.exe`, `latest.yml`, the blockmap files, and `.sha256`
+checksums to a GitHub release under the same tag (and, for non-prerelease tags,
+also updates the `windows-latest` release used by `electron-updater`). The version is derived from the tag itself
+(`win-v` stripped) — nothing is hardcoded, mirroring the macOS flow.
+
+The workflow validates the tag before building: the ref must be exactly
+`win-v<semver>`, or the run fails with a clear error and no artifact is
+produced. `apps/windows/scripts/pack-release.mjs` re-validates the version
+independently. This also covers manual dispatch:
+`gh workflow run release-windows.yml --ref win-v<version>` re-runs a release;
+dispatching from a branch ref is rejected the same way (only a branch named
+literally `win-v<semver>` would slip through — don't do that).
+
+Windows builds are currently unsigned (Authenticode is tracked separately);
+SmartScreen may warn on first run. The NSIS installer installs per-user into
+`%LOCALAPPDATA%\Programs\` with no admin prompt.
+
+To cut a Windows release:
+
+```sh
+git tag win-v0.1.0 && git push origin win-v0.1.0
+# → release-windows.yml only. A v* tag never starts it, and a win-v* tag
+#   never starts the macOS release.yml.
+```
 
 ## One-time setup checklist
 
@@ -155,6 +211,20 @@ in-place update.
   EdDSA-signs the notarized DMG, and renders a single-entry `appcast.xml` that
   the release workflow uploads as a release asset. Keep its `SPARKLE_VERSION` in
   sync with the Sparkle SPM version in `apps/macos/Package.swift`.
+
+- **Surfacing & scheduling**: `UpdaterController` forces one background check on
+  launch (gated on the user's *Check Automatically* preference) on top of
+  Sparkle's interval timer — without it, every manual *Check for Updates*
+  rewrites `SULastCheckTime` and pushes the next scheduled check a full
+  `SUScheduledCheckInterval` (1 day) out, so the automatic path effectively never
+  surfaces. A scheduled find is a Sparkle "gentle reminder": Munkel has no Dock
+  icon, so it shows as an accent dot on the menu-bar item (`AppDelegate`) plus the
+  *Update to <version>…* menu entry, never an unprompted window.
+- **Testing the automatic path** (release build only — the dev build never
+  creates `UpdaterController`): point the app at an appcast advertising a version
+  newer than the local `CFBundleShortVersionString`, then
+  `defaults delete dev.uq.munkel SULastCheckTime` and relaunch. The menu-bar dot
+  should appear within a couple of seconds, with no manual click.
 
 First-release note: the release that introduces Sparkle produces the first
 appcast, but existing users run a build without an updater: they update once
