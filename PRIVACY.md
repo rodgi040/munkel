@@ -52,7 +52,7 @@ remains in UserDefaults until you remove the domain manually (for example
 
 The app writes persisted state to `%APPDATA%\munkel\state.json` (version 4,
 roaming application data). Stored values include `memberId`, `displayName`,
-downscaled `avatar`, `githubLogin`, `presenceStatus`, joined channel codes and
+downscaled `avatar`, `avatarURL`, `githubLogin`, `presenceStatus`, joined channel codes and
 `localSalt` encrypted at rest with Windows DPAPI (`safeStorage` `codeEnc` and
 `localSaltEnc`) when available (falling back to plaintext `code` / `localSalt`
 with a logged warning `[identity] encryption unavailable` if `safeStorage` is

@@ -498,7 +498,8 @@ The CLI talks to the running app over a Unix domain socket at
 for debug builds), using **newline-delimited JSON**, one request/response per
 connection. The contract is
 [`ControlProtocol.swift`](../apps/macos/Sources/MunkelKit/ControlProtocol.swift),
-mirrored in [`apps/cli/src/munkel.ts`](../apps/cli/src/munkel.ts); the server is
+mirrored in [`packages/shared-wire/src/control.ts`](../packages/shared-wire/src/control.ts)
+(imported by [`apps/cli/src/munkel.ts`](../apps/cli/src/munkel.ts) and `apps/windows`); the macOS server is
 [`ControlServer.swift`](../apps/macos/Sources/MunkelApp/ControlServer.swift),
 dispatched by
 [`AppModel.handleControl`](../apps/macos/Sources/MunkelApp/AppModel.swift):
@@ -511,8 +512,11 @@ dispatched by
 
 The app resolves channel-code prefixes and recipient display names (or `memberId`
 prefixes) before sending, which is what makes the one-call `munkel dm <name>`
-path and agent skills possible. The socket path can be overridden with
-`MUNKEL_SOCKET` (used by the tests). The CLI is **send-only** by design; it can
+path and agent skills possible. On Windows the CLI talks to the running app over
+a randomized per-launch named pipe published in `%LOCALAPPDATA%\Munkel\control.pipe`
+(see [Windows app → Control server](#processes)). The IPC path can be overridden
+with `MUNKEL_SOCKET` (macOS) or `MUNKEL_PIPE` (Windows), which the tests use.
+The CLI is **send-only** by design; it can
 list channels and send, but cannot read message history (there is none).
 
 ## Capture-proof UI surfaces
@@ -573,9 +577,10 @@ Honest non-goals and limitations (see also
   keys are deferred to v2.
 - **GitHub login is display identity only.** It runs the OAuth device flow with
   empty scope, fetches `GET /user` once, downloads the avatar, and discards the
-  token; the imported name/avatar are self-asserted, with no cryptographic proof
-  that a member controls the GitHub account, and travel to peers only inside the
-  E2E-encrypted `profile` payload.
+  token; the imported name and avatar URL are self-asserted, with no cryptographic proof
+  that a member controls the GitHub account, and travel to peers inside the
+  E2E-encrypted `profile` payload (peers fetch the avatar image directly from
+  GitHub's avatar CDN, not via the relay).
 
 Munkel is designed for lightweight, ephemeral messages, not high-risk secret
 sharing.
@@ -595,6 +600,11 @@ sharing.
 - **macOS app + CLI** → distributed as a signed, notarized DMG and via the
   Homebrew cask `limehq/tap/munkel`. Sparkle delivers signed (EdDSA) auto-updates
   with the appcast at `munkel.app/appcast.xml`.
+- **Windows app** (`apps/windows`) → distributed as an unsigned NSIS installer
+  (`Munkel-Setup-<version>.exe`) from `win-v*` tags via
+  [`release-windows.yml`](../.github/workflows/release-windows.yml), with
+  `electron-updater` reading `latest.yml` from the `windows-latest` GitHub
+  release.
 
 Both Cloudflare Workers deploy automatically from GitHub Actions on pushes to
 `main` that touch their paths
@@ -602,9 +612,10 @@ Both Cloudflare Workers deploy automatically from GitHub Actions on pushes to
 [`deploy-landing.yml`](../.github/workflows/deploy-landing.yml)),
 authenticating with the `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`
 secrets (the `limehq` account); the R2 binding, the cron trigger, and the custom
-domains all apply from the wrangler config on deploy. The app release pipeline
+domains all apply from the wrangler config on deploy. The macOS release pipeline
 is [`release.yml`](../.github/workflows/release.yml), driven by Release Please
-([`release-please.yml`](../.github/workflows/release-please.yml)). Quality gates
+([`release-please.yml`](../.github/workflows/release-please.yml)); the Windows
+release pipeline is [`release-windows.yml`](../.github/workflows/release-windows.yml). Quality gates
 run in [`ci.yml`](../.github/workflows/ci.yml),
 [`codeql.yml`](../.github/workflows/codeql.yml),
 [`codeql-swift.yml`](../.github/workflows/codeql-swift.yml), and

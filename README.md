@@ -101,6 +101,7 @@ Bun workspaces + [Turborepo](https://turborepo.dev):
 | `apps/cli/` | `munkel` CLI (Bun/TypeScript; Unix domain socket on macOS, named pipe on Windows) |
 | `apps/server/` | Relay: Cloudflare Workers + **Durable Objects** (Hono + partyserver, TypeScript) |
 | `apps/landing/` | Landing page: TanStack Start (React) on Cloudflare Workers, [munkel.app](https://munkel.app) |
+| `packages/shared-wire/` | Shared TypeScript wire protocol, crypto, payloads, and local IPC contract (`@munkel/shared-wire`) |
 | `skills/` | Agent skills (`SKILL.md`), installable via the [skills CLI](https://skills.sh) |
 
 The wire protocol v1 (WebSocket + JSON, E2E AES-256-GCM) is specified in
@@ -133,7 +134,7 @@ One-time setup: [Bun](https://bun.sh) and Xcode command line tools, then
 `bun install` at the repo root. Everything runs from the root:
 
 ```sh
-bun run test         # all packages: Swift Kit tests, CLI, server unit + e2e
+bun run test         # all packages: Swift Kit tests, Windows, CLI, shared-wire, server unit + e2e
 bun run build        # all builds
 bun run typecheck
 ```
@@ -281,9 +282,11 @@ your identity, still no account: the app runs the [OAuth device
 flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
 (user code is auto-copied, browser opens), requests a token with **empty
 scope**, fetches `GET /user` once, downloads the avatar, and **discards the
-token**. Stored locally: login name + a ≤20 KiB JPEG. The avatar travels to
-peers only inside the E2E-encrypted `profile` payload; receivers never
-contact GitHub, and the relay sees nothing.
+token**. Stored locally: login name, avatar URL, and a ≤20 KiB JPEG. The avatar URL
+travels to peers inside the E2E-encrypted `profile` payload; when an avatar URL
+is present, receivers load it directly from GitHub's avatar CDN
+(`*.githubusercontent.com`, cached in memory on macOS and fetched on render on
+Windows), and the relay never sees avatar bytes.
 
 Honest limits: GitHub itself sees the login happen and keeps the
 authorization listed under Settings → Applications; and the imported profile
@@ -304,7 +307,7 @@ munkel dm sebil "deploy is green"   # notify one person — resolves the name ac
 munkel channels                     # ● blue-table-42  —  Alex, Sam
 munkel blue-table-42 Alex hey       # channel-scoped direct delivery (disambiguates a name)
 munkel blue-table-42 all "coffee?"  # channel broadcast
-munkel blue-table-42 image ./pic.png ./pic2.png --caption "weekend"  # image album (macOS + Windows)
+munkel image Alex ./pic.png ./pic2.png --caption "weekend"  # image album (macOS + Windows)
 ```
 
 `munkel dm <name> …` is the one-call path: the app resolves `<name>` (display
@@ -314,7 +317,7 @@ fails with a message naming the candidates, so a single call self-corrects.
 
 The CLI is a thin client: on macOS it talks to the running app over
 `~/Library/Application Support/Munkel/control.sock` (newline-delimited
-JSON; see `ControlProtocol.swift`, mirrored in `apps/cli/src/munkel.ts`). If
+JSON; see `ControlProtocol.swift` and `packages/shared-wire/src/control.ts`). If
 the app isn't running, the CLI launches it in the background (`open -g -b
 dev.uq.munkel`) and waits for the socket before sending. The release app also
 registers itself as a login item on first launch (toggle under the menu's

@@ -1,7 +1,8 @@
 # Contributing
 
 Thanks for looking at Munkel. The project is a Bun/Turborepo monorepo with a
-Swift macOS app, a Bun-built CLI, a Cloudflare Worker relay, and a TanStack
+Swift macOS app, an Electron Windows app, a Bun-built CLI, a shared wire
+package (`@munkel/shared-wire`), a Cloudflare Worker relay, and a TanStack
 Start landing page.
 
 ## Development setup
@@ -26,6 +27,7 @@ Useful local commands:
 bunx turbo dev --filter=@munkel/server     # relay on ws://127.0.0.1:8787
 bunx turbo dev --filter=@munkel/landing    # landing on http://localhost:3000
 cd apps/macos && bun run dev               # builds & runs the Munkel Dev app
+bunx turbo dev --filter=@munkel/windows    # runs the Windows Electron app in dev mode
 ```
 
 The root `bun run dev` deliberately excludes the macOS app, which needs the

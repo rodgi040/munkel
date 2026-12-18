@@ -102,8 +102,9 @@ device-flow-enabled OAuth app can override the default client ID with
 # From the workspace root
 bun install
 
-# Start the app in development mode
-bun run dev
+# Start the Windows app in development mode
+bunx turbo dev --filter=@munkel/windows
+# (or from apps/windows: bun run dev)
 ```
 
 `bun run dev` starts the Vite renderer dev server, builds the main/preload
@@ -169,8 +170,11 @@ If the app is not running, the CLI launches it and probes the newly published pi
 
 ## Architecture notes
 
-- Crypto, protocol framing, and relay client live in `src/core/` and mirror
-  the macOS `MunkelKit` implementation.
+- Crypto, protocol framing, payloads, normalization, and local IPC types live in
+  `packages/shared-wire` (`@munkel/shared-wire`, re-exported via `src/core/index.ts`)
+  and mirror the macOS `MunkelKit` implementation; `src/core/` adds avatar,
+  image codec, blob, and GitHub device-auth helpers, and the WebSocket relay
+  client lives in `src/main/relay-client.ts`.
 - Image albums are transcoded to AVIF, sealed with AES-256-GCM, uploaded to
   the relay's R2-backed blob store, and delivered as a compact `image` payload.
 - The renderer ↔ main IPC contract is documented in `docs/ipc-contract.md`;

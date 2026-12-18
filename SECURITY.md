@@ -33,7 +33,7 @@ path, but do not include exploit details in the public issue.
 
 Please include:
 
-- Affected component: macOS app, CLI, relay, landing page, or release pipeline.
+- Affected component: macOS app, Windows app, CLI, relay, landing page, or release pipeline.
 - Steps to reproduce or a proof of concept.
 - Impact and any known mitigations.
 

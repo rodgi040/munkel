@@ -74,7 +74,7 @@ Source: `apps/windows/src/renderer` and `apps/windows/src/main` (Electron + Reac
 
 All UI labels, settings controls, channel prompts, and main-process/control-pipe
 error messages are hardcoded English strings in JSX/TS (aligned with macOS
-terminology such as `"channel"` and `word-word-NN` English codes). `Intl.Segmenter`
+terminology such as `"channel"` and `word-word-word-word-NN` English codes, join-compatible with macOS `word-word-NN` codes). `Intl.Segmenter`
 is used for grapheme-safe 2048-character message clamping (`@munkel/shared-wire/message-limits`).
 No i18n framework (`i18next`, `react-intl`, or `lingui`) is installed, and RTL
 layouts are not audited.
@@ -127,7 +127,7 @@ additive:
 If the lack of a translation is a barrier for you, or you want to help with a
 specific locale, please open an issue:
 https://github.com/limehq/munkel/issues. Describe the surface (website, macOS
-app, or CLI) and the language you need. See [CONTRIBUTING.md](../CONTRIBUTING.md)
+app, Windows app, or CLI) and the language you need. See [CONTRIBUTING.md](../CONTRIBUTING.md)
 for how to propose changes.
 
 You can also reach the maintainers directly:

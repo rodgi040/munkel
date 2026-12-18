@@ -13,18 +13,24 @@ big picture here.
 
 ## Monorepo layout
 
-Bun workspaces + Turborepo. Four apps under `apps/`:
+Bun workspaces + Turborepo. Five apps under `apps/` and one shared package under `packages/`:
 
 - `apps/macos` — Swift/SwiftUI menu-bar app. **Owns all crypto and relay
   connections**; the CLI and the UI are clients of it. Two SwiftPM targets:
   `MunkelKit` (reusable lib: crypto, protocol, relay/blob clients, GitHub auth)
   and `MunkelApp` (menu-bar UI, notch presentation, control socket).
+- `apps/windows` — Electron + Vite + React + TypeScript Windows desktop client
+  (text chat, image albums, notch/menu/palette windows, named-pipe CLI server).
 - `apps/cli` — the `munkel` CLI (Bun/TS). Thin and **send-only**: no crypto, no
-  relay connection; serializes one JSON request over the app's Unix socket.
+  relay connection; serializes one JSON request over the app's Unix socket
+  (macOS) or named pipe (Windows).
 - `apps/server` — Cloudflare Worker relay (`munkel-relay`, Hono router) + one
   Durable Object per channel (partyserver, WebSocket hibernation, **no storage**).
 - `apps/landing` — TanStack Start (React + Tailwind v4) on a Worker; marketing
   only, no access to relay traffic or keys.
+- `packages/shared-wire` — `@munkel/shared-wire`: shared TypeScript wire
+  protocol, HKDF/AES-GCM crypto, payloads, message limits, and local IPC
+  contract used by `apps/windows`, `apps/cli`, and `apps/server`.
 
 ## Commands
 
@@ -32,7 +38,7 @@ Everything runs from the repo root (Turbo fans out across packages):
 
 ```sh
 bun install
-bun run test         # Swift MunkelKit tests + CLI + server unit/e2e
+bun run test         # Swift MunkelKit tests + Windows + CLI + shared-wire + server unit/e2e
 bun run build
 bun run typecheck
 ```
@@ -45,11 +51,14 @@ Per-package dev servers (`--filter`):
 - Relay: `bunx turbo dev --filter=@munkel/server` → `ws://127.0.0.1:8787`
 - Landing: `bunx turbo dev --filter=@munkel/landing` → `http://localhost:3000`
 - macOS app: `cd apps/macos && bun run dev` (builds + runs the **Munkel Dev** variant)
+- Windows app: `bunx turbo dev --filter=@munkel/windows`
 
 Single tests:
 
 - Server (vitest): `cd apps/server && bunx vitest run test/blob.test.ts` (or `-t "<name>"`); e2e only: `bun run test:e2e`
 - CLI (bun): `cd apps/cli && bun test test/munkel.test.ts`
+- Windows (bun): `cd apps/windows && bun test src/core/__tests__/swift-interop.test.ts`
+- Shared wire (bun): `cd packages/shared-wire && bun test`
 - Swift: `cd apps/macos && swift test --filter CryptoTests`
 
 ## macOS development specifics
@@ -78,13 +87,13 @@ Single tests:
   `apps/server/scripts/dev-send.ts`. Change one → change all three.
 - **Crypto interop**: group/key derivation (HKDF-SHA256) and AES-256-GCM seal/open
   must match byte-for-byte between Swift (`MunkelKit/GroupKey.swift`,
-  `MessageCrypto.swift`) and TS (`dev-send.ts`). Interop is pinned in
-  `CryptoTests.swift` — a derivation tweak that breaks that test breaks live
+  `MessageCrypto.swift`) and TS (`packages/shared-wire/src/crypto.ts`). Interop is pinned in
+  `CryptoTests.swift` and `bun run test:interop:vectors` (`apps/windows/src/core/__tests__/swift-interop.test.ts`) — a derivation tweak that breaks those tests breaks live
   Swift↔TS messaging.
 - **CLI ↔ app contract**: `MunkelKit/ControlProtocol.swift` is mirrored in
-  `apps/cli/src/munkel.ts`. The app resolves channel-code prefixes and recipient
-  display names (`AppModel.handleControl`); the CLI stays dumb. `MUNKEL_SOCKET`
-  overrides the socket path (the tests use it).
+  `packages/shared-wire/src/control.ts` (used by `apps/cli/src/munkel.ts` and `apps/windows`). The app resolves channel-code prefixes and recipient
+  display names (`AppModel.handleControl` on macOS, `control-handlers.ts` on Windows); the CLI stays dumb. `MUNKEL_SOCKET` (macOS) and `MUNKEL_PIPE` (Windows)
+  override the IPC path (the tests use them).
 - **Ephemerality is structural, not policy**: the `GroupRoom` Durable Object uses
   **no DO storage for messages** (only a `setAlarm` to reap stale connections).
   Don't add message buffering/persistence — an offline member is meant to miss

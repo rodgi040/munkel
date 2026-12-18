@@ -12,7 +12,7 @@ Related: issue [#8](https://github.com/limehq/munkel/issues/8).
 
 ## How this maps to the code
 
-`LAUNCH_PLATFORMS` in `apps/landing/src/routes/index.tsx` mirrors the **live**
+`LAUNCH_PLATFORMS` in `apps/landing/src/components/sections/launch-badges.tsx` mirrors the **live**
 rows below. Until a platform is live, its badge renders in-house
 ("Launching on …"). When it goes live:
 

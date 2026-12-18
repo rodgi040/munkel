@@ -15,8 +15,10 @@ binary inside the bundle).
 Direct download: the `Munkel-<version>.dmg` release asset is a classic
 drag-to-Applications image. It carries the CLI too, but inert: DMG users put
 `munkel` on their PATH from the app's **Install Command Line Tool…** menu
-(`Sources/MunkelApp/CLIInstaller.swift`), which symlinks the embedded binary
-into `/usr/local/bin` after one admin prompt. The CLI talks to the running app
+(`apps/macos/Sources/MunkelApp/CLIInstaller.swift`), which checks three fixed
+directories (`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`) in order and
+symlinks the embedded binary into the first writable one (creating `~/.local/bin`
+and adding it to `~/.zshrc` or `~/.bash_profile` if needed) with no admin prompt. The CLI talks to the running app
 over a Unix socket, so it is useless without the app either way, hence no
 standalone CLI distribution.
 
@@ -41,10 +43,11 @@ computes the next version. **Merging that PR is the release**: it creates
 tag + GitHub release and dispatches the desktop build. Scope: the version is
 the **desktop app's** version, so release-please's root package excludes the
 independently-deployed surfaces via `exclude-paths` in `release-please-config.json`
-(`apps/landing`, `apps/server`, and the generated `graphify-out/`). A commit that
-only touches those is deployed by its own path-triggered workflow and never cuts
-an app release. Protocol/crypto changes in `apps/server` always co-change the
-Swift mirror in `apps/macos`, so they still land in the release.
+(`apps/landing`, `apps/server`, `apps/windows`, and the generated `graphify-out/`). A commit that
+only touches those excluded paths never cuts a macOS app release (`apps/landing` and `apps/server`
+have path-triggered deploy workflows; `apps/windows` is released separately via `win-v*` tags or
+manual `workflow_dispatch`). Protocol/crypto changes in `packages/shared-wire` (not excluded)
+and their Swift mirror in `apps/macos` still land in the release.
 
 ## Tag namespaces
 
@@ -114,8 +117,9 @@ Pushing a tag `v<version>` runs `.github/workflows/release.yml`:
 The Windows installer is released from its own tag namespace. Pushing a tag
 `win-v<version>` runs `.github/workflows/release-windows.yml`, which builds
 and packs the NSIS installer in `apps/windows` and uploads
-`Munkel-Setup-<version>.exe`, `latest.yml`, and the blockmap files to a GitHub
-release under the same tag. The version is derived from the tag itself
+`Munkel-Setup-<version>.exe`, `latest.yml`, the blockmap files, and `.sha256`
+checksums to a GitHub release under the same tag (and, for non-prerelease tags,
+also updates the `windows-latest` release used by `electron-updater`). The version is derived from the tag itself
 (`win-v` stripped) — nothing is hardcoded, mirroring the macOS flow.
 
 The workflow validates the tag before building: the ref must be exactly
