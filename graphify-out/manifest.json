@@ -1,747 +1,2102 @@
 {
   "apps/cli/build-release.sh": {
-    "mtime": 1781308574.3922713,
-    "ast_hash": "3dc912aa842295fadc78572e390c325f",
-    "semantic_hash": "3dc912aa842295fadc78572e390c325f"
+    "mtime": 1797550102.1391337,
+    "seen": 1797550532.8294559,
+    "ast_hash": "a687c58e2143a308c4dd855c04616ad8",
+    "semantic_hash": ""
   },
   "apps/cli/package.json": {
-    "mtime": 1781561611.1814964,
-    "ast_hash": "e0bd83398305c9670fa56fcae17f1e53",
-    "semantic_hash": "e0bd83398305c9670fa56fcae17f1e53"
+    "mtime": 1797550102.1417427,
+    "seen": 1797550532.8294709,
+    "ast_hash": "322c760f3f13ed0566fcef055d2752c0",
+    "semantic_hash": ""
   },
   "apps/cli/src/munkel.ts": {
-    "mtime": 1782058970.416595,
-    "ast_hash": "69b8e5e0d922957e7ccf9c2965fc58f3",
-    "semantic_hash": "69b8e5e0d922957e7ccf9c2965fc58f3"
+    "mtime": 1797550102.1450953,
+    "seen": 1797550532.829477,
+    "ast_hash": "f70b4787636dda2bc8ea9c2ac95bed72",
+    "semantic_hash": ""
   },
   "apps/cli/test/munkel.test.ts": {
-    "mtime": 1782058970.416922,
-    "ast_hash": "1dacf7b434af73b8f193e8c591d66c69",
-    "semantic_hash": "1dacf7b434af73b8f193e8c591d66c69"
+    "mtime": 1797550102.1486497,
+    "seen": 1797550532.8294818,
+    "ast_hash": "c4b023092260c35e05f208bf02ffaccb",
+    "semantic_hash": ""
   },
   "apps/cli/tsconfig.json": {
-    "mtime": 1781304841.3965304,
-    "ast_hash": "702eb5b3889338cb2abbdaf89e37908e",
-    "semantic_hash": "702eb5b3889338cb2abbdaf89e37908e"
+    "mtime": 1797550102.1491559,
+    "seen": 1797550532.8294864,
+    "ast_hash": "4721677229f4cf7f886a4881381fbdac",
+    "semantic_hash": ""
   },
   "apps/landing/.cta.json": {
-    "mtime": 1781304841.3992786,
-    "ast_hash": "a300256cd1be8d329a0e3cffb1c2cc2b",
-    "semantic_hash": "a300256cd1be8d329a0e3cffb1c2cc2b"
+    "mtime": 1797550102.1503768,
+    "seen": 1797550532.829491,
+    "ast_hash": "3f0ba3a95ada0a86d4b6c9a1faa90f16",
+    "semantic_hash": ""
   },
   "apps/landing/.vscode/settings.json": {
-    "mtime": 1781304841.4053466,
-    "ast_hash": "58d7babaea94f37ca911b84be639ad5a",
-    "semantic_hash": "58d7babaea94f37ca911b84be639ad5a"
-  },
-  "apps/landing/.wrangler/deploy/config.json": {
-    "mtime": 1782060119.6623404,
-    "ast_hash": "9d663abcd158c67f171c437cb71f9503",
-    "semantic_hash": "9d663abcd158c67f171c437cb71f9503"
+    "mtime": 1797550102.275888,
+    "seen": 1797550532.829495,
+    "ast_hash": "aeb6fe07306bbc24bcc47332acfba397",
+    "semantic_hash": ""
   },
   "apps/landing/components.json": {
-    "mtime": 1781561611.1823976,
-    "ast_hash": "5205ae095a0cd2e552a06f19d17b869e",
-    "semantic_hash": "5205ae095a0cd2e552a06f19d17b869e"
+    "mtime": 1797550102.2764394,
+    "seen": 1797550532.8294983,
+    "ast_hash": "d8d55132e215d80fbc5844506c26399e",
+    "semantic_hash": ""
   },
   "apps/landing/package.json": {
-    "mtime": 1782374804.0289993,
-    "ast_hash": "1037ecf964b3e1b51d901fcfd387b5c7",
+    "mtime": 1797550102.2769816,
+    "seen": 1797550532.8295014,
+    "ast_hash": "f3d5949e0946b552c4f2ed8d53dce388",
     "semantic_hash": ""
   },
   "apps/landing/src/components/icons.tsx": {
-    "mtime": 1782406016.4912093,
-    "ast_hash": "0d7840ae8b9903cecd6edafd73aac515",
+    "mtime": 1797550102.636051,
+    "seen": 1797550532.829517,
+    "ast_hash": "ad445ff9032321b98d20112f8a5b8fa3",
     "semantic_hash": ""
   },
   "apps/landing/src/components/legal/legal-header.tsx": {
-    "mtime": 1782406016.4915445,
-    "ast_hash": "3f6d15b5eb3ac16c1b037122cd2673a5",
+    "mtime": 1797550102.637118,
+    "seen": 1797550532.82952,
+    "ast_hash": "d78d94ab3a175e6c56a8c8ca87c4512f",
     "semantic_hash": ""
   },
   "apps/landing/src/components/legal/legal-page.tsx": {
-    "mtime": 1782406016.4917114,
-    "ast_hash": "3c753ee48a50f7111b4b7298b230069c",
+    "mtime": 1797550102.7172775,
+    "seen": 1797550532.8295236,
+    "ast_hash": "0a1d162d021a5b69fc4ea20911b7e380",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/agents.tsx": {
-    "mtime": 1782406016.4919794,
-    "ast_hash": "2a9e883f5fdd755a1e89e14b0f8d916f",
+    "mtime": 1797550102.7188663,
+    "seen": 1797550532.8295264,
+    "ast_hash": "2b00620bb7b3c9c889f1d1451cf2cd2b",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/announce-bar.tsx": {
-    "mtime": 1782406016.4920814,
-    "ast_hash": "f645c0072767e63a599d24dfab63bcb8",
+    "mtime": 1797550102.719903,
+    "seen": 1797550532.8295295,
+    "ast_hash": "4527907016815f99d37f8cac013d49ac",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/cli.tsx": {
-    "mtime": 1782406016.492313,
-    "ast_hash": "f7128ccdea52ae9bad9f68b396dc54f6",
+    "mtime": 1797550102.7207673,
+    "seen": 1797550532.8295329,
+    "ast_hash": "b1e4b462eb64794f5c19d351174d99f6",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/cta.tsx": {
-    "mtime": 1782406016.4924147,
-    "ast_hash": "c57347a1b856712906faeaf98d4e3f63",
+    "mtime": 1797550102.7222996,
+    "seen": 1797550532.8295362,
+    "ast_hash": "cc9141223e06a1613fc9f53ee0ac233d",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/faq.tsx": {
-    "mtime": 1782406016.4926858,
-    "ast_hash": "68372942378915544ccbd83385145ea4",
+    "mtime": 1797550102.7228355,
+    "seen": 1797550532.8295393,
+    "ast_hash": "76a96bd02cd1d47b23269c4b2cb4fa4f",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/features.tsx": {
-    "mtime": 1782406016.4929218,
-    "ast_hash": "85dd3a957f5461cd526e943c19d4df40",
+    "mtime": 1797550102.727594,
+    "seen": 1797550532.8295429,
+    "ast_hash": "f784cb061113d12eb84a805b1586e8dd",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/hero.tsx": {
-    "mtime": 1782406016.4931672,
-    "ast_hash": "d82158b2933d6f063ff2c2493eefc8e4",
+    "mtime": 1797550102.7291818,
+    "seen": 1797550532.8295462,
+    "ast_hash": "5656f3846932e53306f6b953bb0e2bb0",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/how-it-works.tsx": {
-    "mtime": 1782406016.4934962,
-    "ast_hash": "2ef7ffa33a92b960a0253f0e08f7ec2d",
+    "mtime": 1797550102.7297065,
+    "seen": 1797550532.8295498,
+    "ast_hash": "57c496ca3dc6058a8566a6bb10123ce7",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/launch-badges.tsx": {
-    "mtime": 1782460572.4260998,
-    "ast_hash": "186a367ed7e0182a80e8af90f97b1a20",
+    "mtime": 1797550102.7308345,
+    "seen": 1797550532.8295534,
+    "ast_hash": "0c0f6067e859d8e8fe5a0e1476d5a838",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/nav.tsx": {
-    "mtime": 1782406016.494057,
-    "ast_hash": "459631e937c2f9c98a661a41c62772d7",
+    "mtime": 1797550102.7318635,
+    "seen": 1797550532.829561,
+    "ast_hash": "14e2d0b9dc7df78d51a18ab238fd3100",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/privacy.tsx": {
-    "mtime": 1782406016.4944623,
-    "ast_hash": "026d63db88ff2232c19254ccf9e06f57",
+    "mtime": 1797550102.735159,
+    "seen": 1797550532.8295681,
+    "ast_hash": "573c7850814c6c0121ed7f068893d614",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/site-footer.tsx": {
-    "mtime": 1782406016.4949055,
-    "ast_hash": "0a248188c81d559a187babe14363c579",
+    "mtime": 1797550102.7370088,
+    "seen": 1797550532.8295763,
+    "ast_hash": "fe257d475efc1cd9438b8a3a6f01320c",
     "semantic_hash": ""
   },
   "apps/landing/src/components/ui/accordion.tsx": {
-    "mtime": 1781561611.1853716,
-    "ast_hash": "7fafa1cd6c749b2e83366638bc2f1bea",
-    "semantic_hash": "7fafa1cd6c749b2e83366638bc2f1bea"
+    "mtime": 1797550102.7390082,
+    "seen": 1797550532.8295841,
+    "ast_hash": "8526557c5f7162ee71cf4d2f2635261f",
+    "semantic_hash": ""
   },
   "apps/landing/src/components/ui/button.tsx": {
-    "mtime": 1781959379.2697487,
-    "ast_hash": "3f7eb30c6f803588fee1acdc770b0143",
-    "semantic_hash": "3f7eb30c6f803588fee1acdc770b0143"
+    "mtime": 1797550102.7398348,
+    "seen": 1797550532.829588,
+    "ast_hash": "f4105fd54899118eecc41a6fcbf0cbe0",
+    "semantic_hash": ""
   },
   "apps/landing/src/components/ui/tabs.tsx": {
-    "mtime": 1781959379.269973,
-    "ast_hash": "170c981c401da01406c78ec2def0addf",
-    "semantic_hash": "170c981c401da01406c78ec2def0addf"
+    "mtime": 1797550102.740364,
+    "seen": 1797550532.8295922,
+    "ast_hash": "9cae9651aac37033947db6b595ef2d7b",
+    "semantic_hash": ""
   },
   "apps/landing/src/lib/constants.ts": {
-    "mtime": 1782402751.3123178,
-    "ast_hash": "fc07eb9adca11bbf42955c47c321d444",
+    "mtime": 1797550102.7419436,
+    "seen": 1797550532.829596,
+    "ast_hash": "d33c3fd708498d6b83846eb061c95635",
     "semantic_hash": ""
   },
   "apps/landing/src/lib/motion.ts": {
-    "mtime": 1782171869.809799,
-    "ast_hash": "b7439a9fbded57296e498332a85d5517",
-    "semantic_hash": "b7439a9fbded57296e498332a85d5517"
+    "mtime": 1797550102.7419436,
+    "seen": 1797550532.8296003,
+    "ast_hash": "7a329b453d9885d5f93c5d7292a420c9",
+    "semantic_hash": ""
   },
   "apps/landing/src/lib/utils.ts": {
-    "mtime": 1781561611.1860254,
-    "ast_hash": "a2eb257ba5adb35dfc0217250ab26b4f",
-    "semantic_hash": "a2eb257ba5adb35dfc0217250ab26b4f"
+    "mtime": 1797550102.744026,
+    "seen": 1797550532.8296084,
+    "ast_hash": "8a7efb67f3030f4872bb20ec5cc2cef1",
+    "semantic_hash": ""
   },
   "apps/landing/src/routeTree.gen.ts": {
-    "mtime": 1782341130.1770391,
-    "ast_hash": "17e126e9a8382e3edfc7796d4008a5ab",
+    "mtime": 1797550102.7457173,
+    "seen": 1797550532.8296123,
+    "ast_hash": "ba21e144413a3e140bf6f7d304afa791",
     "semantic_hash": ""
   },
   "apps/landing/src/router.tsx": {
-    "mtime": 1781959379.270734,
-    "ast_hash": "8192860c45ebec17d35754b74d12655e",
-    "semantic_hash": "8192860c45ebec17d35754b74d12655e"
+    "mtime": 1797550102.7462792,
+    "seen": 1797550532.8296165,
+    "ast_hash": "acc6f193d680cac9c84e62970c20ceef",
+    "semantic_hash": ""
   },
   "apps/landing/src/routes/__root.tsx": {
-    "mtime": 1782406016.4953544,
-    "ast_hash": "2c7d0f54344a4f6256c7ecef33898350",
+    "mtime": 1797550102.7494762,
+    "seen": 1797550532.8296204,
+    "ast_hash": "42484767f75842712caf404dd1c21e72",
     "semantic_hash": ""
   },
   "apps/landing/src/routes/appcast[.]xml.ts": {
-    "mtime": 1781959379.271461,
-    "ast_hash": "b023cc8ab3afae762e364e213f4407cf",
-    "semantic_hash": "b023cc8ab3afae762e364e213f4407cf"
+    "mtime": 1797550102.7508757,
+    "seen": 1797550532.8296242,
+    "ast_hash": "8111309dbd21a66dfc48d796de15a043",
+    "semantic_hash": ""
   },
   "apps/landing/src/routes/contact.tsx": {
-    "mtime": 1782406016.4955814,
-    "ast_hash": "06bc239466c8f7fb5e27889a77a46062",
+    "mtime": 1797550102.7522912,
+    "seen": 1797550532.8296287,
+    "ast_hash": "ba62781d91686fe7c302a207164f5947",
     "semantic_hash": ""
   },
   "apps/landing/src/routes/imprint.tsx": {
-    "mtime": 1782406016.4956954,
-    "ast_hash": "9247dcc6e0c8fbe455c1f59e5fd366c5",
+    "mtime": 1797550102.7555802,
+    "seen": 1797550532.8296373,
+    "ast_hash": "f52763a74b97263762294001f2019372",
     "semantic_hash": ""
   },
   "apps/landing/src/routes/index.tsx": {
-    "mtime": 1782402751.3126986,
-    "ast_hash": "b81f06ee3f511adbdb63e76bf2c583af",
+    "mtime": 1797550102.757252,
+    "seen": 1797550532.8296416,
+    "ast_hash": "607336d7a0aad1b6b2bedf84441301bd",
     "semantic_hash": ""
   },
   "apps/landing/src/routes/privacy.tsx": {
-    "mtime": 1782406016.4960523,
-    "ast_hash": "fc2240fc07aa5c5812381120ba560894",
+    "mtime": 1797550102.7583232,
+    "seen": 1797550532.8296456,
+    "ast_hash": "869f8c988c62c412af3bf102225ea570",
     "semantic_hash": ""
   },
   "apps/landing/tsconfig.json": {
-    "mtime": 1781304841.4375498,
-    "ast_hash": "59c492e2c8bcb48cf3e4090ea1ffba07",
-    "semantic_hash": "59c492e2c8bcb48cf3e4090ea1ffba07"
+    "mtime": 1797550102.852052,
+    "seen": 1797550532.829654,
+    "ast_hash": "b060f17d41ba3c9f424379c8144e7285",
+    "semantic_hash": ""
   },
   "apps/landing/tsr.config.json": {
-    "mtime": 1781304841.4403074,
-    "ast_hash": "4dc291441d5d099fab16c9a82306f4d1",
-    "semantic_hash": "4dc291441d5d099fab16c9a82306f4d1"
+    "mtime": 1797550102.8525772,
+    "seen": 1797550532.8296583,
+    "ast_hash": "ff462afe2eebc596b023732bb97b0408",
+    "semantic_hash": ""
   },
   "apps/landing/vite.config.ts": {
-    "mtime": 1782298329.2070343,
-    "ast_hash": "2cfcacf40749bfe448a351a96e607d44",
+    "mtime": 1797550102.8531075,
+    "seen": 1797550532.8296628,
+    "ast_hash": "9c9dbc211d7756324ea7feda1f763ecc",
     "semantic_hash": ""
   },
   "apps/landing/worker-configuration.d.ts": {
-    "mtime": 1781304841.4527252,
-    "ast_hash": "789f65e09af057e9b5e53cfd6edbe120",
-    "semantic_hash": "789f65e09af057e9b5e53cfd6edbe120"
+    "mtime": 1797550102.9688926,
+    "seen": 1797550532.8296669,
+    "ast_hash": "9ffe6e77bec31ca9d913d12477539978",
+    "semantic_hash": ""
   },
   "apps/macos/Package.swift": {
-    "mtime": 1781959379.271601,
-    "ast_hash": "43f787453e64bb8aa0450ec37c9385fa",
-    "semantic_hash": "43f787453e64bb8aa0450ec37c9385fa"
+    "mtime": 1797550102.9725175,
+    "seen": 1797550532.829671,
+    "ast_hash": "6277ea964b5204ab77e9be75554563c0",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/AppModel.swift": {
-    "mtime": 1782460572.4265869,
-    "ast_hash": "3165a8896f9c01ee5d1d8eb35e931755",
+    "mtime": 1797550102.9749951,
+    "seen": 1797550532.829675,
+    "ast_hash": "a298780d6513c59c5836f44161a014b2",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/AuthCodeNotchView.swift": {
-    "mtime": 1781959379.2719624,
-    "ast_hash": "428d36d3456e3ac94826e76e6b1f1c6f",
-    "semantic_hash": "428d36d3456e3ac94826e76e6b1f1c6f"
+    "mtime": 1797550102.975583,
+    "seen": 1797550532.829679,
+    "ast_hash": "0b41db7886b385a1f262bde00ecc2fc4",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/AvatarStore.swift": {
-    "mtime": 1782052480.0922823,
-    "ast_hash": "dc1b78c981bf934138e2ca3b2bee5ac1",
-    "semantic_hash": "dc1b78c981bf934138e2ca3b2bee5ac1"
+    "mtime": 1797550102.9762971,
+    "seen": 1797550532.8296828,
+    "ast_hash": "ce275759d38107c3c47366f7b23dfced",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/AvatarView.swift": {
-    "mtime": 1782052480.0927866,
-    "ast_hash": "30ba31fb48493c63e78a8ee933240ec8",
-    "semantic_hash": "30ba31fb48493c63e78a8ee933240ec8"
+    "mtime": 1797550102.9778297,
+    "seen": 1797550532.8296869,
+    "ast_hash": "cab70c83c7f8ccc540b7471367a62b90",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/BrandGlyph.swift": {
-    "mtime": 1781959379.2726064,
-    "ast_hash": "0c7b35c3ffaa41ec442cca9a105aca2d",
-    "semantic_hash": "0c7b35c3ffaa41ec442cca9a105aca2d"
+    "mtime": 1797550102.9788823,
+    "seen": 1797550532.8296905,
+    "ast_hash": "3bb330f1861a23acab54d7d9a225036f",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/CLIInstaller.swift": {
-    "mtime": 1781959379.2729096,
-    "ast_hash": "7bceb90e99b0ffaa4f7dd1dbf1e073c2",
-    "semantic_hash": "7bceb90e99b0ffaa4f7dd1dbf1e073c2"
+    "mtime": 1797550102.9795465,
+    "seen": 1797550532.8296945,
+    "ast_hash": "36eb824bd1f96e4ccbd1e4d6652846d4",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/CaptureExclusion.swift": {
-    "mtime": 1782058970.419372,
-    "ast_hash": "9632b44f77d82cb3f4cb28cfa6cc5e48",
-    "semantic_hash": "9632b44f77d82cb3f4cb28cfa6cc5e48"
+    "mtime": 1797550102.9805648,
+    "seen": 1797550532.8296983,
+    "ast_hash": "6dafd0c084ab74cc8696030f6c42579a",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/ClipboardImage.swift": {
-    "mtime": 1782069897.6980474,
-    "ast_hash": "28c9228221c30fc43bc8dac50d2ae94b",
-    "semantic_hash": "28c9228221c30fc43bc8dac50d2ae94b"
+    "mtime": 1797550103.117757,
+    "seen": 1797550532.8297021,
+    "ast_hash": "35c232834b944946dd3b809187584446",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/CommandPalettePanel.swift": {
-    "mtime": 1781959379.2733066,
-    "ast_hash": "a6c45322042a2d1b6c76475f6835e487",
-    "semantic_hash": "a6c45322042a2d1b6c76475f6835e487"
+    "mtime": 1797550103.118854,
+    "seen": 1797550532.8297064,
+    "ast_hash": "9c89dce2889c6f0fd02f70994cda393d",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/CommandPalettePresenter.swift": {
-    "mtime": 1782169070.1740131,
-    "ast_hash": "8aa4c58475163b073d1e615dcbb9aedd",
+    "mtime": 1797550103.119914,
+    "seen": 1797550532.8297095,
+    "ast_hash": "0f7a3003633b366a41a3201acea8988f",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/CommandPaletteState.swift": {
-    "mtime": 1782169070.1746213,
-    "ast_hash": "6945a23064d3543b9befb1dcd4a34597",
+    "mtime": 1797550103.1207767,
+    "seen": 1797550532.8297129,
+    "ast_hash": "bf8f22c8d767e08af24e3278c904dbd8",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/CommandPaletteView.swift": {
-    "mtime": 1782058970.4201918,
-    "ast_hash": "9ce725b084e0aab5134c1e239a5b220a",
-    "semantic_hash": "9ce725b084e0aab5134c1e239a5b220a"
+    "mtime": 1797550103.121298,
+    "seen": 1797550532.8297162,
+    "ast_hash": "58106b6c351b0aac8c8581f795859fc6",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/CompactAvatarView.swift": {
-    "mtime": 1781304841.3050692,
-    "ast_hash": "b9011f753dc9fa8e84c47b1051bfaf2d",
-    "semantic_hash": "b9011f753dc9fa8e84c47b1051bfaf2d"
+    "mtime": 1797550103.1223085,
+    "seen": 1797550532.8297195,
+    "ast_hash": "d5c42770072671ad5b7580df50809e32",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/ControlServer.swift": {
-    "mtime": 1781354873.8778405,
-    "ast_hash": "a7855805a02dd0ca0b4ff470a563e1a9",
-    "semantic_hash": "a7855805a02dd0ca0b4ff470a563e1a9"
+    "mtime": 1797550103.1228292,
+    "seen": 1797550532.829723,
+    "ast_hash": "83f0886a1b65280521568d98b924628a",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/CopyMessageButton.swift": {
-    "mtime": 1781797550.578842,
-    "ast_hash": "809a105d14814edd778f7afce912b192",
-    "semantic_hash": "809a105d14814edd778f7afce912b192"
+    "mtime": 1797550103.1238408,
+    "seen": 1797550532.8297262,
+    "ast_hash": "abdc1288680c4763e02d6b670a45e88b",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/DebugDemoHistory.swift": {
-    "mtime": 1782460572.4270024,
-    "ast_hash": "7a1915728072f32cc236803a989d80b1",
+    "mtime": 1797550103.1248593,
+    "seen": 1797550532.8297293,
+    "ast_hash": "719efd4e08bf32576a40d66ed92aff27",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/DisplayPreference.swift": {
-    "mtime": 1781959379.274282,
-    "ast_hash": "9c35d5e3213fda9e0e0cf43a84040630",
-    "semantic_hash": "9c35d5e3213fda9e0e0cf43a84040630"
+    "mtime": 1797550103.1264586,
+    "seen": 1797550532.8297327,
+    "ast_hash": "9d12acf16f91f10f67768049b19d2b31",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/GitHubConfig.swift": {
-    "mtime": 1781305150.497441,
-    "ast_hash": "c4402513f15dd3fab5b75dbdadea7841",
-    "semantic_hash": "c4402513f15dd3fab5b75dbdadea7841"
+    "mtime": 1797550103.1274748,
+    "seen": 1797550532.8297362,
+    "ast_hash": "209aff8ef7d4219dd042517aa85510a0",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/GroupCode.swift": {
-    "mtime": 1782058970.420703,
-    "ast_hash": "c7f4cbce1759091f572594bb83379e2c",
-    "semantic_hash": "c7f4cbce1759091f572594bb83379e2c"
+    "mtime": 1797550103.1283252,
+    "seen": 1797550532.8297398,
+    "ast_hash": "89dbc9bdaf3385a1125a8195db63d545",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/GroupColor.swift": {
-    "mtime": 1782058970.4209318,
-    "ast_hash": "9762ae77d4546851b0f7db6d6f39c3eb",
-    "semantic_hash": "9762ae77d4546851b0f7db6d6f39c3eb"
+    "mtime": 1797550103.1293502,
+    "seen": 1797550532.8297439,
+    "ast_hash": "e4d2759ac87f722921865758fbb9173b",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/GroupSession.swift": {
-    "mtime": 1782460572.4272943,
-    "ast_hash": "909bca5380cebe3823d90db8179e8615",
+    "mtime": 1797550103.1303644,
+    "seen": 1797550532.8297477,
+    "ast_hash": "b4bb734a5c4b5d5df70e1f77db8fb05b",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/Identity.swift": {
-    "mtime": 1782052480.0943854,
-    "ast_hash": "efb58166ba1d202ee70dd09be9933afd",
-    "semantic_hash": "efb58166ba1d202ee70dd09be9933afd"
+    "mtime": 1797550103.1313643,
+    "seen": 1797550532.8297517,
+    "ast_hash": "c3ce5ebcfd197b4ff2112ef856c0e8aa",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/ImagePreviewOverlay.swift": {
-    "mtime": 1782298329.207509,
-    "ast_hash": "4910fadcb04b74277c79b1a77fd7194d",
+    "mtime": 1797550103.1324725,
+    "seen": 1797550532.829756,
+    "ast_hash": "9f258be3e83964b15d3120dbff7bf58e",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/IncomingMessage.swift": {
-    "mtime": 1782460572.4275572,
-    "ast_hash": "1fc27847789cccdc82e781e1f484018e",
+    "mtime": 1797550103.133176,
+    "seen": 1797550532.8297596,
+    "ast_hash": "348563d88b2920546cae4047af560234",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/LinkText.swift": {
-    "mtime": 1782058970.421426,
-    "ast_hash": "d38de60cb8a425f863be702a5f81095e",
-    "semantic_hash": "d38de60cb8a425f863be702a5f81095e"
+    "mtime": 1797550103.133176,
+    "seen": 1797550532.8297625,
+    "ast_hash": "faa498871596785f54ba40facd53becd",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/LoginItem.swift": {
-    "mtime": 1781959379.2752793,
-    "ast_hash": "6f543c7c9f2f30e702b42fbcf0701e19",
-    "semantic_hash": "6f543c7c9f2f30e702b42fbcf0701e19"
+    "mtime": 1797550103.3756187,
+    "seen": 1797550532.829766,
+    "ast_hash": "8395faeea55f05b0aea35d98978b88ed",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/MenuView.swift": {
-    "mtime": 1782374476.1199205,
-    "ast_hash": "bd92112a7d834f4cf8aa780fc02769dd",
+    "mtime": 1797550103.3781745,
+    "seen": 1797550532.8297703,
+    "ast_hash": "b72658882a3697448cddb3f99246f688",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/MessageLimits.swift": {
-    "mtime": 1781959379.2757533,
-    "ast_hash": "98576eefd39ff4e7f6a73fde207256f1",
-    "semantic_hash": "98576eefd39ff4e7f6a73fde207256f1"
+    "mtime": 1797550103.3787086,
+    "seen": 1797550532.8297746,
+    "ast_hash": "3ddff259a0fb93d6aa575ff054df78f8",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/MessageNotchContainer.swift": {
-    "mtime": 1782298329.2080352,
-    "ast_hash": "963ae9cff2a32161741d0f85b5de9ade",
+    "mtime": 1797550103.3803837,
+    "seen": 1797550532.8297782,
+    "ast_hash": "bd89050e6d02e96f743605a4991808fb",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/MessageNotchView.swift": {
-    "mtime": 1782298329.208525,
-    "ast_hash": "4c2c6199c5def4e12461f55e66c73718",
+    "mtime": 1797550103.3811634,
+    "seen": 1797550532.8297825,
+    "ast_hash": "6a7240e179bda23df1eba81a3e00a0d7",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/MunkelApp.swift": {
-    "mtime": 1782162402.8541338,
-    "ast_hash": "1357fe75cf8c37060aca0aabe370e9d4",
+    "mtime": 1797550103.382317,
+    "seen": 1797550532.8297865,
+    "ast_hash": "0bd8375c967d2cb1aa826d29a8c0a801",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/NotchPanel/NotchHostingContent.swift": {
-    "mtime": 1782341130.1791577,
-    "ast_hash": "f22f60333a20a91712be3d47d255bc55",
+    "mtime": 1797550103.3828592,
+    "seen": 1797550532.8297899,
+    "ast_hash": "0400e417dabc221d13f0f06d9a864135",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/NotchPanel/NotchPanel.swift": {
-    "mtime": 1782052480.0963707,
-    "ast_hash": "eeaf503607301d1a952678c31bb2f008",
-    "semantic_hash": "eeaf503607301d1a952678c31bb2f008"
+    "mtime": 1797550103.384907,
+    "seen": 1797550532.8297935,
+    "ast_hash": "13fd09e0bbc3a8081905d043aea982dc",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/NotchPanel/NotchPanelWindow.swift": {
-    "mtime": 1781959379.2777333,
-    "ast_hash": "13fbaf72d33fc30327419cfb0d31be10",
-    "semantic_hash": "13fbaf72d33fc30327419cfb0d31be10"
+    "mtime": 1797550103.387173,
+    "seen": 1797550532.8297968,
+    "ast_hash": "8820374ca606467278ee764b3bce7d2a",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/NotchPanel/NotchScreenMetrics.swift": {
-    "mtime": 1782052480.0967762,
-    "ast_hash": "d07f7a4e6bc1f514f34d3cd3d3d75777",
-    "semantic_hash": "d07f7a4e6bc1f514f34d3cd3d3d75777"
+    "mtime": 1797550103.3883173,
+    "seen": 1797550532.8298001,
+    "ast_hash": "c7ea97af64a3050b79e0f3b6b62b2c43",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/NotchPanel/NotchShape.swift": {
-    "mtime": 1782341130.1795492,
-    "ast_hash": "26f2c3d9f80348dd947511e01368e3e0",
+    "mtime": 1797550103.389099,
+    "seen": 1797550532.8298042,
+    "ast_hash": "b4acb12ddec70e4876940d8a29250bf7",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/NotchPresenter.swift": {
-    "mtime": 1782460572.427858,
-    "ast_hash": "aad5f010103215f0f51a247423ee514f",
+    "mtime": 1797550103.3916607,
+    "seen": 1797550532.8298082,
+    "ast_hash": "c7139aa315977e7f435ef24c9f14d841",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/PresenceStatus+UI.swift": {
-    "mtime": 1782052480.0972695,
-    "ast_hash": "db0d3fdee7531c6d98f379b85dbd2cb6",
-    "semantic_hash": "db0d3fdee7531c6d98f379b85dbd2cb6"
+    "mtime": 1797550103.3921843,
+    "seen": 1797550532.8298118,
+    "ast_hash": "3f3986fa145e64369df06c5e53649206",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/Shortcuts.swift": {
-    "mtime": 1781959379.2786577,
-    "ast_hash": "d3cbd5e2b4a9a17ff36de53446b2ff1a",
-    "semantic_hash": "d3cbd5e2b4a9a17ff36de53446b2ff1a"
+    "mtime": 1797550103.395865,
+    "seen": 1797550532.8298154,
+    "ast_hash": "a310b67913aaf72b94e7ebe1dc6a5de2",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/TickerText.swift": {
-    "mtime": 1781959379.278771,
-    "ast_hash": "c72cf5564a8e6841924399a619ae485d",
-    "semantic_hash": "c72cf5564a8e6841924399a619ae485d"
+    "mtime": 1797550103.4868574,
+    "seen": 1797550532.829819,
+    "ast_hash": "96d552a07a75efdcb12c7bb3733bdba1",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/UnreadIndicatorView.swift": {
-    "mtime": 1782034742.1959064,
-    "ast_hash": "57700cf9e67828c3dcc2640b01df9a50",
-    "semantic_hash": "57700cf9e67828c3dcc2640b01df9a50"
+    "mtime": 1797550103.487378,
+    "seen": 1797550532.8298223,
+    "ast_hash": "4d08554cf10aea16d8cae6b146138303",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/UpdaterController.swift": {
-    "mtime": 1782141358.6089356,
-    "ast_hash": "b4509a771661a944745ec74212e53807",
+    "mtime": 1797550103.4932709,
+    "seen": 1797550532.8298264,
+    "ast_hash": "52b8b668a4cbb37993358fc7b42cb68d",
     "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/AppPayload.swift": {
-    "mtime": 1782052480.097473,
-    "ast_hash": "9859fae9969559563ca295e1e4cd86b4",
-    "semantic_hash": "9859fae9969559563ca295e1e4cd86b4"
+    "mtime": 1797550103.495337,
+    "seen": 1797550532.82983,
+    "ast_hash": "a15bc1d4746bce5738ec9db3f3d15a23",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/AvatarCodec.swift": {
-    "mtime": 1781882540.4941561,
-    "ast_hash": "b07c08f5260ab3a6fa487d5c2475956c",
-    "semantic_hash": "b07c08f5260ab3a6fa487d5c2475956c"
+    "mtime": 1797550103.4977498,
+    "seen": 1797550532.829834,
+    "ast_hash": "d743bb6df21a430686e71597eadfcfaa",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/BlobClient.swift": {
-    "mtime": 1781882540.494232,
-    "ast_hash": "07b481aa3185101053ed807038d9cba8",
-    "semantic_hash": "07b481aa3185101053ed807038d9cba8"
+    "mtime": 1797550103.5073397,
+    "seen": 1797550532.8298378,
+    "ast_hash": "2e526d618a290c16128eb6a59243f399",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/ControlProtocol.swift": {
-    "mtime": 1781882540.4943357,
-    "ast_hash": "23b295c911ecf425d71ccab64607602f",
-    "semantic_hash": "23b295c911ecf425d71ccab64607602f"
+    "mtime": 1797550103.5073397,
+    "seen": 1797550532.8298414,
+    "ast_hash": "027f5f89f388da0dce744f3fb8a0fa45",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/GitHubDeviceAuth.swift": {
-    "mtime": 1781959379.278974,
-    "ast_hash": "45a6b8cd7cf7281e0b808538108f3262",
-    "semantic_hash": "45a6b8cd7cf7281e0b808538108f3262"
+    "mtime": 1797550103.5083673,
+    "seen": 1797550532.8298445,
+    "ast_hash": "7e97e30d2bd8bf437bc22a779d87c8a6",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/GroupKey.swift": {
-    "mtime": 1781308083.6471999,
-    "ast_hash": "06aab39cc80361946518b630bac5730f",
-    "semantic_hash": "06aab39cc80361946518b630bac5730f"
+    "mtime": 1797550103.5119936,
+    "seen": 1797550532.8298483,
+    "ast_hash": "34e3c19b2d433e7fe742253882bf95a9",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/ImageCodec.swift": {
-    "mtime": 1782069897.7003875,
-    "ast_hash": "ba8a7261b7e812042da1d898dafa65af",
-    "semantic_hash": "ba8a7261b7e812042da1d898dafa65af"
+    "mtime": 1797550103.5119936,
+    "seen": 1797550532.8298519,
+    "ast_hash": "a5a48625e9cbb940f90ac795363e871e",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/LinkPreviewFetcher.swift": {
-    "mtime": 1782069897.7005184,
-    "ast_hash": "5abbd3a155781ff6caf65ddfe5f23950",
-    "semantic_hash": "5abbd3a155781ff6caf65ddfe5f23950"
+    "mtime": 1797550103.5119936,
+    "seen": 1797550532.8298554,
+    "ast_hash": "45fba41ce497bbcd0bcfa43b071a97e3",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/MessageCrypto.swift": {
-    "mtime": 1781882540.4945679,
-    "ast_hash": "3e04d296a677b75e6ebf4c4884da4e05",
-    "semantic_hash": "3e04d296a677b75e6ebf4c4884da4e05"
+    "mtime": 1797550103.5145357,
+    "seen": 1797550532.8298597,
+    "ast_hash": "b8993bede997ff9e396759d7378b072b",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/PresenceStatus.swift": {
-    "mtime": 1782052480.0976558,
-    "ast_hash": "beaea1122e829cb15e03a838d83c06bd",
-    "semantic_hash": "beaea1122e829cb15e03a838d83c06bd"
+    "mtime": 1797550103.515578,
+    "seen": 1797550532.829864,
+    "ast_hash": "85ec544a47df622499e3e1fd31c350a3",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/RelayClient.swift": {
-    "mtime": 1781304841.3693473,
-    "ast_hash": "bc6ee76c2a1833668d88f5f63198d7d8",
-    "semantic_hash": "bc6ee76c2a1833668d88f5f63198d7d8"
+    "mtime": 1797550103.515578,
+    "seen": 1797550532.8298678,
+    "ast_hash": "50e4da7b76e65bf2c35b4c3149cfc1ff",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelKit/WireMessage.swift": {
-    "mtime": 1781308088.655212,
-    "ast_hash": "c2002a5020a220c15db645526bfc75c7",
-    "semantic_hash": "c2002a5020a220c15db645526bfc75c7"
+    "mtime": 1797550103.515578,
+    "seen": 1797550532.8298717,
+    "ast_hash": "d52a15b6223d4851a10785d6b13ebf69",
+    "semantic_hash": ""
   },
   "apps/macos/Tests/MunkelKitTests/AvatarCodecTests.swift": {
-    "mtime": 1781304841.3752754,
-    "ast_hash": "e44d66c39d3d755ec478a7ab2649de89",
-    "semantic_hash": "e44d66c39d3d755ec478a7ab2649de89"
+    "mtime": 1797550103.5191627,
+    "seen": 1797550532.8298755,
+    "ast_hash": "69431aae0f86a000469aab7a38299070",
+    "semantic_hash": ""
   },
   "apps/macos/Tests/MunkelKitTests/CryptoTests.swift": {
-    "mtime": 1781314030.9986055,
-    "ast_hash": "b911459e8de936a380e2631a1cd2d9ea",
-    "semantic_hash": "b911459e8de936a380e2631a1cd2d9ea"
+    "mtime": 1797550103.520292,
+    "seen": 1797550532.8298793,
+    "ast_hash": "2ae6ad1329204289e4dbd12083ecfeba",
+    "semantic_hash": ""
   },
   "apps/macos/Tests/MunkelKitTests/GitHubDeviceAuthTests.swift": {
-    "mtime": 1781304841.3813264,
-    "ast_hash": "bade89b75a98ffaab30ed1d5cb7b961c",
-    "semantic_hash": "bade89b75a98ffaab30ed1d5cb7b961c"
+    "mtime": 1797550103.6312778,
+    "seen": 1797550532.829883,
+    "ast_hash": "d6b802306e83192cb8c869c4fe7ff436",
+    "semantic_hash": ""
   },
   "apps/macos/Tests/MunkelKitTests/ImageCodecTests.swift": {
-    "mtime": 1782069897.7010083,
-    "ast_hash": "cfdc3da28df79dc411bd986173115c23",
-    "semantic_hash": "cfdc3da28df79dc411bd986173115c23"
+    "mtime": 1797550103.6323528,
+    "seen": 1797550532.829887,
+    "ast_hash": "f02262d7d0f5d26f7fc0922d988fa56b",
+    "semantic_hash": ""
   },
   "apps/macos/Tests/MunkelKitTests/ImagePayloadTests.swift": {
-    "mtime": 1781959379.2794127,
-    "ast_hash": "5c9d307f72db0f84431990e952804ea9",
-    "semantic_hash": "5c9d307f72db0f84431990e952804ea9"
+    "mtime": 1797550103.633827,
+    "seen": 1797550532.8298905,
+    "ast_hash": "328953539f59bae7fd93e9c330cf2e02",
+    "semantic_hash": ""
   },
   "apps/macos/Tests/MunkelKitTests/WireMessageTests.swift": {
-    "mtime": 1782052480.0980563,
-    "ast_hash": "4bcd9fadc039516066044591b6cf49fb",
-    "semantic_hash": "4bcd9fadc039516066044591b6cf49fb"
+    "mtime": 1797550103.6356769,
+    "seen": 1797550532.8298974,
+    "ast_hash": "017669b66a448538a9eaa02ced7961ed",
+    "semantic_hash": ""
   },
   "apps/macos/app.icon/icon.json": {
-    "mtime": 1781882540.4953084,
-    "ast_hash": "7d45fb3de597a02288aece05a63b6f48",
-    "semantic_hash": "7d45fb3de597a02288aece05a63b6f48"
+    "mtime": 1797550103.6409297,
+    "seen": 1797550532.829901,
+    "ast_hash": "d14c431c7e4d8b7e23310dc1979c81ae",
+    "semantic_hash": ""
   },
   "apps/macos/make-bundle.sh": {
-    "mtime": 1782145327.5638883,
-    "ast_hash": "92f145996b8c5a88b06e8bfacaf72adb",
+    "mtime": 1797550103.6453476,
+    "seen": 1797550532.8299038,
+    "ast_hash": "7ec2d81ecafc2aa5911178754cfa52e9",
     "semantic_hash": ""
   },
   "apps/macos/package.json": {
-    "mtime": 1781561611.1934621,
-    "ast_hash": "fca1288f2d1545f4799b4c34549a02b5",
-    "semantic_hash": "fca1288f2d1545f4799b4c34549a02b5"
+    "mtime": 1797550103.6458614,
+    "seen": 1797550532.8299074,
+    "ast_hash": "6a7f0c171219f50fd37bb94e061fac53",
+    "semantic_hash": ""
   },
   "apps/server/package.json": {
-    "mtime": 1782141358.6090484,
-    "ast_hash": "c2b3a82ec0f72cd9ee0f635d7d946f44",
+    "mtime": 1797550103.6495354,
+    "seen": 1797550532.8299105,
+    "ast_hash": "0d92cf8111e5d0fab28fe6bc73594ec9",
     "semantic_hash": ""
   },
   "apps/server/scripts/dev-image.ts": {
-    "mtime": 1782052480.0985012,
-    "ast_hash": "71ce49730fa104c28af31227248c7b3a",
-    "semantic_hash": "71ce49730fa104c28af31227248c7b3a"
+    "mtime": 1797550103.6534266,
+    "seen": 1797550532.829914,
+    "ast_hash": "b81f12f09450e58bbf70758533870b4d",
+    "semantic_hash": ""
   },
   "apps/server/scripts/dev-send.ts": {
-    "mtime": 1782058970.4227126,
-    "ast_hash": "7332efa23454163447e29da2b6a59521",
-    "semantic_hash": "7332efa23454163447e29da2b6a59521"
+    "mtime": 1797550103.6544864,
+    "seen": 1797550532.8299174,
+    "ast_hash": "2e7a6000d7ee5c508063fbbb7fa57ebe",
+    "semantic_hash": ""
   },
   "apps/server/src/blob.ts": {
-    "mtime": 1781959379.279811,
-    "ast_hash": "508b42975ae5c83acfbabeb111958a85",
-    "semantic_hash": "508b42975ae5c83acfbabeb111958a85"
+    "mtime": 1797550103.655382,
+    "seen": 1797550532.8299212,
+    "ast_hash": "5b1e05d8e8e010b49eb27d918e2023bd",
+    "semantic_hash": ""
   },
   "apps/server/src/group-room.ts": {
-    "mtime": 1781304841.4933553,
-    "ast_hash": "d9766f9b0d4406d6a47be12d680090fb",
-    "semantic_hash": "d9766f9b0d4406d6a47be12d680090fb"
+    "mtime": 1797550103.7686372,
+    "seen": 1797550532.8299253,
+    "ast_hash": "51990fc539ca8234cd312cf0a138a3b8",
+    "semantic_hash": ""
   },
   "apps/server/src/index.ts": {
-    "mtime": 1781882540.4956822,
-    "ast_hash": "efb42059b2c41a7c8507042d67e5a855",
-    "semantic_hash": "efb42059b2c41a7c8507042d67e5a855"
+    "mtime": 1797550103.9221804,
+    "seen": 1797550532.8299289,
+    "ast_hash": "d96b98dabf866bd94844b0854cc086b0",
+    "semantic_hash": ""
   },
   "apps/server/src/lib/logger.ts": {
-    "mtime": 1781304841.499646,
-    "ast_hash": "8fbbb17ab17ed25dd956cd9c52332951",
-    "semantic_hash": "8fbbb17ab17ed25dd956cd9c52332951"
-  },
-  "apps/server/src/protocol.ts": {
-    "mtime": 1782052480.0993738,
-    "ast_hash": "35ad4b8679296cebf7ea882d3b524d75",
-    "semantic_hash": "35ad4b8679296cebf7ea882d3b524d75"
+    "mtime": 1797550103.9242277,
+    "seen": 1797550532.8299325,
+    "ast_hash": "903acdbd6e394c47d332f2da925895ca",
+    "semantic_hash": ""
   },
   "apps/server/test/blob.test.ts": {
-    "mtime": 1781959379.2801857,
-    "ast_hash": "2a39091ff69a39af0e622fe5a7a7b2ed",
-    "semantic_hash": "2a39091ff69a39af0e622fe5a7a7b2ed"
+    "mtime": 1797550103.9263997,
+    "seen": 1797550532.8299363,
+    "ast_hash": "c2e5d74df8d9fc16b05019889636678a",
+    "semantic_hash": ""
   },
   "apps/server/test/e2e/relay.e2e.test.ts": {
-    "mtime": 1781304841.5054877,
-    "ast_hash": "4a3242529f942ee3f9e62a1143ff5b6b",
-    "semantic_hash": "4a3242529f942ee3f9e62a1143ff5b6b"
+    "mtime": 1797550103.929077,
+    "seen": 1797550532.8299406,
+    "ast_hash": "fd31b7a1c3adbd745dfecf461590d37a",
+    "semantic_hash": ""
   },
   "apps/server/test/protocol.prop.test.ts": {
-    "mtime": 1781959379.2805192,
-    "ast_hash": "2e461a3c41a7c75b9058187e9994fbe8",
-    "semantic_hash": "2e461a3c41a7c75b9058187e9994fbe8"
+    "mtime": 1797550103.9301279,
+    "seen": 1797550532.829945,
+    "ast_hash": "855dde8897478d1e97c8d58269ed3e5e",
+    "semantic_hash": ""
   },
   "apps/server/test/protocol.test.ts": {
-    "mtime": 1781304841.5085816,
-    "ast_hash": "2f9738c030dc7c07ed1a29a3d2b8d964",
-    "semantic_hash": "2f9738c030dc7c07ed1a29a3d2b8d964"
+    "mtime": 1797550103.931672,
+    "seen": 1797550532.8299491,
+    "ast_hash": "10a6d53048d7830adf6551a4e6ff7905",
+    "semantic_hash": ""
   },
   "apps/server/tsconfig.json": {
-    "mtime": 1781304841.5118964,
-    "ast_hash": "5b748320856b553cae9e668b50e18d67",
-    "semantic_hash": "5b748320856b553cae9e668b50e18d67"
+    "mtime": 1797550103.9352713,
+    "seen": 1797550532.829953,
+    "ast_hash": "e2522c093a3f8b7e1a184ffa0c5a16f2",
+    "semantic_hash": ""
   },
   "apps/server/vitest.config.ts": {
-    "mtime": 1781304841.515053,
-    "ast_hash": "4a24db8069040db50430a9b31fd109e2",
-    "semantic_hash": "4a24db8069040db50430a9b31fd109e2"
+    "mtime": 1797550103.935795,
+    "seen": 1797550532.8299568,
+    "ast_hash": "1caa9a3aefe94a9dd767f0e7be65ef3a",
+    "semantic_hash": ""
   },
   "apps/landing/public/robots.txt": {
-    "mtime": 1781304841.4169822,
-    "ast_hash": "fa1ded1ed7c11438a9b0385b1e112850",
-    "semantic_hash": "fa1ded1ed7c11438a9b0385b1e112850"
+    "mtime": 1797550102.2939,
+    "seen": 1797550532.83061,
+    "ast_hash": "61c27d2cd39a713f7829422c3d9edcc7",
+    "semantic_hash": ""
   },
   "apps/macos/docs/own-notch-presenter-plan.md": {
-    "mtime": 1781370660.8936412,
-    "ast_hash": "c0a53780fae5585a9abd7e03d0656180",
-    "semantic_hash": "c0a53780fae5585a9abd7e03d0656180"
-  },
-  "apps/landing/public/app-icon.png": {
-    "mtime": 1781915474.3963044,
-    "ast_hash": "331a5073e5389269540cf13e34e9fcea",
-    "semantic_hash": "331a5073e5389269540cf13e34e9fcea"
+    "mtime": 1797550103.6443286,
+    "seen": 1797550532.830618,
+    "ast_hash": "a3e84c489f8f8b10f3a0f8b9312de608",
+    "semantic_hash": ""
   },
   "apps/landing/public/apple-touch-icon.png": {
-    "mtime": 1781915474.3967855,
+    "mtime": 1797550102.2806106,
+    "seen": 1797550532.8306484,
     "ast_hash": "92caf41d7002626a592b457f99e3122b",
     "semantic_hash": "92caf41d7002626a592b457f99e3122b"
   },
   "apps/landing/public/avatars/01.png": {
-    "mtime": 1781309864.4157393,
+    "mtime": 1797550102.2822165,
+    "seen": 1797550532.8306527,
     "ast_hash": "03d74c93b244c53046d849902108c979",
     "semantic_hash": "03d74c93b244c53046d849902108c979"
   },
   "apps/landing/public/avatars/02.png": {
-    "mtime": 1781309864.4160082,
+    "mtime": 1797550102.2834206,
+    "seen": 1797550532.8306568,
     "ast_hash": "e904d5847af14af9cad1ad5c92151406",
     "semantic_hash": "e904d5847af14af9cad1ad5c92151406"
   },
   "apps/landing/public/avatars/03.png": {
-    "mtime": 1781309864.4162714,
+    "mtime": 1797550102.2844763,
+    "seen": 1797550532.8306606,
     "ast_hash": "5b8bbc5e558477202ca57eafc42882d0",
     "semantic_hash": "5b8bbc5e558477202ca57eafc42882d0"
   },
   "apps/landing/public/avatars/05.png": {
-    "mtime": 1781309864.416505,
+    "mtime": 1797550102.2844763,
+    "seen": 1797550532.8306642,
     "ast_hash": "d655aa880718d303bb57235acc1ac516",
     "semantic_hash": "d655aa880718d303bb57235acc1ac516"
   },
   "apps/landing/public/favicon-32.png": {
-    "mtime": 1781915474.3972342,
+    "mtime": 1797550102.2866511,
+    "seen": 1797550532.8306684,
     "ast_hash": "33e21f757a6602ad100e8bfc46c38bec",
     "semantic_hash": "33e21f757a6602ad100e8bfc46c38bec"
   },
   "apps/landing/public/favicon.svg": {
-    "mtime": 1781915474.3976288,
-    "ast_hash": "fcee1e066833fb7123574b5f170cd33e",
-    "semantic_hash": "fcee1e066833fb7123574b5f170cd33e"
+    "mtime": 1797550102.2878342,
+    "seen": 1797550532.830672,
+    "ast_hash": "60985d48901dd6c1e97b11974254cb02",
+    "semantic_hash": ""
   },
   "apps/landing/public/munkel-glyph.svg": {
-    "mtime": 1781915474.3977363,
-    "ast_hash": "fcbda06c2fc51c00867506b9b9b81056",
-    "semantic_hash": "fcbda06c2fc51c00867506b9b9b81056"
+    "mtime": 1797550102.2883987,
+    "seen": 1797550532.8306763,
+    "ast_hash": "e1176d61230a182990fba2a5c0a52d24",
+    "semantic_hash": ""
   },
   "apps/landing/public/og.png": {
-    "mtime": 1781313605.858346,
-    "ast_hash": "b0615481f18ef76e325ffca5ccae0c5f",
-    "semantic_hash": "b0615481f18ef76e325ffca5ccae0c5f"
+    "mtime": 1797550102.292091,
+    "seen": 1797550532.8306801,
+    "ast_hash": "394591e7cff38be725d1a12a134e2e0d",
+    "semantic_hash": ""
   },
   "apps/macos/Sources/MunkelApp/Resources/MunkelGlyph.svg": {
-    "mtime": 1781882540.4938252,
-    "ast_hash": "fcbda06c2fc51c00867506b9b9b81056",
-    "semantic_hash": "fcbda06c2fc51c00867506b9b9b81056"
+    "mtime": 1797550103.3942823,
+    "seen": 1797550532.8307078,
+    "ast_hash": "e1176d61230a182990fba2a5c0a52d24",
+    "semantic_hash": ""
   },
   "apps/macos/app.icon/Assets/meerkat-pixel.png": {
-    "mtime": 1781882540.4951873,
+    "mtime": 1797550103.6404088,
+    "seen": 1797550532.8307114,
     "ast_hash": "ac80e3f4b9cc65d6c912bb7c32354e84",
     "semantic_hash": "ac80e3f4b9cc65d6c912bb7c32354e84"
   },
   "apps/landing/src/components/sections/mac-screen.tsx": {
-    "mtime": 1782406016.4939244,
-    "ast_hash": "0d3864821a22a410176c29cddf17e0f4",
+    "mtime": 1797550102.7318635,
+    "seen": 1797550532.8295577,
+    "ast_hash": "c2b63f222aeaf034ffd3190a32f0ebb8",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/screenshots.tsx": {
-    "mtime": 1782406016.4947872,
-    "ast_hash": "671cc10ec90e466b0032023e9be91601",
+    "mtime": 1797550102.735977,
+    "seen": 1797550532.8295722,
+    "ast_hash": "e07241bdcc9727defa1f63b509d1d00e",
     "semantic_hash": ""
   },
   "apps/landing/public/shots/compose-2.png": {
-    "mtime": 1782141358.6028647,
+    "mtime": 1797550102.4487412,
+    "seen": 1797550532.8306842,
     "ast_hash": "230b8ef3105a1b7fb878224101092979",
     "semantic_hash": ""
   },
   "apps/landing/public/shots/compose.png": {
-    "mtime": 1782141358.6033156,
+    "mtime": 1797550102.4546382,
+    "seen": 1797550532.8306882,
     "ast_hash": "6011fd4cdacdced7aad5a14ce5d29042",
     "semantic_hash": ""
   },
   "apps/landing/public/shots/join-2.png": {
-    "mtime": 1782141358.60391,
+    "mtime": 1797550102.4619026,
+    "seen": 1797550532.8306925,
     "ast_hash": "11ee0c33d995520fdca6a315bdbbe285",
     "semantic_hash": ""
   },
   "apps/landing/public/shots/join.png": {
-    "mtime": 1782141358.604433,
+    "mtime": 1797550102.5538588,
+    "seen": 1797550532.8306968,
     "ast_hash": "6b9959dae2cc922b016a670468f4c58a",
     "semantic_hash": ""
   },
   "apps/landing/public/shots/notch-2.png": {
-    "mtime": 1782141358.6049442,
+    "mtime": 1797550102.6239905,
+    "seen": 1797550532.830701,
     "ast_hash": "b1920ed525867900f2f977f75479a12f",
     "semantic_hash": ""
   },
   "apps/landing/public/shots/notch.png": {
-    "mtime": 1782141358.6055062,
+    "mtime": 1797550102.6289487,
+    "seen": 1797550532.8307045,
     "ast_hash": "65f40641bb9e2278a1dae332c99e47b9",
     "semantic_hash": ""
   },
   "apps/landing/src/components/download-button.tsx": {
-    "mtime": 1782341130.1751466,
-    "ast_hash": "3734d6a5846bd654d4ff0d2015cf8bff",
+    "mtime": 1797550102.633245,
+    "seen": 1797550532.8295093,
+    "ast_hash": "48df137b5a1f2beba32b71357b34d66d",
     "semantic_hash": ""
   },
   "apps/landing/src/lib/release.ts": {
-    "mtime": 1782298329.205229,
-    "ast_hash": "4c8385f1243d3aed9e9299df1bef80e6",
+    "mtime": 1797550102.7434747,
+    "seen": 1797550532.8296046,
+    "ast_hash": "c7d736ebb20c3d5dc47ebbe14233a134",
     "semantic_hash": ""
   },
   "apps/landing/src/routes/download.latest.ts": {
-    "mtime": 1782298329.2061791,
-    "ast_hash": "9256a42c9b989194741c5e4725bf7d1a",
+    "mtime": 1797550102.7538671,
+    "seen": 1797550532.8296337,
+    "ast_hash": "fc0d493c4b046a5a5588ca4afa7707f6",
     "semantic_hash": ""
   },
   "apps/landing/src/routes/relay-Hk2p.$.ts": {
-    "mtime": 1782341130.1778555,
-    "ast_hash": "1006b03616c19b18f1aadd816e304fba",
+    "mtime": 1797550102.7593484,
+    "seen": 1797550532.8296502,
+    "ast_hash": "4b7f25026090b5143b5b5514f5cf9294",
     "semantic_hash": ""
   },
   "apps/landing/src/components/github-button.tsx": {
-    "mtime": 1782376321.0901244,
-    "ast_hash": "6a74646c318ef70f829c4f4350414a38",
+    "mtime": 1797550102.63396,
+    "seen": 1797550532.8295133,
+    "ast_hash": "5fbd32a4f081bfe6f7bdd52a63a7fa06",
     "semantic_hash": ""
   },
   "apps/landing/src/components/sections/pricing.tsx": {
-    "mtime": 1782406016.4941537,
-    "ast_hash": "ec314c63cf082c708709cc243768244b",
+    "mtime": 1797550102.7338934,
+    "seen": 1797550532.8295648,
+    "ast_hash": "bce35026dab2b662b4c69f6990c7cdc1",
+    "semantic_hash": ""
+  },
+  "apps/landing/scripts/og.sh": {
+    "mtime": 1797550102.6310356,
+    "seen": 1797550532.8295047,
+    "ast_hash": "8e27f9a756e9db8be84fee3709895903",
+    "semantic_hash": ""
+  },
+  "apps/landing/src/components/sections/ultra.tsx": {
+    "mtime": 1797550102.7374377,
+    "seen": 1797550532.8295798,
+    "ast_hash": "31c3bfe017050a26c6469547fed3f667",
+    "semantic_hash": ""
+  },
+  "apps/macos/Tests/MunkelKitTests/InteropVectorsTests.swift": {
+    "mtime": 1797550103.6346266,
+    "seen": 1797550532.8298938,
+    "ast_hash": "c22aaa2a89b273a186881cfa364c7b2e",
+    "semantic_hash": ""
+  },
+  "apps/windows/electron-builder.yml": {
+    "mtime": 1797550104.1022844,
+    "seen": 1797550532.8299603,
+    "ast_hash": "d7a76c3c5ac39669ff0085b1509bf162",
+    "semantic_hash": ""
+  },
+  "apps/windows/package.json": {
+    "mtime": 1797550104.104023,
+    "seen": 1797550532.8299644,
+    "ast_hash": "99592703a22a57bb47ce9a9af9b10e78",
+    "semantic_hash": ""
+  },
+  "apps/windows/scripts/check-preload-selfcontained.mjs": {
+    "mtime": 1797550104.1082928,
+    "seen": 1797550532.829968,
+    "ast_hash": "6e4c3ab58d78b4d2fb19d993a8c44d1d",
+    "semantic_hash": ""
+  },
+  "apps/windows/scripts/clean-dist.mjs": {
+    "mtime": 1797550104.1184108,
+    "seen": 1797550532.829972,
+    "ast_hash": "367205ada76d34e80e698b1f13668d99",
+    "semantic_hash": ""
+  },
+  "apps/windows/scripts/dev.mjs": {
+    "mtime": 1797550104.1285279,
+    "seen": 1797550532.8299756,
+    "ast_hash": "b551e7250d6f2c879c569c3e9d4047e4",
+    "semantic_hash": ""
+  },
+  "apps/windows/scripts/lib/__tests__/require-scan.test.mjs": {
+    "mtime": 1797550104.2462804,
+    "seen": 1797550532.829979,
+    "ast_hash": "bc139954eddde6d073112d3df3bb577c",
+    "semantic_hash": ""
+  },
+  "apps/windows/scripts/lib/require-scan.mjs": {
+    "mtime": 1797550104.2500224,
+    "seen": 1797550532.8299825,
+    "ast_hash": "b9563cf436c21702a9adbe96a05e98f7",
+    "semantic_hash": ""
+  },
+  "apps/windows/scripts/pack-release.mjs": {
+    "mtime": 1797550104.2530382,
+    "seen": 1797550532.8299859,
+    "ast_hash": "3c0f0816991c770ab767e8be5deafbca",
+    "semantic_hash": ""
+  },
+  "apps/windows/scripts/render-ico.mjs": {
+    "mtime": 1797550104.254574,
+    "seen": 1797550532.8299892,
+    "ast_hash": "732156dea6bffbd7c0e89c080554e68a",
+    "semantic_hash": ""
+  },
+  "apps/windows/scripts/render-tray-icon.mjs": {
+    "mtime": 1797550104.25624,
+    "seen": 1797550532.829993,
+    "ast_hash": "3950cdb4b4ebd7bd15d119562e92d215",
+    "semantic_hash": ""
+  },
+  "apps/windows/scripts/start-dev-cloud.sh": {
+    "mtime": 1797550104.2572877,
+    "seen": 1797550532.8299966,
+    "ast_hash": "a0aeb2ab098012da1fca4a925a782213",
+    "semantic_hash": ""
+  },
+  "apps/windows/scripts/write-dist-package.mjs": {
+    "mtime": 1797550104.258723,
+    "seen": 1797550532.8300002,
+    "ast_hash": "3aed6943509b40f005d0121e1c4a97d9",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/__tests__/blob-download.test.ts": {
+    "mtime": 1797550104.2632341,
+    "seen": 1797550532.8300035,
+    "ast_hash": "21df974f8f84404e92ea978b76ffe3c1",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/__tests__/blob-upload.test.ts": {
+    "mtime": 1797550104.2644732,
+    "seen": 1797550532.8300073,
+    "ast_hash": "c94270cf3cd8ac337e4be5bf16262790",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/__tests__/crypto.test.ts": {
+    "mtime": 1797550104.2682025,
+    "seen": 1797550532.830011,
+    "ast_hash": "8df05210e30716490ae43eef0f9fdc07",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/__tests__/github-device-auth.test.ts": {
+    "mtime": 1797550104.2687302,
+    "seen": 1797550532.8300142,
+    "ast_hash": "acb66d730339596a88b2be1a20357051",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/__tests__/image-codec.test.ts": {
+    "mtime": 1797550104.2714152,
+    "seen": 1797550532.8300178,
+    "ast_hash": "547deb052f578ee4affe9b73aec00c03",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/__tests__/interop-send.ts": {
+    "mtime": 1797550104.2794783,
+    "seen": 1797550532.8300216,
+    "ast_hash": "984c864272bfca0ea1a600754e20c495",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/__tests__/interop.test.ts": {
+    "mtime": 1797550104.280414,
+    "seen": 1797550532.8300252,
+    "ast_hash": "6c3b09eed84f7ef1a2646aff30bf7ba4",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/__tests__/normalize.test.ts": {
+    "mtime": 1797550104.2814324,
+    "seen": 1797550532.8300283,
+    "ast_hash": "d901cec601c2ab417f541d76d82ad3b3",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/__tests__/payload.test.ts": {
+    "mtime": 1797550104.282506,
+    "seen": 1797550532.8300319,
+    "ast_hash": "177c620b96c82d769e9461237e9b1f0e",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/__tests__/swift-interop.test.ts": {
+    "mtime": 1797550104.2838385,
+    "seen": 1797550532.8300347,
+    "ast_hash": "ec6eb89b51d2757d3e573d8ca475a183",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/__tests__/transport.test.ts": {
+    "mtime": 1797550104.2848723,
+    "seen": 1797550532.8300457,
+    "ast_hash": "af74287aab8db78578d76d08ce747c87",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/avatar.ts": {
+    "mtime": 1797550104.2866306,
+    "seen": 1797550532.830049,
+    "ast_hash": "68bad002c655d27966fef876dd359daf",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/blob-download.ts": {
+    "mtime": 1797550104.2876735,
+    "seen": 1797550532.8300524,
+    "ast_hash": "3790b074d96275c85bfcaaad70db166f",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/blob-upload.ts": {
+    "mtime": 1797550104.2933657,
+    "seen": 1797550532.8300557,
+    "ast_hash": "9126d01b88798415a56f14fa8e76ec2c",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/github-device-auth.ts": {
+    "mtime": 1797550104.2953653,
+    "seen": 1797550532.8300588,
+    "ast_hash": "244d90a392d78ad8905ce08b1701271e",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/image-codec.ts": {
+    "mtime": 1797550104.2969258,
+    "seen": 1797550532.830062,
+    "ast_hash": "0baa9b702fe20a42ad16f2cb2471fb72",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/core/index.ts": {
+    "mtime": 1797550104.2979622,
+    "seen": 1797550532.830065,
+    "ast_hash": "487ca40b59a5308efe36b64946356d86",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/broadcast-state.test.ts": {
+    "mtime": 1797550104.3015788,
+    "seen": 1797550532.830068,
+    "ast_hash": "1a8d9c11fbde3d6dd63254bd589b9ae6",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/circle-code-log-mask.test.ts": {
+    "mtime": 1797550104.3042297,
+    "seen": 1797550532.8300714,
+    "ast_hash": "859748b9984bde1f3ea8230aff4a8327",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/clipboard-image-save.test.ts": {
+    "mtime": 1797550104.3057554,
+    "seen": 1797550532.8300745,
+    "ast_hash": "6b52cf37af01e267ac9b1b25948122d1",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/content-protection.test.ts": {
+    "mtime": 1797550104.4023387,
+    "seen": 1797550532.830078,
+    "ast_hash": "0d967932e630d3a27f09145c074ff9cc",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/control-handlers.test.ts": {
+    "mtime": 1797550104.403901,
+    "seen": 1797550532.8300812,
+    "ast_hash": "673fdffc7520846484788940066fc7b2",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/fake-notch-injector.test.ts": {
+    "mtime": 1797550104.405465,
+    "seen": 1797550532.8300843,
+    "ast_hash": "f406b772d74f947c1df3485c79b9933d",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/github-login.test.ts": {
+    "mtime": 1797550104.4070525,
+    "seen": 1797550532.8300872,
+    "ast_hash": "e8732e94a5f899481e6f2b6455c2029a",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/group-session.test.ts": {
+    "mtime": 1797550104.4088862,
+    "seen": 1797550532.8300905,
+    "ast_hash": "1798ed5e9b3e04b5737e3c91f0ff9e14",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/hover-copy-shortcut.test.ts": {
+    "mtime": 1797550104.4116764,
+    "seen": 1797550532.8300939,
+    "ast_hash": "2349058331642190546aa24020578a36",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/identity-store-encryption.test.ts": {
+    "mtime": 1797550104.413386,
+    "seen": 1797550532.8300974,
+    "ast_hash": "3672b4116842e88c4d63d8135bb6af17",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/identity-store.test.ts": {
+    "mtime": 1797550104.4145062,
+    "seen": 1797550532.8301005,
+    "ast_hash": "95b6e44188ec4907c8d033cff67c6315",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/image-album-send.test.ts": {
+    "mtime": 1797550104.416083,
+    "seen": 1797550532.8301039,
+    "ast_hash": "1e4ea9e67e408d8f0ff5412c44b63db1",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/join-leave-lock.test.ts": {
+    "mtime": 1797550104.4171336,
+    "seen": 1797550532.8301077,
+    "ast_hash": "982f2c08087af83612807f340072a25c",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/login-item.test.ts": {
+    "mtime": 1797550104.419164,
+    "seen": 1797550532.8301113,
+    "ast_hash": "4e7790cf85c2dbed7028d5d661020a11",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/menu-dismiss.test.ts": {
+    "mtime": 1797550104.4202833,
+    "seen": 1797550532.8301146,
+    "ast_hash": "5b494d5cbb78343a0e78ec99ecdd1839",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/notch-dispatch.test.ts": {
+    "mtime": 1797550104.4218333,
+    "seen": 1797550532.8301184,
+    "ast_hash": "2268e33be0d68ba6bfb612f63a4d74ce",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/notch-interactive-state.test.ts": {
+    "mtime": 1797550104.422889,
+    "seen": 1797550532.830122,
+    "ast_hash": "a99d8194f27a486ca2bccc490a13d083",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/notch-window.test.ts": {
+    "mtime": 1797550104.4234161,
+    "seen": 1797550532.8301258,
+    "ast_hash": "7c3fc2db33911a7b2b42692d1f49415f",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/palette-hotkey.test.ts": {
+    "mtime": 1797550104.535573,
+    "seen": 1797550532.8301299,
+    "ast_hash": "6cd08918441f640d0e6b0eb00f21c84d",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/palette-window.test.ts": {
+    "mtime": 1797550104.7468405,
+    "seen": 1797550532.8301337,
+    "ast_hash": "a8a252955fffed099bc10843ca7fc0f4",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/preload-build.test.ts": {
+    "mtime": 1797550104.7484522,
+    "seen": 1797550532.830137,
+    "ast_hash": "823724dc16110744eb856b2098854816",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/presence-monitor.test.ts": {
+    "mtime": 1797550104.7489748,
+    "seen": 1797550532.8301406,
+    "ast_hash": "9ce104840f96e120423d250d547161f1",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/relay-client.test.ts": {
+    "mtime": 1797550104.7512648,
+    "seen": 1797550532.830144,
+    "ast_hash": "28bc1e2b947b04ccaee2ff4faaf75de5",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/restore-circles.test.ts": {
+    "mtime": 1797550104.7524304,
+    "seen": 1797550532.8301473,
+    "ast_hash": "2980656a2bf798c50e401af8867a0917",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/session-handlers.test.ts": {
+    "mtime": 1797550104.7535796,
+    "seen": 1797550532.8301504,
+    "ast_hash": "71e0d54127b35d5113ba72cda192f18d",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/session-store.test.ts": {
+    "mtime": 1797550104.7546687,
+    "seen": 1797550532.8301537,
+    "ast_hash": "88b743e0b366be492c9175e0682931bd",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/tray.test.ts": {
+    "mtime": 1797550104.7568758,
+    "seen": 1797550532.8301568,
+    "ast_hash": "4ff1c9812107fb8876c0f6c0ed962bcb",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/update-service.test.ts": {
+    "mtime": 1797550104.7578907,
+    "seen": 1797550532.83016,
+    "ast_hash": "4e1030494b66e1b3e8860c92bff19e14",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/window-handlers.test.ts": {
+    "mtime": 1797550104.7587163,
+    "seen": 1797550532.8301635,
+    "ast_hash": "bab0b7516c2c0be359610cef1ea67fc0",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/window-ready.test.ts": {
+    "mtime": 1797550104.770763,
+    "seen": 1797550532.8301668,
+    "ast_hash": "7b86f37d621a3bb878787f3be681b3bd",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/__tests__/window-security.test.ts": {
+    "mtime": 1797550104.7718444,
+    "seen": 1797550532.8301706,
+    "ast_hash": "8f09306111bac10a2f11535855e196d9",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/broadcast-state.ts": {
+    "mtime": 1797550104.7723644,
+    "seen": 1797550532.830174,
+    "ast_hash": "4f4c2fe3f392fd2d579e01741d305ffc",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/clipboard-image-save.ts": {
+    "mtime": 1797550104.9501245,
+    "seen": 1797550532.830177,
+    "ast_hash": "06ed18e7a49d7af3309e703a81b7eaf3",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/content-protection.ts": {
+    "mtime": 1797550106.9011707,
+    "seen": 1797550532.8301806,
+    "ast_hash": "a7df1b0c708899e66ffe01a9b2a970ad",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/control-handlers.ts": {
+    "mtime": 1797550106.9080627,
+    "seen": 1797550532.8301842,
+    "ast_hash": "c2f51274115bef1876ee87a17295835d",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/electron-idle-source.ts": {
+    "mtime": 1797550106.9091308,
+    "seen": 1797550532.8301883,
+    "ast_hash": "6888a02c143ed954e1d242d1f7ca3b91",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/fake-notch-injector.ts": {
+    "mtime": 1797550106.910187,
+    "seen": 1797550532.830192,
+    "ast_hash": "de4c8cccd49ab57e6805d9ff6b8a46d0",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/github-login-url.ts": {
+    "mtime": 1797550106.9108493,
+    "seen": 1797550532.8301954,
+    "ast_hash": "cc7aa1d412d4f8a1ef3c4cbaa8c240d4",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/github-login.ts": {
+    "mtime": 1797550106.9168818,
+    "seen": 1797550532.830199,
+    "ast_hash": "1b1ff62e5a066fcaf114007dd286ea7d",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/group-session.ts": {
+    "mtime": 1797550106.9190867,
+    "seen": 1797550532.8302026,
+    "ast_hash": "e589e7d153158d02a49a3d17098b475d",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/hover-copy-shortcut.ts": {
+    "mtime": 1797550106.92021,
+    "seen": 1797550532.830206,
+    "ast_hash": "1c5a654edf20642e3fbf8ee5b088e475",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/identity-store.ts": {
+    "mtime": 1797550106.9232874,
+    "seen": 1797550532.8302095,
+    "ast_hash": "7e16a3e3734343c06a76fdf6a3c444fc",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/image-album-send.ts": {
+    "mtime": 1797550106.9266932,
+    "seen": 1797550532.8302133,
+    "ast_hash": "84605c7d268644cef03ffb4df5bd8da5",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/logger.ts": {
+    "mtime": 1797550106.9272592,
+    "seen": 1797550532.8302166,
+    "ast_hash": "4aba599e165d98b9279f6b2fdc038872",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/login-item.ts": {
+    "mtime": 1797550106.9308012,
+    "seen": 1797550532.83022,
+    "ast_hash": "4338bf6a1d862828217760fc19dcc080",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/main.ts": {
+    "mtime": 1797550106.9330401,
+    "seen": 1797550532.8302236,
+    "ast_hash": "6e6cc2b4255516e520d3ae5795798ab2",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/menu-dismiss.ts": {
+    "mtime": 1797550106.9342134,
+    "seen": 1797550532.8302271,
+    "ast_hash": "e2fa882d6964cb832cc263c632f3ed62",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/menu-window.ts": {
+    "mtime": 1797550106.9373639,
+    "seen": 1797550532.8302312,
+    "ast_hash": "fa0911c758be3071022427601ebcf841",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/notch-dispatch.ts": {
+    "mtime": 1797550106.950341,
+    "seen": 1797550532.8302348,
+    "ast_hash": "b3b1bc1de849dc12130a7512649bd797",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/notch-focus.ts": {
+    "mtime": 1797550106.9632123,
+    "seen": 1797550532.8302386,
+    "ast_hash": "53ff1adfcb2252b19d734d563ea2b718",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/notch-interactive-state.ts": {
+    "mtime": 1797550106.9681568,
+    "seen": 1797550532.8302414,
+    "ast_hash": "22d79a39ce039d7154327b86906229cf",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/notch-window.ts": {
+    "mtime": 1797550106.973573,
+    "seen": 1797550532.8302455,
+    "ast_hash": "c1584dbd7f5764696c29b155fdc34026",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/palette-hotkey.ts": {
+    "mtime": 1797550107.113268,
+    "seen": 1797550532.830249,
+    "ast_hash": "8c784306fcd2397f9f7954e4041114c9",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/palette-window.ts": {
+    "mtime": 1797550107.1142871,
+    "seen": 1797550532.830253,
+    "ast_hash": "531eabb438ba3cda8099301172c43d70",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/preload.ts": {
+    "mtime": 1797550107.1153035,
+    "seen": 1797550532.8302567,
+    "ast_hash": "2cdcc081611c8fcdb487b47125f514a9",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/presence-monitor.ts": {
+    "mtime": 1797550107.1172886,
+    "seen": 1797550532.8302603,
+    "ast_hash": "f9e59204988dd7a0dbb61a4fcc64a397",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/relay-client.ts": {
+    "mtime": 1797550107.118474,
+    "seen": 1797550532.8302636,
+    "ast_hash": "7082d2fc23cb16f25b9d60628bb33f8c",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/safe-storage-codec.ts": {
+    "mtime": 1797550107.118474,
+    "seen": 1797550532.830267,
+    "ast_hash": "eed6a95958f2afe6ad13e79fee41f9a6",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/session-handlers.ts": {
+    "mtime": 1797550107.1556046,
+    "seen": 1797550532.8302705,
+    "ast_hash": "4c75bfce088ee4e3328d6430e552864a",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/session-store.ts": {
+    "mtime": 1797550107.1585143,
+    "seen": 1797550532.8302743,
+    "ast_hash": "395015e8da16965a359e598ef62e22a6",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/tray.ts": {
+    "mtime": 1797550107.1602478,
+    "seen": 1797550532.830278,
+    "ast_hash": "dfa8c6df0a4fd5d599023d58e79be026",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/update-service.ts": {
+    "mtime": 1797550107.1615572,
+    "seen": 1797550532.8302813,
+    "ast_hash": "adb3f421b183fce9b6d5026f736d8994",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/window-handlers.ts": {
+    "mtime": 1797550107.1626344,
+    "seen": 1797550532.8302846,
+    "ast_hash": "b82f02b0672a0be302d44faa19ac82ec",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/window-ready.ts": {
+    "mtime": 1797550107.1631413,
+    "seen": 1797550532.8302882,
+    "ast_hash": "2a7ec30d6baf03014130e326b143e556",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/window-security.ts": {
+    "mtime": 1797550107.1631413,
+    "seen": 1797550532.8302917,
+    "ast_hash": "fcf219003526725b84bb5b2e6e34508d",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/main/window-url.ts": {
+    "mtime": 1797550107.1655354,
+    "seen": 1797550532.8302948,
+    "ast_hash": "daef2f3c851d14f20fb2119de8b5baf7",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/App.tsx": {
+    "mtime": 1797550107.167658,
+    "seen": 1797550532.8302984,
+    "ast_hash": "2791989677a5c54ba87f6aa8bcddafa5",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/__tests__/App.test.tsx": {
+    "mtime": 1797550107.169187,
+    "seen": 1797550532.830302,
+    "ast_hash": "860e4b81cd7c167af62f8c0e550f85a8",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/Avatar.tsx": {
+    "mtime": 1797550107.1737933,
+    "seen": 1797550532.8303053,
+    "ast_hash": "184a1f9a067d01872a816992c6b325ac",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/ImagePreviewOverlay.tsx": {
+    "mtime": 1797550107.1753397,
+    "seen": 1797550532.8303092,
+    "ast_hash": "f0436b430dcdb2e71e60df58a2fa9f3f",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/MenuWindow.tsx": {
+    "mtime": 1797550107.3114612,
+    "seen": 1797550532.8303123,
+    "ast_hash": "698be0e7641db6139e0000a7263f5523",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/NotchWidget.tsx": {
+    "mtime": 1797550107.3143811,
+    "seen": 1797550532.8303156,
+    "ast_hash": "c66a43507d056d4ef52a8e59ab3cbaf3",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/PaletteWindow.tsx": {
+    "mtime": 1797550107.3154576,
+    "seen": 1797550532.8303192,
+    "ast_hash": "8f451c7662c68982b99289c341fb07b7",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/TickerText.tsx": {
+    "mtime": 1797550107.3171632,
+    "seen": 1797550532.8303232,
+    "ast_hash": "9799c9fe32f1e09ec405ef3bf825afec",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/__tests__/Avatar.test.tsx": {
+    "mtime": 1797550107.3192904,
+    "seen": 1797550532.8303266,
+    "ast_hash": "63881e9880f48db290ee2f39f8643c47",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/__tests__/ImagePreviewOverlay.test.tsx": {
+    "mtime": 1797550107.3210173,
+    "seen": 1797550532.8303308,
+    "ast_hash": "294de4f66b0c9563ad2e07e4852d7754",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/__tests__/MenuWindow.test.tsx": {
+    "mtime": 1797550107.3262508,
+    "seen": 1797550532.8303342,
+    "ast_hash": "6c5dcd592b958252dcda7b5f1ce47b76",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/__tests__/NotchWidget.test.tsx": {
+    "mtime": 1797550107.3285232,
+    "seen": 1797550532.8303375,
+    "ast_hash": "ab39760c87c3cf8fcfe7aae5a48e8ccf",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/__tests__/PaletteWindow.test.tsx": {
+    "mtime": 1797550107.333274,
+    "seen": 1797550532.8303409,
+    "ast_hash": "b0708c20b4e0c7ca95bf5c0ead0f0270",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/components/__tests__/TickerText.test.tsx": {
+    "mtime": 1797550107.3359773,
+    "seen": 1797550532.8303442,
+    "ast_hash": "b869d66a4207d8088b681493c7fc717c",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/clipboard-image.test.ts": {
+    "mtime": 1797550107.3531468,
+    "seen": 1797550532.8303473,
+    "ast_hash": "1e305f195f361061ba4760dfba487fad",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/copy-image-to-clipboard.test.ts": {
+    "mtime": 1797550107.4126744,
+    "seen": 1797550532.8303504,
+    "ast_hash": "97a6f31c3dc9d3f3289897d9e09b9133",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/full-image-cache.test.ts": {
+    "mtime": 1797550107.6630113,
+    "seen": 1797550532.8303535,
+    "ast_hash": "4ea420de5ff42990d4190e239fdea94b",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/hotkey-recorder.test.ts": {
+    "mtime": 1797550107.6646085,
+    "seen": 1797550532.8303566,
+    "ast_hash": "41d5ca00823a341d6c2d2489dfa6af64",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/image-preview-state.test.ts": {
+    "mtime": 1797550107.6651323,
+    "seen": 1797550532.8303597,
+    "ast_hash": "abfa219ad26dd1e7e9bc9249b680af6e",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/notch-order.test.ts": {
+    "mtime": 1797550107.6662037,
+    "seen": 1797550532.8303628,
+    "ast_hash": "108b1750e49d65bce29cf2f416e83e37",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/notch-phase.test.ts": {
+    "mtime": 1797550107.6673658,
+    "seen": 1797550532.8303661,
+    "ast_hash": "fe0f8e493c1e0c271a003081162674c6",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/notch-resize-height.test.ts": {
+    "mtime": 1797550107.6678865,
+    "seen": 1797550532.8303697,
+    "ast_hash": "691868245c3c5e049e618961574df4a5",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/prune-notch-history.test.ts": {
+    "mtime": 1797550107.6688643,
+    "seen": 1797550532.830374,
+    "ast_hash": "0050563dddd13b6a31cb61348a05b4fe",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/resolve-notch-preview-owner.test.ts": {
+    "mtime": 1797550107.6697495,
+    "seen": 1797550532.8303769,
+    "ast_hash": "637c86eba6aaa20500a8b93d0ea72647",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/resolve-notch-sender.test.ts": {
+    "mtime": 1797550107.6714544,
+    "seen": 1797550532.8303802,
+    "ast_hash": "adc391819ed7d3d776f4f56a42fb6873",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/resolve-palette-start-index.test.ts": {
+    "mtime": 1797550107.672454,
+    "seen": 1797550532.8303835,
+    "ast_hash": "62f115cdf3162acd83e56450da0d5509",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/resolve-reply-recipient.test.ts": {
+    "mtime": 1797550107.673484,
+    "seen": 1797550532.8303866,
+    "ast_hash": "aa62b48cc706f6b678f8c9e64b5a27cd",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/should-open-reply-on-message-click.test.ts": {
+    "mtime": 1797550107.6741667,
+    "seen": 1797550532.8303902,
+    "ast_hash": "75a22b64d44360677a484db4fa2bc791",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/url-tokens.test.ts": {
+    "mtime": 1797550107.6752846,
+    "seen": 1797550532.8303936,
+    "ast_hash": "a4123e5cf9611073b6883846e147d4e2",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/useImagePreview.test.ts": {
+    "mtime": 1797550107.6757715,
+    "seen": 1797550532.830397,
+    "ast_hash": "ff9a0adf008179f7de1ec5da52392f82",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/useNotchLifecycle.test.ts": {
+    "mtime": 1797550107.6783512,
+    "seen": 1797550532.8304005,
+    "ast_hash": "80367cebbab405215e491e662541b94c",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/__tests__/word-codes.test.ts": {
+    "mtime": 1797550107.678901,
+    "seen": 1797550532.830404,
+    "ast_hash": "f5a2dddb617782c6d7f5c7d3e55652d1",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/clipboard-image.ts": {
+    "mtime": 1797550107.6804657,
+    "seen": 1797550532.8304076,
+    "ast_hash": "5306175908c3de4735b7674e6b092d75",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/copy-image-to-clipboard.ts": {
+    "mtime": 1797550107.6814213,
+    "seen": 1797550532.830411,
+    "ast_hash": "f06fb4d5e34ce2eb314858aa0b3cda6e",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/full-image-cache.ts": {
+    "mtime": 1797550107.8024528,
+    "seen": 1797550532.8304148,
+    "ast_hash": "ac5ffc7b61ada01fca2e1e5c4a7885e5",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/hotkey-recorder.ts": {
+    "mtime": 1797550107.803478,
+    "seen": 1797550532.8304183,
+    "ast_hash": "0e4b75ca41d75990ffb2ce8a5d9d2ecd",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/image-preview-state.ts": {
+    "mtime": 1797550107.805401,
+    "seen": 1797550532.830422,
+    "ast_hash": "b3d9e361ae7bf27b7e0c04f5e147f0bf",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/notch-order.ts": {
+    "mtime": 1797550107.806679,
+    "seen": 1797550532.8304255,
+    "ast_hash": "322329e041f860304246bc096864117d",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/notch-phase.ts": {
+    "mtime": 1797550107.8078275,
+    "seen": 1797550532.8304296,
+    "ast_hash": "698fe4761afa647df3e7277f75f1edcd",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/notch-resize-height.ts": {
+    "mtime": 1797550107.8099055,
+    "seen": 1797550532.8304331,
+    "ast_hash": "f17a6c67ab7b763b27f30adc18aaedf3",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/prune-notch-history.ts": {
+    "mtime": 1797550107.8118567,
+    "seen": 1797550532.8304365,
+    "ast_hash": "d6aa15100984991a56d134620878034d",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/resolve-notch-preview-owner.ts": {
+    "mtime": 1797550107.8139787,
+    "seen": 1797550532.8304403,
+    "ast_hash": "e36ede347f0858f2b05a5b63d7f00f8a",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/resolve-notch-sender.ts": {
+    "mtime": 1797550107.8150084,
+    "seen": 1797550532.8304436,
+    "ast_hash": "f41c5eaae50836abfd151915434a1732",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/resolve-palette-start-index.ts": {
+    "mtime": 1797550107.8169215,
+    "seen": 1797550532.830447,
+    "ast_hash": "e38e30de8ceac264646e339af654805c",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/resolve-reply-recipient.ts": {
+    "mtime": 1797550107.818366,
+    "seen": 1797550532.8304505,
+    "ast_hash": "21773497d8dde6e4a9c82ddf27782ff1",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/should-open-reply-on-message-click.ts": {
+    "mtime": 1797550107.8194222,
+    "seen": 1797550532.8304539,
+    "ast_hash": "486b3a4d0b64c171233a254c65fa966d",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/url-tokens.ts": {
+    "mtime": 1797550107.8204477,
+    "seen": 1797550532.8304565,
+    "ast_hash": "d50209b58596d324c22eaa43be241b12",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/useImagePreview.ts": {
+    "mtime": 1797550107.821901,
+    "seen": 1797550532.8304598,
+    "ast_hash": "09ae3f2c273c960c35901fd37f8a4827",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/useNotchLifecycle.ts": {
+    "mtime": 1797550107.823457,
+    "seen": 1797550532.8304634,
+    "ast_hash": "e0bcb7bd0b261503a9350800e84e90f5",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/lib/word-codes.ts": {
+    "mtime": 1797550107.825055,
+    "seen": 1797550532.8304672,
+    "ast_hash": "23741ae7a8a5853e0026fd844b617d5e",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/main.tsx": {
+    "mtime": 1797550107.826305,
+    "seen": 1797550532.8304706,
+    "ast_hash": "c762e9859f00d390058b95bf0898013d",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/store/__tests__/app-store.test.tsx": {
+    "mtime": 1797550107.8289325,
+    "seen": 1797550532.8304741,
+    "ast_hash": "416c6558e6edf55e5209821073df5d9c",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/store/app-store.tsx": {
+    "mtime": 1797550107.8304589,
+    "seen": 1797550532.8304782,
+    "ast_hash": "b14b2b2de618cc3bab21745c690c2194",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/styles/__tests__/global.css.test.ts": {
+    "mtime": 1797550107.832654,
+    "seen": 1797550532.8304818,
+    "ast_hash": "21f33b96355b591ff6e16d459ea99c23",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/shared/__tests__/accelerator.test.ts": {
+    "mtime": 1797550107.8416514,
+    "seen": 1797550532.830485,
+    "ast_hash": "7704fdb33f28017f90979ef8e67d06f8",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/shared/__tests__/group-color.test.ts": {
+    "mtime": 1797550107.8421786,
+    "seen": 1797550532.8304892,
+    "ast_hash": "62cd1c1a855e79ff257484ff02a15744",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/shared/__tests__/member-label.test.ts": {
+    "mtime": 1797550107.849434,
+    "seen": 1797550532.8304925,
+    "ast_hash": "f5efd6b202e8e4f157122b9cf9398ef2",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/shared/__tests__/send-result.test.ts": {
+    "mtime": 1797550107.850076,
+    "seen": 1797550532.830496,
+    "ast_hash": "712d0a7fda0db9707b7c5e9c7217784e",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/shared/accelerator.ts": {
+    "mtime": 1797550107.8506355,
+    "seen": 1797550532.8304994,
+    "ast_hash": "c487543b2d362f6741e236655a9bcaec",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/shared/group-color.ts": {
+    "mtime": 1797550107.8527882,
+    "seen": 1797550532.8305025,
+    "ast_hash": "a2106eef7d52ff863600fa2e1b2a7ce3",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/shared/image-mime.ts": {
+    "mtime": 1797550107.8551905,
+    "seen": 1797550532.830506,
+    "ast_hash": "0094b9a1db571c756b639616f226618f",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/shared/ipc-channels.ts": {
+    "mtime": 1797550107.856204,
+    "seen": 1797550532.8305094,
+    "ast_hash": "c6e5ae95b6563453fe19c768fb770760",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/shared/member-label.ts": {
+    "mtime": 1797550107.856204,
+    "seen": 1797550532.830513,
+    "ast_hash": "99c9843add89fa143bf426667482e4d2",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/shared/send-result.ts": {
+    "mtime": 1797550107.8591332,
+    "seen": 1797550532.8305168,
+    "ast_hash": "bac90699cc04516a271f3b815fe99fae",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/shared/types.ts": {
+    "mtime": 1797550107.859661,
+    "seen": 1797550532.8305206,
+    "ast_hash": "368f1a20c6bf819587a69f778d6fd007",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/test-support/__tests__/fake-timers.test.ts": {
+    "mtime": 1797550107.861738,
+    "seen": 1797550532.8305244,
+    "ast_hash": "30a602a11f763c27515d9a3e8b72e79a",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/test-support/fake-timers.ts": {
+    "mtime": 1797550107.862805,
+    "seen": 1797550532.8305278,
+    "ast_hash": "7dccfd01300096ab44815634f39827ad",
+    "semantic_hash": ""
+  },
+  "apps/windows/tsconfig.json": {
+    "mtime": 1797550107.863333,
+    "seen": 1797550532.8305316,
+    "ast_hash": "6195710dd9986ba33ec7c8c452984a4e",
+    "semantic_hash": ""
+  },
+  "apps/windows/tsconfig.main.json": {
+    "mtime": 1797550107.864869,
+    "seen": 1797550532.8305354,
+    "ast_hash": "016de018309de7a0062aea76df0b1fe6",
+    "semantic_hash": ""
+  },
+  "apps/windows/vite.main.config.ts": {
+    "mtime": 1797550107.8653772,
+    "seen": 1797550532.830539,
+    "ast_hash": "19edb15c784cece6a2ad1637e904899a",
+    "semantic_hash": ""
+  },
+  "apps/windows/vite.preload.config.ts": {
+    "mtime": 1797550107.8674102,
+    "seen": 1797550532.8305426,
+    "ast_hash": "85d46d57cc2923014d78da01c2bf8c09",
+    "semantic_hash": ""
+  },
+  "apps/windows/vite.renderer.config.ts": {
+    "mtime": 1797550107.8679383,
+    "seen": 1797550532.8305466,
+    "ast_hash": "277875822535c3e904cf2b23283d61ac",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/package.json": {
+    "mtime": 1797550108.3522856,
+    "seen": 1797550532.83055,
+    "ast_hash": "fd7c820cd521123e01ee0287484efcd8",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/__tests__/base64.test.ts": {
+    "mtime": 1797550108.3548121,
+    "seen": 1797550532.8305535,
+    "ast_hash": "56b14f22582758ebd26ddcfaf4d9717f",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/__tests__/message-limits.test.ts": {
+    "mtime": 1797550108.3563423,
+    "seen": 1797550532.8305569,
+    "ast_hash": "3581c374d1684d7eb870b81e0a525e99",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/__tests__/payload.test.ts": {
+    "mtime": 1797550108.3583746,
+    "seen": 1797550532.8305607,
+    "ast_hash": "9eab609a6c16096e3e9ce328e2b986f3",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/__tests__/transport.test.ts": {
+    "mtime": 1797550108.359885,
+    "seen": 1797550532.830565,
+    "ast_hash": "fb7462c8dc11a781e6fec2224d24a21c",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/base64.ts": {
+    "mtime": 1797550108.4102416,
+    "seen": 1797550532.8305693,
+    "ast_hash": "dfdbfa17aa0255654d6904d09693a19e",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/control.ts": {
+    "mtime": 1797550108.4129877,
+    "seen": 1797550532.830573,
+    "ast_hash": "509c882b409dd5aedd2b82ad03ce4173",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/crypto.ts": {
+    "mtime": 1797550108.414877,
+    "seen": 1797550532.830577,
+    "ast_hash": "1fe0ea79fa866809c31c263daf59bc4b",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/index.ts": {
+    "mtime": 1797550108.4160194,
+    "seen": 1797550532.8305807,
+    "ast_hash": "55fad1eb24161ae43f5ad1dd73177579",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/message-limits.ts": {
+    "mtime": 1797550108.4172456,
+    "seen": 1797550532.8305843,
+    "ast_hash": "b8d7fa46bfa086642fe472de9053d672",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/normalize.ts": {
+    "mtime": 1797550108.4187725,
+    "seen": 1797550532.8305879,
+    "ast_hash": "5b4e1708d4fb479e344ca3524cb52843",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/payload.ts": {
+    "mtime": 1797550108.4193604,
+    "seen": 1797550532.8305912,
+    "ast_hash": "50e54993ef6c43b64622c0f19f6827e1",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/protocol.ts": {
+    "mtime": 1797550108.4193604,
+    "seen": 1797550532.830595,
+    "ast_hash": "3fa8ec12283e1ddda6e9edc3331a8e2e",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/transport.ts": {
+    "mtime": 1797550108.4219017,
+    "seen": 1797550532.8305988,
+    "ast_hash": "6af0ff10c2bf63197c11bb53dbf2e1f4",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/src/wire-constants.ts": {
+    "mtime": 1797550108.422922,
+    "seen": 1797550532.8306024,
+    "ast_hash": "5813d660f8b285dd289d8c9ed02c6052",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/tsconfig.json": {
+    "mtime": 1797550108.4234602,
+    "seen": 1797550532.8306057,
+    "ast_hash": "642692d53dd1fc7b178fec8ce60e3a01",
+    "semantic_hash": ""
+  },
+  "apps/landing/scripts/og.html": {
+    "mtime": 1797550102.6310356,
+    "seen": 1797550532.8306136,
+    "ast_hash": "d6e1ce52f4b9fcdd35bbdb914b2d3d7d",
+    "semantic_hash": ""
+  },
+  "apps/windows/README.md": {
+    "mtime": 1797550103.9392655,
+    "seen": 1797550532.8306212,
+    "ast_hash": "b842e4b00123190dfeb47e49cacac653",
+    "semantic_hash": ""
+  },
+  "apps/windows/docs/ipc-contract.md": {
+    "mtime": 1797550104.093401,
+    "seen": 1797550532.8306248,
+    "ast_hash": "79aeff27c723c82abca8277ecd61fc64",
+    "semantic_hash": ""
+  },
+  "apps/windows/docs/ui-spec.md": {
+    "mtime": 1797550104.101021,
+    "seen": 1797550532.8306282,
+    "ast_hash": "ccebdd9abf1e39cd75f617bb2ce7ff27",
+    "semantic_hash": ""
+  },
+  "apps/windows/src/renderer/index.html": {
+    "mtime": 1797550107.3500378,
+    "seen": 1797550532.8306322,
+    "ast_hash": "965d367daa54373df1c8498e8569a8ae",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/PROTOCOL.md": {
+    "mtime": 1797550108.3493686,
+    "seen": 1797550532.8306355,
+    "ast_hash": "98e5a547baf334e0da2c48344c8d64c3",
+    "semantic_hash": ""
+  },
+  "packages/shared-wire/README.md": {
+    "mtime": 1797550108.3517559,
+    "seen": 1797550532.8306391,
+    "ast_hash": "ee48608d883e15583eb1dc8de375a114",
+    "semantic_hash": ""
+  },
+  "apps/landing/public/app-icon.webp": {
+    "mtime": 1797550102.2790294,
+    "seen": 1797550532.830643,
+    "ast_hash": "a42c0141f3ebde4aec129c016642f557",
+    "semantic_hash": ""
+  },
+  "apps/windows/assets/logo.svg": {
+    "mtime": 1797550103.941352,
+    "seen": 1797550532.830715,
+    "ast_hash": "860f3ae94a7f9e7868b767a020ede60d",
+    "semantic_hash": ""
+  },
+  "apps/windows/assets/tray-icon-24.png": {
+    "mtime": 1797550103.9423735,
+    "seen": 1797550532.8307188,
+    "ast_hash": "59d422df475820e51729f10fad4292a1",
+    "semantic_hash": ""
+  },
+  "apps/windows/assets/tray-icon-32.png": {
+    "mtime": 1797550104.036404,
+    "seen": 1797550532.8307533,
+    "ast_hash": "9be5324541d90c421cdfe6568441ed08",
+    "semantic_hash": ""
+  },
+  "apps/windows/assets/tray-icon-48.png": {
+    "mtime": 1797550104.054477,
+    "seen": 1797550532.8307574,
+    "ast_hash": "8de33ad96dec36766b35998c1c10456e",
+    "semantic_hash": ""
+  },
+  "apps/windows/assets/tray-icon-badge-24.png": {
+    "mtime": 1797550104.0575418,
+    "seen": 1797550532.830761,
+    "ast_hash": "d6406f7d09ac558ee8e3906dab561c6a",
+    "semantic_hash": ""
+  },
+  "apps/windows/assets/tray-icon-badge-32.png": {
+    "mtime": 1797550104.0757964,
+    "seen": 1797550532.8307643,
+    "ast_hash": "09885f5c844dc93972a395f6a4797757",
+    "semantic_hash": ""
+  },
+  "apps/windows/assets/tray-icon-badge-48.png": {
+    "mtime": 1797550104.0794015,
+    "seen": 1797550532.8307679,
+    "ast_hash": "3b0f2e0615cb74b32b830a2670e3ca1f",
+    "semantic_hash": ""
+  },
+  "apps/windows/assets/tray-icon-badge.png": {
+    "mtime": 1797550104.0804367,
+    "seen": 1797550532.8307714,
+    "ast_hash": "ace159b202bf372cea18a6b5bc40a9dd",
+    "semantic_hash": ""
+  },
+  "apps/windows/assets/tray-icon.png": {
+    "mtime": 1797550104.0811038,
+    "seen": 1797550532.8307753,
+    "ast_hash": "79453aa2b6557936bf0f636416b41265",
+    "semantic_hash": ""
+  },
+  "apps/windows/assets/tray-icon.svg": {
+    "mtime": 1797550104.0842967,
+    "seen": 1797550532.8307788,
+    "ast_hash": "edad1939eea07d792d9fdeed027aaef7",
     "semantic_hash": ""
   }
 }
