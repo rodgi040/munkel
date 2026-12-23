@@ -223,6 +223,8 @@ describe('BrowserWindow webPreferences hardening', () => {
 			({
 				setContentProtection: () => {},
 				setPosition: () => {},
+				setResizable: () => {},
+				setBounds: () => {},
 				loadURL: () => {},
 				on: () => {},
 				isDestroyed: () => false,
