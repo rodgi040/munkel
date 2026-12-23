@@ -1,0 +1,477 @@
+/* Menu window */
+.menu-window {
+	position: relative;
+	width: 320px;
+	height: 100%;
+	border-radius: var(--munkel-radius-md);
+	padding: 14px;
+	display: flex;
+	flex-direction: column;
+	overflow-y: auto;
+	box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* Direct children must not shrink, or the flex column would compress
+   content to fit the fixed window height instead of overflowing/scrolling. */
+.menu-window > * {
+	flex-shrink: 0;
+}
+
+.menu-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 12px;
+}
+
+.menu-title {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.menu-title svg {
+	color: var(--munkel-accent);
+}
+
+.settings-wrapper {
+	position: relative;
+}
+
+.settings-popover {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0;
+	min-width: 160px;
+	border-radius: var(--munkel-radius-md);
+	padding: 4px;
+	display: flex;
+	flex-direction: column;
+	z-index: 100;
+}
+
+.settings-popover button {
+	appearance: none;
+	background: transparent;
+	border: none;
+	color: var(--munkel-text-primary);
+	padding: 7px 10px;
+	border-radius: 6px;
+	text-align: left;
+	cursor: pointer;
+	font-size: 13px;
+}
+
+.settings-popover button:hover {
+	background: rgba(255, 255, 255, 0.1);
+}
+
+.launch-at-login-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 7px 10px;
+	color: var(--munkel-text-primary);
+	font-size: 13px;
+	cursor: pointer;
+	border-radius: 6px;
+}
+
+.launch-at-login-row:hover {
+	background: rgba(255, 255, 255, 0.1);
+}
+
+.launch-at-login-row input[type='checkbox'] {
+	accent-color: var(--munkel-accent);
+}
+
+.name-save-error {
+	margin: 4px 2px 0;
+	font-size: 11px;
+	color: #ff6b6b;
+}
+
+/* Rebindable palette hotkey recorder (Plan 12 P3.1). */
+.hotkey-recorder-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.hotkey-recorder {
+	flex: 1;
+	text-align: left;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.hotkey-recorder:focus {
+	background: rgba(255, 255, 255, 0.12);
+	box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.5);
+	outline: none;
+}
+
+.circle-list {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.circle-section {
+	padding: 10px;
+	background: rgba(255, 255, 255, 0.05);
+	border-radius: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.circle-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.status-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	flex-shrink: 0;
+}
+
+.circle-code {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 13px;
+	font-weight: 600;
+	flex: 1;
+}
+
+/* Copy circle code button (Plan 12 "Menu: copy circle code button"),
+   mirroring macOS's header copy button next to the code. */
+.copy-code-button {
+	flex-shrink: 0;
+	font-size: 12px;
+}
+
+.send-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.send-row input {
+	flex: 1;
+}
+
+/*
+ * Avatar-chip recipient picker (Plan 12 P2.4), mirroring macOS `TargetChip`:
+ * a horizontally-scrollable row of round chips, one per member plus a globe
+ * chip for "everyone". Replaces the native <select>.
+ */
+.recipient-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	overflow-x: auto;
+	padding-bottom: 2px;
+}
+
+.recipient-chip {
+	appearance: none;
+	background: transparent;
+	border: none;
+	padding: 0;
+	margin: 0;
+	flex-shrink: 0;
+	width: 26px;
+	height: 26px;
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+}
+
+.recipient-chip.selected {
+	box-shadow: 0 0 0 2px var(--munkel-accent);
+}
+
+.recipient-chip-globe {
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 12px;
+	background: rgba(255, 255, 255, 0.12);
+}
+
+.recipient-empty {
+	white-space: nowrap;
+}
+
+.display-picker {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-bottom: 4px;
+}
+
+.display-picker .display-option {
+	appearance: none;
+	background: rgba(255, 255, 255, 0.06);
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	color: var(--munkel-text-secondary);
+	padding: 6px 8px;
+	border-radius: 6px;
+	text-align: left;
+	cursor: pointer;
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.display-picker .display-option:hover {
+	background: rgba(255, 255, 255, 0.12);
+	color: var(--munkel-text-primary);
+}
+
+.display-picker .display-option-active,
+.display-picker .display-option-active:hover {
+	background: var(--munkel-accent-soft);
+	border-color: rgba(10, 132, 255, 0.55);
+	color: var(--munkel-text);
+}
+
+.relay-error-banner {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	margin-bottom: 10px;
+	background: rgba(255, 69, 58, 0.14);
+	border: 1px solid rgba(255, 69, 58, 0.35);
+	border-radius: var(--munkel-radius-sm);
+	font-size: 12px;
+	color: var(--munkel-text-primary);
+}
+
+.relay-error-text {
+	flex: 1;
+	min-width: 0;
+	line-height: 1.35;
+}
+
+.join-area {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.join-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.join-row input {
+	flex: 1;
+}
+
+.hotkey-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+	color: var(--munkel-text-secondary);
+}
+
+.hotkey-icon {
+	font-size: 12px;
+}
+
+.hotkey {
+	margin-left: auto;
+	font-size: 11px;
+	color: var(--munkel-text-tertiary);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.github-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+}
+
+.github-column {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.update-status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	margin-bottom: 10px;
+	background: rgba(10, 132, 255, 0.12);
+	border: 1px solid rgba(10, 132, 255, 0.25);
+	border-radius: var(--munkel-radius-sm);
+	font-size: 12px;
+	color: var(--munkel-text-primary);
+}
+
+.update-status.update-error {
+	background: rgba(255, 69, 58, 0.12);
+	border-color: rgba(255, 69, 58, 0.35);
+}
+
+.update-status-text {
+	flex: 1;
+	min-width: 0;
+	line-height: 1.35;
+}
+
+.update-status .button-small {
+	flex-shrink: 0;
+}
+
+.github-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px;
+	background: rgba(255, 255, 255, 0.05);
+	border-radius: 8px;
+}
+
+.github-copy {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.github-actions {
+	display: flex;
+	justify-content: flex-start;
+}
+
+.code-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.user-code {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 17px;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+}
+
+/* Leave confirmation dialog */
+.leave-dialog-overlay {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(0, 0, 0, 0.35);
+	border-radius: var(--munkel-radius-md);
+	z-index: 200;
+}
+
+.leave-dialog {
+	min-width: 220px;
+	max-width: 280px;
+	padding: 16px;
+	border-radius: var(--munkel-radius-md);
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.leave-dialog-title {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--munkel-text-primary);
+	line-height: 1.3;
+}
+
+.leave-dialog-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+/* Status section in settings popover */
+.status-section {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 6px;
+}
+
+.status-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.status-copy {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+
+.status-auto {
+	color: var(--munkel-text-tertiary);
+}
+
+.status-picker {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.status-option {
+	appearance: none;
+	background: transparent;
+	border: none;
+	color: var(--munkel-text-secondary);
+	padding: 6px 8px;
+	border-radius: 6px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	cursor: pointer;
+	font-size: 12px;
+}
+
+.status-option:hover {
+	background: rgba(255, 255, 255, 0.08);
+}
+
+.status-option-active {
+	background: rgba(255, 255, 255, 0.12);
+	color: var(--munkel-text-primary);
+}
+
+.status-option .status-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	flex-shrink: 0;
+}

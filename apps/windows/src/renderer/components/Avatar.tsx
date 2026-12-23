@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { PresenceStatus } from '../../shared/types';
+import { Icon } from './Icon';
 
 export const AVATAR_PULSE_DURATION_MS = 900;
 
@@ -102,7 +103,7 @@ export function Avatar({
 			}}
 		>
 			{isEveryone ? (
-				'👥'
+				<Icon name="globe" size={Math.round(size * 0.6)} />
 			) : activeSrc ? (
 				<img
 					className="avatar-image"
@@ -128,9 +129,8 @@ export function Avatar({
 						right: 0,
 						width: dotSize,
 						height: dotSize,
-						borderRadius: '50%',
 						background: statusColor(status),
-						border: `2px solid rgba(30,30,30,0.9)`,
+						borderWidth: Math.max(1.5, dotSize * 0.2),
 					}}
 				/>
 			)}

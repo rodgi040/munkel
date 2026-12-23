@@ -3,6 +3,9 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { AppProvider } from './store/app-store';
 import './styles/global.css';
+import './styles/menu.css';
+import './styles/notch.css';
+import './styles/palette.css';
 
 const startupT0 = performance.now();
 function startupMark(label: string): void {

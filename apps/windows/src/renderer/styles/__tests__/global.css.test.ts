@@ -4,7 +4,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const css = readFileSync(path.join(__dirname, '../global.css'), 'utf8');
+const css = ['global', 'menu', 'notch', 'palette']
+	.map((name) => readFileSync(path.join(__dirname, `../${name}.css`), 'utf8'))
+	.join('\n');
 
 describe('global.css recipient dropdown and M3 visual parity rules', () => {
 	it('styles .frosted-field with dark surface and readable text color', () => {
