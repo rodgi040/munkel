@@ -16,7 +16,7 @@ the calling `BrowserWindow` against its allowed window scope.
 
 | Channel | Signature | Handler location | Notes |
 |---------|-----------|------------------|-------|
-| `hide-window` | `() => Promise<void>` | `main.ts` | Hides the `BrowserWindow` that sent the request. |
+| `hide-window` | `() => Promise<void>` | `window-handlers.ts` | Hides the `BrowserWindow` that sent the request. The palette goes through `hidePalette`, so it gets `palette-hide` first. |
 | `show-palette` | `() => Promise<void>` | `main.ts` | **Menu-only.** Shows and positions the quick-send palette on the preferred display. |
 | `quit-app` | `() => Promise<void>` | `main.ts` | **Menu-only.** Quits the application. |
 | `join-circle` | `(code: string, relayUrl?: string) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Join or create a channel (`relayUrl` validated: `wss://` in packaged builds, `ws://` loopback-only in dev). |
@@ -27,7 +27,8 @@ the calling `BrowserWindow` against its allowed window scope.
 | `set-presence-status` | `(status: PresenceStatus) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Validates `'online' \| 'dnd' \| 'away'` and updates `PresenceMonitor`. |
 | `set-relay-url` | `(code: string, relayUrl: string) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Validates URL, constructs/connects new `GroupSession` before persisting, then replaces the old session under `withCircleLock`. |
 | `get-state` | `() => Promise<StateUpdate>` | `session-handlers.ts` | **Menu, palette, or notch.** Returns current identity and channels. |
-| `select-images` | `() => Promise<string[] \| undefined>` | `session-handlers.ts` | **Menu or palette only.** Opens system file picker for images. Returns `undefined` when cancelled. |
+| `select-images` | `() => Promise<string[] \| undefined>` | `session-handlers.ts` | **Menu or palette only.** Opens the system file picker as a child of the calling window. Menu and palette stay open while it is up. Returns `undefined` when cancelled. |
+| `get-image-preview` | `(filePath: string) => Promise<string \| null>` | `session-handlers.ts` (`image-preview.ts`) | **Menu or palette only.** Returns a small thumbnail as a data URL for an attachment. Only paths that `select-images` or `save-clipboard-image` handed out in this session are read; everything else returns `null`. |
 | `save-clipboard-image` | `() => Promise<string \| null>` | `session-handlers.ts` (`clipboard-image-save.ts`) | **Menu or palette only.** Reads OS clipboard image via Electron `clipboard`, checks `MAX_CLIPBOARD_PIXELS` (`8 × 2048²`), writes `munkel-clipboard-*.png` in a private per-instance directory (`munkel-clipboard-dir-XXXXXX`), tracks the path in `ownedClipboardTempPaths` (FIFO cap `200`) and `clipboardTempDir.dirs()`. |
 | `discard-clipboard-image` | `(filePath: string) => Promise<boolean>` | `session-handlers.ts` (`clipboard-image-save.ts`) | **Menu or palette only.** Immediately unlinks a clipboard temp attachment when the user clicks `×`, strictly gated on `ownedClipboardTempPaths` membership, naming check, and `clipboardTempDir.dirs()` containment. |
 | `github-logout` | `() => Promise<void>` | `session-handlers.ts` | **Menu-only.** Clears persisted `githubLogin` + avatar, keeps `displayName`, and broadcasts profile. |
@@ -48,12 +49,12 @@ the calling `BrowserWindow` against its allowed window scope.
 | `notch-set-preview-active` | `(active: boolean) => Promise<void>` | `main.ts` | **Notch-only.** Widens notch window to `display.workArea` and focuses for preview (`Escape`/click-out), or restores `compactBounds` and `focusable: false`. |
 | `fetch-full-image` | `(code: string, r2Key: string) => Promise<{ ok: true; data: string; mime: string } \| { ok: false; error: string }>` | `session-handlers.ts` | **Menu, palette, or notch** (`isAppWindowSender`). Validates `BLOB_KEY_REGEX.test(r2Key)`, downloads & decrypts the blob, and returns base64 data + preserved `mime` (`'image/gif'` or `'image/avif'`). |
 | `open-external-url` | `(url: string) => Promise<boolean>` | `main.ts` | **Notch or menu only.** Parses `url` strictly (`http:`/`https:` only, no credentials, no control/whitespace chars, no UNC paths) and opens via `shell.openExternal`. |
-| `get-auto-update-check` | `() => Promise<boolean>` | `main.ts` | **Menu-only.** Returns persisted "Check Automatically" preference (default `true`). |
+| `get-auto-update-check` | `() => Promise<boolean>` | `main.ts` | **Menu-only.** Returns persisted "Check for updates automatically" preference (default `true`). |
 | `set-auto-update-check` | `(enabled: boolean) => Promise<boolean>` | `main.ts` | **Menu-only.** Persists preference and toggles the 24h update check loop without dropping listeners. |
 | `get-palette-hotkey` | `() => Promise<string \| null>` | `main.ts` | **Menu-only.** Returns the currently confirmed `globalShortcut` accelerator or `null` if unbound. |
 | `set-palette-hotkey` | `(accelerator: string) => Promise<{ ok: boolean; accelerator: string \| null; error?: 'invalid-accelerator' \| 'registration-failed' \| 'rollback-failed' }>` | `main.ts` (`palette-hotkey.ts`) | **Menu-only.** Rebinds global palette hotkey with rollback / default auto-heal; returns actual confirmed binding. |
-| `get-last-palette-target` | `() => Promise<LastPaletteTarget>` | `main.ts` | **Palette-only.** Returns persisted `{ channel, member }` for pre-selecting on palette open. |
-| `set-last-palette-target` | `(target: LastPaletteTarget) => Promise<void>` | `main.ts` | **Palette-only.** Persists last navigated `{ channel, member }`. |
+| `get-last-palette-target` | `() => Promise<LastPaletteTarget>` | `main.ts` | **Palette-only.** Returns the remembered `{ channel, member }` for pre-selecting on palette open. On disk the channel is only its salted `codeTag` (`lastPaletteChannelTag`), never the code. |
+| `set-last-palette-target` | `(target: LastPaletteTarget) => Promise<void>` | `main.ts` | **Palette-only.** Remembers the last selected `{ channel, member }`. Leaving the channel forgets it. |
 | `get-show-own-messages` | `() => Promise<boolean>` | `main.ts` | **Menu-only.** Returns `"Show sent messages in notch"` (`showOwnNotchMessages`, default `true`). |
 | `set-show-own-messages` | `(enabled: boolean) => Promise<boolean>` | `main.ts` | **Menu-only.** Persists `"Show sent messages in notch"` preference. |
 | `get-displays` | `() => Promise<DisplayInfo[]>` | `main.ts` | **Menu-only.** Lists connected displays (`id`, `label`, `isPrimary`). |
@@ -80,8 +81,10 @@ renderer registers listeners through `window.electronAPI`.
 | `notch-update` | `NotchMessage` | Update the message shown by the notch widget (`NotchWidget` guards `replyingToRef.current` so incoming updates never flip `replyPrivate` mid-typing). |
 | `notch-reopen` | *none* | Reserved fallback channel for cursor-polling reopen logic. Keep wired even if currently idle. |
 | `notch-copy-hovered` | *none* | Fired when the hover-"C" `globalShortcut` triggers while armed; `NotchWidget` copies the hovered image (if `hoveredImageID` is set), hovered row, or newest message. |
-| `relay-error` | `string` | Relay or session error message pushed to menu and palette windows (`app-store.tsx` surfaces a dismissible banner in `MenuWindow`). |
-| `palette-show` | *none* | Pushed to `paletteWindow` each time it is shown so it resets search query and re-resolves the remembered target. |
+| `relay-error` | `string` | Relay or session error message pushed to menu and palette windows. `MenuWindow` shows a plain offline notice instead of the raw text; `app-store.tsx` clears it once every channel is connected again. |
+| `menu-show` | `MenuAnchor` | Pushed to `menuWindow` before it is shown. Names the taskbar corner the panel hangs from and resets the menu to its main view. |
+| `displays-changed` | *none* | Pushed to `menuWindow` when a display is added, removed, or changed, so an open settings view reloads its list. |
+| `palette-show` | *none* | Pushed to `paletteWindow` each time it is shown so it re-resolves the remembered target and focuses the field. |
 | `palette-hide` | *none* | Pushed to `paletteWindow` before hiding so it clears any active compose draft, attachments, and error (`clearCompose()`). |
 
 ## Types
@@ -97,6 +100,11 @@ interface DisplayInfo {
   id: number;
   label: string;
   isPrimary: boolean;
+}
+
+interface MenuAnchor {
+  vertical: 'top' | 'bottom';
+  horizontal: 'left' | 'right';
 }
 
 interface LastPaletteTarget {
@@ -235,6 +243,8 @@ interface ControlGroupInfo {
 ## Security notes
 
 - Raw `messageKey` values never leave the main process.
+- Handlers accept calls from the window's main frame only. A call without a `senderFrame` (the frame is already gone) is rejected.
+- Channel codes are never logged, not even in part.
 - GitHub OAuth access tokens stay in main-process RAM only and are never sent over IPC.
 - All three `BrowserWindow`s enforce `setWindowOpenHandler(() => ({ action: 'deny' }))` and `will-navigate` origin/file-path lockdown (`window-security.ts`).
 - `preload.ts` exposes a typed allowlist (`window.electronAPI`) and never exposes `ipcRenderer`.
