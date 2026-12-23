@@ -281,7 +281,7 @@ Toggles are `role="switch"` buttons.
   field and no second page.
 - Per channel, a header (connection dot, code) and a wrapping row of chips:
   `Everyone`, then each member without yourself. The list scrolls from 332px,
-  so the last visible row is cut in half and shows that there is more.
+  so with many channels the next name still shows and hints that there is more.
 - The remembered target is preselected, else the first one
   (`resolve-palette-start-index.ts`).
 - The field always keeps the focus. Up/down always move the selection;
