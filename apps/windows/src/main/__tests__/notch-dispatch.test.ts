@@ -15,115 +15,62 @@ function makeMessage(overrides: Partial<NotchMessage> = {}): NotchMessage {
 	};
 }
 
-function createDispatchHarness() {
-	const sentWebContents: Array<{ channel: string; payload: NotchMessage }> = [];
-	const sentCustom: NotchMessage[] = [];
-	const updated: NotchMessage[] = [];
-	let shown = 0;
-	let ensured = 0;
+function createDispatchHarness(options: { deferReady?: boolean } = {}) {
+	const log: string[] = [];
+	const sent: NotchMessage[] = [];
 	let pendingReady: (() => void) | null = null;
-
-	const win = {
-		webContents: {
-			send: (channel: string, payload: NotchMessage) => {
-				sentWebContents.push({ channel, payload });
-			},
-		},
-	} as unknown as BrowserWindow;
-
-	const makeDeps = (opts: { deferReady?: boolean; useCustomSend?: boolean } = {}): NotchDispatchDeps => ({
+	const deps: NotchDispatchDeps = {
 		ensureNotchWindow: () => {
-			ensured += 1;
-			return win;
+			log.push('ensure');
+			return {} as BrowserWindow;
 		},
-		whenWindowReady: (_w, fn) => {
-			if (opts.deferReady) {
-				pendingReady = fn;
-			} else {
-				fn();
-			}
-		},
-		updateNotch: (_w, data) => {
-			updated.push(data);
+		whenNotchReady: (_win, run) => {
+			if (options.deferReady) pendingReady = run;
+			else run();
 		},
 		showNotch: () => {
-			shown += 1;
+			log.push('show');
 		},
-		...(opts.useCustomSend
-			? {
-					sendNotchMessage: (_w, data) => {
-						sentCustom.push(data);
-					},
-				}
-			: {}),
-	});
-
-	return {
-		win,
-		sentWebContents,
-		sentCustom,
-		updated,
-		getShown: () => shown,
-		getEnsured: () => ensured,
-		flushReady: () => {
-			pendingReady?.();
-			pendingReady = null;
+		sendNotchMessage: (_win, message) => {
+			log.push('send');
+			sent.push(message);
 		},
-		makeDeps,
 	};
+	return { deps, log, sent, flushReady: () => pendingReady?.() };
 }
 
 describe('showNotchMessage', () => {
-	it('dispatches silent pre-flagged messages only to history without updateNotch or showNotch', () => {
+	it('puts silent pre-flagged messages only into the history, without showing the window', () => {
 		const h = createDispatchHarness();
-		const msg = makeMessage({ isOwn: true, silent: true, text: 'own silent' });
-
-		showNotchMessage(msg, h.makeDeps({ useCustomSend: true }));
-
-		expect(h.getEnsured()).toBe(1);
-		expect(h.updated).toEqual([]);
-		expect(h.getShown()).toBe(0);
-		expect(h.sentCustom).toEqual([msg]);
+		const message = makeMessage({ isOwn: true, silent: true, text: 'own silent' });
+		showNotchMessage(message, h.deps);
+		expect(h.log).toEqual(['ensure', 'send']);
+		expect(h.sent).toEqual([message]);
 	});
 
-	it('routes visible messages with silent: false through updateNotch, showNotch, and notch-message', () => {
+	it('shows the window for a visible message and marks it silent: false', () => {
 		const h = createDispatchHarness();
-		const msg = makeMessage({ text: 'visible peer' });
-
-		showNotchMessage(msg, h.makeDeps());
-
-		expect(h.updated).toEqual([{ ...msg, silent: false }]);
-		expect(h.getShown()).toBe(1);
-		expect(h.sentWebContents).toEqual([
-			{ channel: 'notch-message', payload: { ...msg, silent: false } },
-		]);
+		const message = makeMessage({ text: 'visible peer' });
+		showNotchMessage(message, h.deps);
+		expect(h.log).toEqual(['ensure', 'show', 'send']);
+		expect(h.sent).toEqual([{ ...message, silent: false }]);
 	});
 
-	it('propagates opts.silent = true (e.g. DND/away) to updateNotch, showNotch, and payload', () => {
+	it('passes opts.silent = true (e.g. DND/away) on in the payload', () => {
 		const h = createDispatchHarness();
-		const msg = makeMessage({ text: 'dnd peek' });
-
-		showNotchMessage(msg, h.makeDeps({ useCustomSend: true }), { silent: true });
-
-		expect(h.updated).toEqual([{ ...msg, silent: true }]);
-		expect(h.getShown()).toBe(1);
-		expect(h.sentCustom).toEqual([{ ...msg, silent: true }]);
+		const message = makeMessage({ text: 'dnd' });
+		showNotchMessage(message, h.deps, { silent: true });
+		expect(h.log).toEqual(['ensure', 'show', 'send']);
+		expect(h.sent).toEqual([{ ...message, silent: true }]);
 	});
 
-	it('waits until whenWindowReady fires before updating, showing, or sending', () => {
-		const h = createDispatchHarness();
-		const msg = makeMessage({ text: 'deferred' });
-
-		showNotchMessage(msg, h.makeDeps({ deferReady: true, useCustomSend: true }), { silent: false });
-
-		expect(h.updated).toEqual([]);
-		expect(h.getShown()).toBe(0);
-		expect(h.sentCustom).toEqual([]);
-
+	it('neither shows nor sends before the renderer is ready', () => {
+		const h = createDispatchHarness({ deferReady: true });
+		const message = makeMessage({ text: 'deferred' });
+		showNotchMessage(message, h.deps);
+		expect(h.log).toEqual(['ensure']);
 		h.flushReady();
-
-		expect(h.updated).toEqual([{ ...msg, silent: false }]);
-		expect(h.getShown()).toBe(1);
-		expect(h.sentCustom).toEqual([{ ...msg, silent: false }]);
+		expect(h.log).toEqual(['ensure', 'show', 'send']);
+		expect(h.sent).toEqual([{ ...message, silent: false }]);
 	});
 });

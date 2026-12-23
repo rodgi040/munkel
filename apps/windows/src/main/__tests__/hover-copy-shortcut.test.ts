@@ -506,6 +506,23 @@ describe('wireHoverCopyDisarm — main-owned disarm paths (review CRITICALs 1 + 
 		controller.dispose();
 	});
 
+	it('can be disposed after the window was destroyed (renderer crash)', () => {
+		const { api } = mockShortcutApi();
+		const controller = createHoverCopyController(() => {}, api);
+		const { win } = mockWindow();
+		const contents = win.webContents;
+		let destroyed = false;
+		Object.defineProperty(win, 'webContents', {
+			get: () => {
+				if (destroyed) throw new TypeError('Object has been destroyed');
+				return contents;
+			},
+		});
+		const dispose = wireHoverCopyDisarm(controller, win);
+		destroyed = true;
+		expect(dispose).not.toThrow();
+	});
+
 	it('guards against wiring the same window twice (no duplicate disarm registration)', () => {
 		const { api, unregisterCalls } = mockShortcutApi();
 		const controller = createHoverCopyController(() => {}, api);

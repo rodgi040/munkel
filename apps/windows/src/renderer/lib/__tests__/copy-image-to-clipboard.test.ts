@@ -1,11 +1,11 @@
 import { describe, expect, it, afterEach } from 'bun:test';
-import { copyAvifBase64ToClipboardAsPng } from '../copy-image-to-clipboard';
+import { copyImageAsPng } from '../copy-image-to-clipboard';
 
 type Globals = Record<string, unknown>;
 const g = globalThis as unknown as Globals;
 
 /** Snapshot/restore the handful of DOM globals this module touches, so tests don't leak into each other. */
-const KEYS = ['ClipboardItem', 'navigator', 'document', 'Image'];
+const KEYS = ['window', 'document', 'Image'];
 function snapshotGlobals(): Globals {
 	const snap: Globals = {};
 	for (const key of KEYS) snap[key] = g[key];
@@ -40,10 +40,10 @@ class FakeImage {
 	static shouldFail = false;
 }
 
-function installHappyDom(options?: { getContext?: () => unknown; toBlobResult?: Blob | null }): {
-	writtenItems: ClipboardItem[];
+function installHappyDom(options?: { getContext?: () => unknown; toBlobResult?: Blob | null; accepted?: boolean }): {
+	written: Uint8Array[];
 } {
-	const writtenItems: ClipboardItem[] = [];
+	const written: Uint8Array[] = [];
 	const fakeCanvas = {
 		width: 0,
 		height: 0,
@@ -57,14 +57,11 @@ function installHappyDom(options?: { getContext?: () => unknown; toBlobResult?: 
 		},
 	};
 
-	g.ClipboardItem = class ClipboardItem {
-		constructor(public items: Record<string, Blob>) {}
-	} as unknown as typeof ClipboardItem;
-	g.navigator = {
-		clipboard: {
-			write: (items: ClipboardItem[]) => {
-				writtenItems.push(...items);
-				return Promise.resolve();
+	g.window = {
+		electronAPI: {
+			notchCopyImage: (png: Uint8Array) => {
+				written.push(png);
+				return Promise.resolve(options?.accepted ?? true);
 			},
 		},
 	};
@@ -76,49 +73,30 @@ function installHappyDom(options?: { getContext?: () => unknown; toBlobResult?: 
 	};
 	g.Image = FakeImage as unknown as typeof Image;
 
-	return { writtenItems };
+	return { written };
 }
 
-describe('copyAvifBase64ToClipboardAsPng', () => {
+describe('copyImageAsPng', () => {
 	afterEach(() => {
 		FakeImage.shouldFail = false;
 	});
 
-	it('re-encodes the AVIF through canvas and writes a single image/png ClipboardItem', async () => {
+	it('re-encodes the image as PNG and hands the bytes to the main process', async () => {
 		const snap = snapshotGlobals();
 		try {
-			const { writtenItems } = installHappyDom();
-
-			await copyAvifBase64ToClipboardAsPng('QUJDRA==');
-
-			expect(writtenItems).toHaveLength(1);
-			expect(Object.keys((writtenItems[0] as unknown as { items: Record<string, Blob> }).items)).toEqual([
-				'image/png',
-			]);
+			const { written } = installHappyDom();
+			expect(await copyImageAsPng('QUJDRA==')).toBe(true);
+			expect(written.map((png) => new TextDecoder().decode(png))).toEqual(['png-bytes']);
 		} finally {
 			restoreGlobals(snap);
 		}
 	});
 
-	it('rejects when the Async Clipboard API (ClipboardItem) is unavailable', async () => {
+	it('reports failure when the main process could not write the clipboard', async () => {
 		const snap = snapshotGlobals();
 		try {
-			delete g.ClipboardItem;
-			g.navigator = { clipboard: { write: () => Promise.resolve() } };
-
-			await expect(copyAvifBase64ToClipboardAsPng('QUJDRA==')).rejects.toThrow(/unsupported/i);
-		} finally {
-			restoreGlobals(snap);
-		}
-	});
-
-	it('rejects when navigator.clipboard.write is unavailable', async () => {
-		const snap = snapshotGlobals();
-		try {
-			g.ClipboardItem = class ClipboardItem {} as unknown as typeof ClipboardItem;
-			g.navigator = { clipboard: {} };
-
-			await expect(copyAvifBase64ToClipboardAsPng('QUJDRA==')).rejects.toThrow(/unsupported/i);
+			installHappyDom({ accepted: false });
+			expect(await copyImageAsPng('QUJDRA==')).toBe(false);
 		} finally {
 			restoreGlobals(snap);
 		}
@@ -127,12 +105,10 @@ describe('copyAvifBase64ToClipboardAsPng', () => {
 	it('rejects when the DOM Image/document APIs are unavailable (non-browser environment)', async () => {
 		const snap = snapshotGlobals();
 		try {
-			g.ClipboardItem = class ClipboardItem {} as unknown as typeof ClipboardItem;
-			g.navigator = { clipboard: { write: () => Promise.resolve() } };
 			delete g.document;
 			delete g.Image;
 
-			await expect(copyAvifBase64ToClipboardAsPng('QUJDRA==')).rejects.toThrow(/DOM image decode unavailable/);
+			await expect(copyImageAsPng('QUJDRA==')).rejects.toThrow(/DOM image decode unavailable/);
 		} finally {
 			restoreGlobals(snap);
 		}
@@ -144,7 +120,7 @@ describe('copyAvifBase64ToClipboardAsPng', () => {
 			installHappyDom();
 			FakeImage.shouldFail = true;
 
-			await expect(copyAvifBase64ToClipboardAsPng('not-a-real-avif')).rejects.toThrow(/decode failed/i);
+			await expect(copyImageAsPng('not-a-real-avif')).rejects.toThrow(/decode failed/i);
 		} finally {
 			restoreGlobals(snap);
 		}
@@ -155,7 +131,7 @@ describe('copyAvifBase64ToClipboardAsPng', () => {
 		try {
 			installHappyDom({ getContext: () => null });
 
-			await expect(copyAvifBase64ToClipboardAsPng('QUJDRA==')).rejects.toThrow(/2D canvas context/);
+			await expect(copyImageAsPng('QUJDRA==')).rejects.toThrow(/2D canvas context/);
 		} finally {
 			restoreGlobals(snap);
 		}
@@ -166,20 +142,20 @@ describe('copyAvifBase64ToClipboardAsPng', () => {
 		try {
 			installHappyDom({ toBlobResult: null });
 
-			await expect(copyAvifBase64ToClipboardAsPng('QUJDRA==')).rejects.toThrow(/toBlob returned null/);
+			await expect(copyImageAsPng('QUJDRA==')).rejects.toThrow(/toBlob returned null/);
 		} finally {
 			restoreGlobals(snap);
 		}
 	});
 
-	it('does not call clipboard.write when the decode fails', async () => {
+	it('sends nothing to the clipboard when the decode fails', async () => {
 		const snap = snapshotGlobals();
 		try {
-			const { writtenItems } = installHappyDom();
+			const { written } = installHappyDom();
 			FakeImage.shouldFail = true;
 
-			await expect(copyAvifBase64ToClipboardAsPng('bad')).rejects.toThrow();
-			expect(writtenItems).toHaveLength(0);
+			await expect(copyImageAsPng('bad')).rejects.toThrow();
+			expect(written).toHaveLength(0);
 		} finally {
 			restoreGlobals(snap);
 		}

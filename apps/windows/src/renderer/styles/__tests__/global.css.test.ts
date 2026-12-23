@@ -42,21 +42,19 @@ describe('global.css recipient dropdown and M3 visual parity rules', () => {
 		expect(messageLink![1]).toMatch(/cursor\s*:\s*pointer/);
 	});
 
-	it('anchors .leave-dialog-overlay to viewport and unsets clamping on collapsed/expanded history text', () => {
+	it('anchors .leave-dialog-overlay to viewport', () => {
 		const leaveOverlay = css.match(/\.leave-dialog-overlay\s*\{([^}]*)\}/);
 		expect(leaveOverlay).not.toBeNull();
 		expect(leaveOverlay![1]).toMatch(/position\s*:\s*fixed\s*;/);
+	});
 
-		const collapsed = css.match(/\.message-text-collapsed\s*\{([^}]*)\}/);
-		expect(collapsed).not.toBeNull();
-		expect(collapsed![1]).toMatch(/display\s*:\s*block\s*;/);
-		expect(collapsed![1]).toMatch(/max-height\s*:\s*none\s*;/);
-		expect(collapsed![1]).toMatch(/-webkit-line-clamp\s*:\s*unset\s*;/);
-
-		const expandedHistory = css.match(/\.notch-history-list\s+\.message-text:not\(\.message-text-collapsed\)\s*\{([^}]*)\}/);
-		expect(expandedHistory).not.toBeNull();
-		expect(expandedHistory![1]).toMatch(/display\s*:\s*block\s*;/);
-		expect(expandedHistory![1]).toMatch(/max-height\s*:\s*none\s*;/);
-		expect(expandedHistory![1]).toMatch(/-webkit-line-clamp\s*:\s*unset\s*;/);
+	it('never moves or clips the notch above the top edge, and never clamps message text', () => {
+		const notch = readFileSync(path.join(__dirname, '../notch.css'), 'utf8');
+		expect(notch).not.toMatch(/translateY\(\s*(calc\(\s*)?-/);
+		expect(notch).not.toMatch(/translate(3d)?\([^)]*,\s*-/);
+		const shape = [...notch.matchAll(/\.notch-(?:root|shape|clip)\b[^{]*\{([^}]*)\}/g)].map((rule) => rule[1]).join();
+		expect(shape).toContain('height');
+		expect(shape).not.toMatch(/(top|margin|margin-top|bottom)\s*:\s*-/);
+		expect(notch).not.toMatch(/-webkit-line-clamp/);
 	});
 });

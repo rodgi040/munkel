@@ -12,8 +12,6 @@ const MAX_GRID_COLUMNS = 4;
 
 export interface NotchImageHandlers {
 	fullImages: FullImages;
-	onHover: (imageId: string) => void;
-	onHoverEnd: (imageId: string, e: MouseEvent) => void;
 	onOpen: (group: string, image: IncomingImage) => void;
 	onCopy: (image: IncomingImage) => void;
 }
@@ -100,8 +98,6 @@ function ImageGrid({ entry, copiedId, images }: Pick<NotchEntryProps, 'entry' | 
 							type="button"
 							className="image-open"
 							aria-label={all.length === 1 ? 'Open image' : `Open image ${index + 1} of ${all.length}`}
-							onMouseEnter={() => images.onHover(image.id)}
-							onMouseLeave={(e) => images.onHoverEnd(image.id, e)}
 							onClick={() => images.onOpen(entry.group, image)}
 						>
 							<img

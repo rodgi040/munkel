@@ -179,7 +179,12 @@ export function useNotchLifecycle(options?: {
 			collapse();
 			onNotchHide?.();
 		});
-		const removeReopen = window.electronAPI.onNotchReopen(open);
+		const removeReopen = window.electronAPI.onNotchReopen(() => {
+			const latest = newestVisible(historyRef.current);
+			if (!latest) return;
+			open();
+			collapseAfter(notchDisplayMs(latest));
+		});
 		const removePointerLeft = window.electronAPI.onNotchPointerLeft(() => {
 			if (pointerInsideRef.current) pointerLeft();
 		});
@@ -188,11 +193,12 @@ export function useNotchLifecycle(options?: {
 			removeReopen();
 			removePointerLeft();
 		};
-	}, [closeReply, collapse, open, pointerLeft, setPointer, onNotchHide]);
+	}, [closeReply, collapse, collapseAfter, open, pointerLeft, setPointer, onNotchHide]);
 
 	const empty = history.length === 0;
 	useEffect(() => {
-		if (!empty) return;
+		// A message may have come in between this render and its effects.
+		if (!empty || historyRef.current.length > 0) return;
 		// The tab shrinks away without a mouse-leave, so forget the pointer here.
 		setPointer(false);
 		collapse();

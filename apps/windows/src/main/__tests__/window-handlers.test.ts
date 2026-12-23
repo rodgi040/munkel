@@ -54,16 +54,24 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean; openEx
 		isDev: options.isDev ?? true,
 		showPalette: () => bump(IPC_CHANNELS.SHOW_PALETTE),
 		quitApp: () => bump(IPC_CHANNELS.QUIT_APP),
-		focusNotchForReply: () => bump(IPC_CHANNELS.NOTCH_BEGIN_REPLY),
-		unfocusNotchAfterReply: () => bump(IPC_CHANNELS.NOTCH_END_REPLY),
+		notchReady: () => bump(IPC_CHANNELS.NOTCH_READY),
+		beginNotchReply: () => bump(IPC_CHANNELS.NOTCH_BEGIN_REPLY),
+		endNotchReply: () => bump(IPC_CHANNELS.NOTCH_END_REPLY),
 		setNotchInteractive: () => bump(IPC_CHANNELS.NOTCH_SET_INTERACTIVE),
-		requestNotchHide: () => bump(IPC_CHANNELS.NOTCH_EMPTY),
-		resizeNotchToContent: () => bump(IPC_CHANNELS.NOTCH_RESIZE),
+		notchEmpty: () => bump(IPC_CHANNELS.NOTCH_EMPTY),
 		setHoverCopyActive: () => {
 			bump(IPC_CHANNELS.NOTCH_SET_HOVER_COPY);
 			return true;
 		},
-		setNotchPreviewActive: () => bump(IPC_CHANNELS.NOTCH_SET_PREVIEW_ACTIVE),
+		setNotchPreviewMode: () => bump(IPC_CHANNELS.NOTCH_SET_PREVIEW_MODE),
+		copyNotchText: async () => {
+			bump(IPC_CHANNELS.NOTCH_COPY_TEXT);
+			return true;
+		},
+		copyNotchImage: async () => {
+			bump(IPC_CHANNELS.NOTCH_COPY_IMAGE);
+			return true;
+		},
 		openExternal: async (url) => {
 			bump(IPC_CHANNELS.OPEN_EXTERNAL_URL);
 			if (options.openExternalError) throw new Error('open failed');
@@ -185,11 +193,25 @@ interface ChannelCase {
 const CHANNEL_MATRIX: ChannelCase[] = [
 	{ channel: IPC_CHANNELS.SHOW_PALETTE, args: [], allowedRoles: ['menu'] },
 	{ channel: IPC_CHANNELS.QUIT_APP, args: [], allowedRoles: ['menu'] },
+	{ channel: IPC_CHANNELS.NOTCH_READY, args: [], allowedRoles: ['notch'] },
 	{ channel: IPC_CHANNELS.NOTCH_BEGIN_REPLY, args: [], allowedRoles: ['notch'] },
 	{ channel: IPC_CHANNELS.NOTCH_END_REPLY, args: [], allowedRoles: ['notch'] },
 	{ channel: IPC_CHANNELS.NOTCH_SET_INTERACTIVE, args: [true], allowedRoles: ['notch'] },
-	{ channel: IPC_CHANNELS.NOTCH_EMPTY, args: [], allowedRoles: ['notch'] },
-	{ channel: IPC_CHANNELS.NOTCH_RESIZE, args: [120], allowedRoles: ['notch'] },
+	{ channel: IPC_CHANNELS.NOTCH_EMPTY, args: [1], allowedRoles: ['notch'] },
+	{
+		channel: IPC_CHANNELS.NOTCH_COPY_TEXT,
+		args: ['hello'],
+		allowedRoles: ['notch'],
+		expectedAllowedResult: true,
+		expectedRejectedResult: false,
+	},
+	{
+		channel: IPC_CHANNELS.NOTCH_COPY_IMAGE,
+		args: [new Uint8Array(8)],
+		allowedRoles: ['notch'],
+		expectedAllowedResult: true,
+		expectedRejectedResult: false,
+	},
 	{
 		channel: IPC_CHANNELS.NOTCH_SET_HOVER_COPY,
 		args: [true],
@@ -204,7 +226,7 @@ const CHANNEL_MATRIX: ChannelCase[] = [
 		expectedAllowedResult: true,
 		expectedRejectedResult: false,
 	},
-	{ channel: IPC_CHANNELS.NOTCH_SET_PREVIEW_ACTIVE, args: [true], allowedRoles: ['notch'] },
+	{ channel: IPC_CHANNELS.NOTCH_SET_PREVIEW_MODE, args: ['lightbox'], allowedRoles: ['notch'] },
 	{ channel: IPC_CHANNELS.START_GITHUB_LOGIN, args: [], allowedRoles: ['menu'] },
 	{ channel: IPC_CHANNELS.CANCEL_GITHUB_LOGIN, args: [], allowedRoles: ['menu'] },
 	{
@@ -373,9 +395,9 @@ describe('parseSafeExternalUrl', () => {
 describe('window-handlers sender matrix', () => {
 	const roles: SenderRole[] = ['menu', 'palette', 'notch', 'foreign', 'null'];
 
-	it('registers all 34 window-scoped IPC channels', () => {
+	it('registers all 36 window-scoped IPC channels', () => {
 		const h = createHarness();
-		expect(h.handlers.size).toBe(34);
+		expect(h.handlers.size).toBe(36);
 	});
 
 	it.each(CHANNEL_MATRIX)(
@@ -452,6 +474,14 @@ describe('window-handlers sender matrix', () => {
 
 		const failing = createHarness({ openExternalError: true });
 		expect(await failing.invoke(IPC_CHANNELS.OPEN_EXTERNAL_URL, 'menu', 'https://munkel.app')).toBe(false);
+	});
+
+	it('ignores unknown preview modes', async () => {
+		const h = createHarness();
+		for (const mode of [undefined, true, 'fullscreen', { mode: 'hover' }]) {
+			await h.invoke(IPC_CHANNELS.NOTCH_SET_PREVIEW_MODE, 'notch', mode);
+		}
+		expect(h.called.get(IPC_CHANNELS.NOTCH_SET_PREVIEW_MODE) ?? 0).toBe(0);
 	});
 
 	it('validates displayId against current displays on SET_PREFERRED_DISPLAY', async () => {

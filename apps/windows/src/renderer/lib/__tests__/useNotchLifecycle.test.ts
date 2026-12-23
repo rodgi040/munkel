@@ -4,30 +4,25 @@ import { create, act } from 'react-test-renderer';
 import { useNotchLifecycle, type UseNotchLifecycleReturn } from '../useNotchLifecycle';
 import type { NotchMessage } from '../../../shared/types';
 import { FakeTimers } from '../../../test-support/fake-timers';
-import { NOTCH_FULL_MS, NOTCH_PEEK_MS, NOTCH_RETRACT_AT_MS } from '../notch-phase';
+import { NOTCH_AFTER_READ_MS, NOTCH_HISTORY_MS, notchDisplayMs } from '../notch-phase';
 
 function createElectronApi() {
-	return {
-		notchSetInteractive: () => Promise.resolve(),
-		notchEmpty: () => Promise.resolve(),
-		onNotchShow: (cb: () => void) => {
-			void cb;
-			return () => {};
-		},
-		onNotchHide: (cb: () => void) => {
-			void cb;
-			return () => {};
-		},
-		onNotchReopen: (cb: () => void) => {
-			void cb;
-			return () => {};
-		},
+	const push: Record<'hide' | 'reopen' | 'pointerLeft', () => void> = {
+		hide: () => {},
+		reopen: () => {},
+		pointerLeft: () => {},
 	};
-}
-
-function createClipboard() {
+	const subscribe = (name: keyof typeof push) => (cb: () => void) => {
+		push[name] = cb;
+		return () => {};
+	};
 	return {
-		writeText: (_text: string) => Promise.resolve(),
+		push,
+		notchSetInteractive: (_interactive: boolean) => Promise.resolve(),
+		notchEmpty: (_receivedCount: number) => Promise.resolve(),
+		onNotchHide: subscribe('hide'),
+		onNotchReopen: subscribe('reopen'),
+		onNotchPointerLeft: subscribe('pointerLeft'),
 	};
 }
 
@@ -79,20 +74,18 @@ function makeMessage(overrides: Partial<NotchMessage> = {}): NotchMessage {
 	};
 }
 
+/** Display time of the short default message "Hello". */
+const SHOWN_MS = notchDisplayMs({ text: 'Hello' });
+
 describe('useNotchLifecycle', () => {
 	let timers: FakeTimers;
 	let electronApi: ReturnType<typeof createElectronApi>;
-	let clipboard: ReturnType<typeof createClipboard>;
 
 	beforeEach(() => {
 		timers = new FakeTimers();
 		timers.install();
-
 		electronApi = createElectronApi();
-		clipboard = createClipboard();
-
 		(globalThis as any).window = { electronAPI: electronApi };
-		(globalThis as any).navigator = { clipboard };
 	});
 
 	afterEach(async () => {
@@ -104,283 +97,282 @@ describe('useNotchLifecycle', () => {
 		activeUnmounts.clear();
 		timers.restore();
 		delete (globalThis as any).window;
-		delete (globalThis as any).navigator;
 	});
 
-	it('happy path: message arrives → full → peek → retracted → prune → notchEmpty', async () => {
-		const setInteractiveSpy = spyOn(electronApi, 'notchSetInteractive');
-		const emptySpy = spyOn(electronApi, 'notchEmpty');
+	type Hook = { current: UseNotchLifecycleReturn };
 
-		const { result } = renderHook(useNotchLifecycle);
-
-		expect(result.current.history.length).toBe(0);
-		expect(result.current.phase).toBe('retracted');
-		expect(result.current.ui).toBe('collapsed');
-
+	async function receive(hook: Hook, overrides: Partial<NotchMessage> = {}) {
 		await act(async () => {
-			result.current.onNotchMessage(makeMessage());
+			hook.current.onNotchMessage(makeMessage(overrides));
 		});
+	}
 
-		expect(result.current.history.length).toBe(1);
+	async function advance(ms: number) {
+		await act(async () => {
+			timers.advance(ms);
+		});
+	}
+
+	async function run(step: () => void) {
+		await act(async () => {
+			step();
+		});
+	}
+
+	it('happy path: message arrives → full → rest → prune → notchEmpty', async () => {
+		const emptySpy = spyOn(electronApi, 'notchEmpty');
+		const { result } = renderHook(useNotchLifecycle);
+		expect(result.current.history).toHaveLength(0);
+		expect(result.current.phase).toBe('rest');
+		expect(result.current.ui).toBe('collapsed');
+		await advance(1_000);
+		emptySpy.mockClear();
+
+		await receive(result);
 		expect(result.current.phase).toBe('full');
 		expect(result.current.newest?.text).toBe('Hello');
-		expect(result.current.ui).toBe('collapsed');
-		expect(setInteractiveSpy).toHaveBeenCalledWith(true);
 
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		expect(result.current.phase).toBe('peek');
-		expect(result.current.ui).toBe('collapsed');
-		expect(setInteractiveSpy).toHaveBeenLastCalledWith(false);
+		await advance(SHOWN_MS);
+		expect(result.current.phase).toBe('rest');
+		expect(result.current.history).toHaveLength(1);
 
-		await act(async () => {
-			timers.advance(30_000);
-		});
-		expect(result.current.phase).toBe('retracted');
-
-		await act(async () => {
-			timers.advance(25_000);
-		});
-		expect(result.current.history.length).toBe(0);
+		await advance(NOTCH_HISTORY_MS - SHOWN_MS);
+		expect(result.current.history).toHaveLength(0);
 		expect(result.current.newest).toBeNull();
-		expect(result.current.phase).toBe('retracted');
-		expect(result.current.ui).toBe('collapsed');
 
-		await act(async () => {
-			timers.advance(350);
-		});
+		await advance(350);
 		expect(emptySpy).toHaveBeenCalledTimes(1);
 	});
 
-	it('hover over collapsed notch opens history', async () => {
-		const setInteractiveSpy = spyOn(electronApi, 'notchSetInteractive');
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage());
-		});
-
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		expect(result.current.phase).toBe('peek');
-		expect(result.current.ui).toBe('collapsed');
-		expect(setInteractiveSpy).toHaveBeenLastCalledWith(false);
-
-		await act(async () => {
-			result.current.reopenFromHoverTarget();
-		});
-		expect(result.current.ui).toBe('open');
-		expect(result.current.reopening).toBe(true);
-		expect(result.current.phase).toBe('peek');
-		expect(setInteractiveSpy).toHaveBeenLastCalledWith(true);
-	});
-
-	it('hover target opens history while phase is full', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage());
-		});
-		expect(result.current.phase).toBe('full');
-		expect(result.current.ui).toBe('collapsed');
-
-		await act(async () => {
-			result.current.reopenFromHoverTarget();
-		});
-		expect(result.current.ui).toBe('open');
-		expect(result.current.reopening).toBe(true);
-	});
-
-	it('mouse leave from hover-reopen returns to collapsed', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage());
-		});
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		await act(async () => {
-			result.current.reopenFromHoverTarget();
-		});
-		expect(result.current.ui).toBe('open');
-
-		await act(async () => {
-			result.current.scheduleHoverLeave();
-			timers.advance(150);
-		});
-		expect(result.current.ui).toBe('collapsed');
-	});
-
-	it('mouse leave from open collapses back to phase-driven sliver', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage());
-		});
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		await act(async () => {
-			result.current.reopenFromHoverTarget();
-		});
-		expect(result.current.ui).toBe('open');
-
-		await act(async () => {
-			result.current.scheduleHoverLeave();
-			timers.advance(150);
-		});
-		expect(result.current.ui).toBe('collapsed');
-	});
-
-	it('closeReply re-arms a leave that was suppressed while reply was open', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'reply me' }));
-		});
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		await act(async () => {
-			result.current.reopenFromHoverTarget();
-		});
-		expect(result.current.ui).toBe('open');
-
-		const entry = result.current.history[0];
-		await act(async () => {
-			result.current.openReply(entry);
-		});
-		expect(result.current.replyOpen).toBe(true);
-
-		await act(async () => {
-			result.current.scheduleHoverLeave();
-		});
-		expect(result.current.ui).toBe('open');
-
-		await act(async () => {
-			result.current.closeReply();
-			timers.advance(150);
-		});
-		expect(result.current.replyOpen).toBe(false);
-		expect(result.current.ui).toBe('collapsed');
-	});
-
-	it('hover ceiling clears stuck open UI in peek', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage());
-		});
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		await act(async () => {
-			result.current.reopenFromHoverTarget();
-		});
-		expect(result.current.ui).toBe('open');
-
-		await act(async () => {
-			timers.advance(8_000);
-		});
-		expect(result.current.ui).toBe('collapsed');
-	});
-
-	it('timer expiry still prunes while hover-reopened', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage());
-		});
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		await act(async () => {
-			result.current.reopenFromHoverTarget();
-		});
-		expect(result.current.ui).toBe('open');
-
-		await act(async () => {
-			timers.advance(55_000);
-		});
-		expect(result.current.history.length).toBe(0);
-		expect(result.current.newest).toBeNull();
-		expect(result.current.ui).toBe('collapsed');
-	});
-
-	it('hover-stuck repro: hover-reopen does not block empty-hide', async () => {
+	it('reports how many messages it has seen with "empty", so the main process can spot a late one', async () => {
 		const emptySpy = spyOn(electronApi, 'notchEmpty');
 		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage());
-		});
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		await act(async () => {
-			result.current.reopenFromHoverTarget();
-		});
-		expect(result.current.ui).toBe('open');
-
-		await act(async () => {
-			timers.advance(55_000);
-		});
-		expect(result.current.history.length).toBe(0);
-
-		await act(async () => {
-			timers.advance(350);
-		});
-		expect(emptySpy).toHaveBeenCalledTimes(1);
-		expect(result.current.ui).toBe('collapsed');
+		await receive(result);
+		await receive(result, { isOwn: true, silent: true });
+		await advance(NOTCH_HISTORY_MS);
+		await advance(350);
+		expect(emptySpy).toHaveBeenLastCalledWith(2);
 	});
 
-	it('external reopen opens full view', async () => {
-		let reopenCallback: (() => void) | null = null;
-		electronApi.onNotchReopen = (cb: () => void) => {
-			reopenCallback = cb;
-			return () => {};
-		};
+	describe('display time', () => {
+		it('follows the text length like the macOS app: 4 to 8 seconds, 6 for images', () => {
+			expect(notchDisplayMs({ text: 'short' })).toBe(4_000);
+			expect(notchDisplayMs({ text: 'x'.repeat(75) })).toBe(6_000);
+			expect(notchDisplayMs({ text: 'x'.repeat(2_000) })).toBe(8_000);
+			expect(notchDisplayMs({ text: '', images: [{ id: 'i', thumb: '', width: 1, height: 1 }] })).toBe(6_000);
+		});
+
+		it('keeps a long message on screen longer than a short one', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result, { text: 'x'.repeat(2_000) });
+			await advance(7_900);
+			expect(result.current.phase).toBe('full');
+			await advance(100);
+			expect(result.current.phase).toBe('rest');
+		});
+
+		it('a second message gets its own full display time', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result, { text: 'first' });
+			await advance(3_000);
+			await receive(result, { text: 'second' });
+			await advance(3_000);
+			expect(result.current.phase).toBe('full');
+			await advance(1_000);
+			expect(result.current.phase).toBe('rest');
+		});
+	});
+
+	describe('hover', () => {
+		it('opens the history, from the tab and from a card that is still showing', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result);
+			await run(() => result.current.pointerEntered());
+			expect(result.current.ui).toBe('open');
+
+			await run(() => result.current.pointerLeft());
+			await advance(NOTCH_AFTER_READ_MS);
+			expect(result.current.ui).toBe('collapsed');
+			await run(() => result.current.pointerEntered());
+			expect(result.current.ui).toBe('open');
+		});
+
+		it('holds the card open for as long as the pointer stays', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result);
+			await run(() => result.current.pointerEntered());
+			await advance(30_000);
+			expect(result.current.ui).toBe('open');
+		});
+
+		it('collapses one second after the pointer has left, and not if it comes back', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result);
+			await run(() => result.current.pointerEntered());
+			await run(() => result.current.pointerLeft());
+			await advance(NOTCH_AFTER_READ_MS - 1);
+			expect(result.current.ui).toBe('open');
+
+			await run(() => result.current.pointerEntered());
+			await advance(5_000);
+			expect(result.current.ui).toBe('open');
+
+			await run(() => result.current.pointerLeft());
+			await advance(NOTCH_AFTER_READ_MS);
+			expect(result.current.ui).toBe('collapsed');
+			expect(result.current.phase).toBe('rest');
+		});
+
+		it('a new message joins the open view instead of closing it', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result, { text: 'first' });
+			await run(() => result.current.pointerEntered());
+			await receive(result, { text: 'second' });
+			expect(result.current.ui).toBe('open');
+			expect(result.current.featured?.text).toBe('second');
+			await advance(20_000);
+			expect(result.current.ui).toBe('open');
+		});
+
+		it('takes mouse input only while the pointer is on the shape', async () => {
+			const interactive = spyOn(electronApi, 'notchSetInteractive');
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result);
+			expect(interactive).not.toHaveBeenCalledWith(true);
+
+			await run(() => result.current.pointerEntered());
+			expect(interactive).toHaveBeenLastCalledWith(true);
+			await run(() => result.current.openReply(result.current.newest!));
+			await run(() => result.current.pointerLeft());
+			expect(interactive).toHaveBeenLastCalledWith(false);
+			expect(result.current.replyOpen).toBe(true);
+		});
+
+		it('closes when the main process finds the pointer gone without a mouse-leave', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result);
+			await run(() => result.current.pointerEntered());
+			await run(() => electronApi.push.pointerLeft());
+			await advance(NOTCH_AFTER_READ_MS);
+			expect(result.current.ui).toBe('collapsed');
+		});
+
+		it('forgets the pointer when the history runs empty, so the next card is not held open', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result);
+			await run(() => result.current.pointerEntered());
+			await advance(NOTCH_HISTORY_MS);
+			expect(result.current.history).toHaveLength(0);
+			expect(result.current.ui).toBe('collapsed');
+
+			await receive(result, { text: 'next' });
+			await advance(SHOWN_MS);
+			expect(result.current.phase).toBe('rest');
+		});
+
+		it('stays open behind the lightbox and closes after it', async () => {
+			let held = false;
+			const { result } = renderHook(() => {
+				const [, rerender] = React.useState(0);
+				return { hook: useNotchLifecycle({ held }), rerender };
+			});
+			await run(() => result.current.hook.onNotchMessage(makeMessage()));
+			await run(() => result.current.hook.pointerEntered());
+			held = true;
+			await run(() => result.current.rerender(1));
+			await run(() => result.current.hook.pointerLeft());
+			await advance(10_000);
+			expect(result.current.hook.ui).toBe('open');
+
+			held = false;
+			await run(() => result.current.rerender(2));
+			await advance(NOTCH_AFTER_READ_MS);
+			expect(result.current.hook.ui).toBe('collapsed');
+		});
+	});
+
+	describe('reply', () => {
+		it('closing the reply collapses the card once the pointer is gone', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result);
+			await run(() => result.current.pointerEntered());
+			await run(() => result.current.openReply(result.current.newest!));
+			await run(() => result.current.pointerLeft());
+			await advance(20_000);
+			expect(result.current.ui).toBe('open');
+
+			await run(() => result.current.closeReply());
+			await advance(NOTCH_AFTER_READ_MS);
+			expect(result.current.replyOpen).toBe(false);
+			expect(result.current.ui).toBe('collapsed');
+		});
+
+		it('keeps the answered message past 60 seconds and drops it after the reply', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result, { text: 'answer me' });
+			await run(() => result.current.openReply(result.current.newest!));
+			await advance(NOTCH_HISTORY_MS + 30_000);
+			expect(result.current.history.map((entry) => entry.text)).toEqual(['answer me']);
+			expect(result.current.replyOpen).toBe(true);
+
+			await run(() => result.current.closeReply());
+			await advance(1_000);
+			expect(result.current.history).toHaveLength(0);
+		});
+
+		it('keeps the answered message on top while others arrive', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result, { text: 'answer me' });
+			await run(() => result.current.openReply(result.current.newest!));
+			await receive(result, { text: 'later' });
+			expect(result.current.featured?.text).toBe('answer me');
+			await run(() => result.current.closeReply());
+			expect(result.current.featured?.text).toBe('later');
+		});
+
+		it('an incoming message keeps the reply open on its target', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+
+			await act(async () => {
+				result.current.onNotchMessage(makeMessage({ text: 'target', senderMemberId: 'them' }));
+			});
+			await act(async () => {
+				result.current.openReply(result.current.newest!);
+			});
+			const targetId = result.current.replyingTo;
+
+			await act(async () => {
+				result.current.onNotchMessage(makeMessage({ text: 'incoming', senderMemberId: 'them' }));
+			});
+
+			expect(result.current.replyOpen).toBe(true);
+			expect(result.current.replyingTo).toBe(targetId);
+		});
+	});
+
+	it('external reopen opens the history for one display time', async () => {
 		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage());
-		});
-		expect(reopenCallback).not.toBeNull();
-		expect(result.current.ui).toBe('collapsed');
-
-		await act(async () => {
-			reopenCallback!();
-		});
+		await receive(result);
+		await advance(SHOWN_MS);
+		await run(() => electronApi.push.reopen());
 		expect(result.current.ui).toBe('open');
+		await advance(SHOWN_MS);
+		expect(result.current.ui).toBe('collapsed');
 	});
 
-	it('external hide collapses UI and closes reply', async () => {
-		let hideCallback: (() => void) | null = null;
-		const onNotchHide = () => {};
-		electronApi.onNotchHide = (cb: () => void) => {
-			hideCallback = cb;
-			return () => {};
+	it('external hide collapses the card and closes the reply', async () => {
+		let hidden = 0;
+		const onNotchHide = () => {
+			hidden += 1;
 		};
-
-		const { result: result2 } = renderHook(() => useNotchLifecycle({ onNotchHide }));
-
-		await act(async () => {
-			result2.current.onNotchMessage(makeMessage());
-		});
-		const entry = result2.current.history[0];
-		await act(async () => {
-			result2.current.openReply(entry);
-		});
-		expect(result2.current.replyOpen).toBe(true);
-
-		await act(async () => {
-			hideCallback!();
-		});
-		expect(result2.current.ui).toBe('collapsed');
-		expect(result2.current.replyOpen).toBe(false);
+		const { result } = renderHook(() => useNotchLifecycle({ onNotchHide }));
+		await receive(result);
+		await run(() => result.current.openReply(result.current.newest!));
+		await run(() => electronApi.push.hide());
+		expect(result.current.ui).toBe('collapsed');
+		expect(result.current.phase).toBe('rest');
+		expect(result.current.replyOpen).toBe(false);
+		expect(hidden).toBe(1);
 	});
 
 	it('keeps newest message first when multiple messages arrive', async () => {
@@ -459,371 +451,6 @@ describe('useNotchLifecycle', () => {
 		expect(result.current.history.map((e) => e.text)).toEqual(['third']);
 	});
 
-	it('reply open keeps the notch interactive even in peek phase', async () => {
-		const setInteractiveSpy = spyOn(electronApi, 'notchSetInteractive');
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'reply me' }));
-		});
-
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		expect(result.current.phase).toBe('peek');
-		expect(setInteractiveSpy).toHaveBeenLastCalledWith(false);
-
-		const entry = result.current.history[0];
-		await act(async () => {
-			result.current.openReply(entry);
-		});
-		expect(result.current.replyOpen).toBe(true);
-		expect(setInteractiveSpy).toHaveBeenLastCalledWith(true);
-	});
-
-	it('hover-reopen keeps the notch interactive in peek phase', async () => {
-		const setInteractiveSpy = spyOn(electronApi, 'notchSetInteractive');
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'peek' }));
-		});
-
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		expect(setInteractiveSpy).toHaveBeenLastCalledWith(false);
-
-		await act(async () => {
-			result.current.reopenFromHoverTarget();
-		});
-		expect(result.current.ui).toBe('open');
-		expect(result.current.reopening).toBe(true);
-		expect(setInteractiveSpy).toHaveBeenLastCalledWith(true);
-	});
-
-	it('open keeps the notch interactive in peek phase', async () => {
-		const setInteractiveSpy = spyOn(electronApi, 'notchSetInteractive');
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'peek' }));
-		});
-
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		expect(setInteractiveSpy).toHaveBeenLastCalledWith(false);
-
-		await act(async () => {
-			result.current.reopenFromHoverTarget();
-		});
-		expect(result.current.ui).toBe('open');
-		expect(result.current.reopening).toBe(true);
-		expect(setInteractiveSpy).toHaveBeenLastCalledWith(true);
-	});
-
-	it('copyText writes to clipboard and drives copiedId feedback', async () => {
-		const writeSpy = spyOn(clipboard, 'writeText');
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'copy this' }));
-		});
-
-		const entry = result.current.history[0];
-		await act(async () => {
-			result.current.copyText(entry);
-		});
-
-		expect(writeSpy).toHaveBeenCalledWith('copy this');
-		expect(result.current.copiedId).toBe(entry.id);
-
-		await act(async () => {
-			timers.advance(1_500);
-		});
-		expect(result.current.copiedId).toBeNull();
-	});
-
-	it('clears timers on unmount', async () => {
-		const clearTimeoutSpy = spyOn(globalThis, 'clearTimeout');
-		const clearIntervalSpy = spyOn(globalThis, 'clearInterval');
-		const { result, unmount } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage());
-		});
-		await act(async () => {
-			result.current.scheduleHoverLeave();
-		});
-
-		const timeoutsBeforeUnmount = clearTimeoutSpy.mock.calls.length;
-		const intervalsBeforeUnmount = clearIntervalSpy.mock.calls.length;
-
-		await act(async () => {
-			unmount();
-		});
-
-		expect(clearTimeoutSpy.mock.calls.length).toBeGreaterThan(timeoutsBeforeUnmount);
-		expect(clearIntervalSpy.mock.calls.length).toBeGreaterThan(intervalsBeforeUnmount);
-	});
-
-	it('cancels empty-hide timer when a new message arrives during the 350ms window', async () => {
-		const emptySpy = spyOn(electronApi, 'notchEmpty');
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'first' }));
-		});
-
-		// Wait for the first message to be pruned, starting the empty-hide timer.
-		await act(async () => {
-			timers.advance(60_000);
-		});
-		expect(result.current.history.length).toBe(0);
-
-		// Send a second message before the 350ms empty-hide timer fires.
-		await act(async () => {
-			timers.advance(200);
-		});
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'second' }));
-		});
-
-		// Advance past the original empty-hide deadline.
-		await act(async () => {
-			timers.advance(350);
-		});
-
-		expect(emptySpy).toHaveBeenCalledTimes(0);
-		expect(result.current.history[0].text).toBe('second');
-	});
-
-	it('silent message skips full preview but still enters history', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ silent: true }));
-		});
-
-		expect(result.current.history.length).toBe(1);
-		expect(result.current.phase).toBe('peek');
-	});
-
-	it('non-silent message still enters full preview', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ silent: false }));
-		});
-
-		expect(result.current.history.length).toBe(1);
-		expect(result.current.phase).toBe('full');
-	});
-
-	it('handles StrictMode double-invoke without duplicating phase or prune timers', async () => {
-		const emptySpy = spyOn(electronApi, 'notchEmpty');
-		const { result, unmount } = renderHookStrict(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'strict' }));
-		});
-		expect(result.current.phase).toBe('full');
-
-		await act(async () => {
-			timers.advance(5_000);
-		});
-		expect(result.current.phase).toBe('peek');
-
-		await act(async () => {
-			timers.advance(55_000);
-		});
-		expect(result.current.history.length).toBe(0);
-
-		await act(async () => {
-			timers.advance(350);
-		});
-		expect(emptySpy).toHaveBeenCalledTimes(1);
-
-		await act(async () => {
-			unmount();
-		});
-	});
-
-	describe('unread indicator dot (Plan 12 P3.3)', () => {
-		it('is false while full/peek, and becomes true once the message retracts without interaction', async () => {
-			const { result } = renderHook(useNotchLifecycle);
-
-			await act(async () => {
-				result.current.onNotchMessage(makeMessage());
-			});
-			expect(result.current.phase).toBe('full');
-			expect(result.current.unread).toBe(false);
-
-			await act(async () => {
-				timers.advance(5_000);
-			});
-			expect(result.current.phase).toBe('peek');
-			expect(result.current.unread).toBe(false);
-
-			await act(async () => {
-				timers.advance(30_000);
-			});
-			expect(result.current.phase).toBe('retracted');
-			expect(result.current.unread).toBe(true);
-		});
-
-		it('never becomes true if the user hovered (reopened) before it retracted', async () => {
-			const { result } = renderHook(useNotchLifecycle);
-
-			await act(async () => {
-				result.current.onNotchMessage(makeMessage());
-			});
-			await act(async () => {
-				timers.advance(5_000);
-			});
-			expect(result.current.phase).toBe('peek');
-
-			await act(async () => {
-				result.current.reopenFromHoverTarget();
-			});
-			expect(result.current.ui).toBe('open');
-			expect(result.current.unread).toBe(false);
-
-			await act(async () => {
-				result.current.scheduleHoverLeave();
-				timers.advance(150);
-			});
-			await act(async () => {
-				timers.advance(30_000);
-			});
-			expect(result.current.phase).toBe('retracted');
-			expect(result.current.unread).toBe(false);
-		});
-
-		it('never becomes true if the user opened a reply (click/reply interaction) before it retracted', async () => {
-			const { result } = renderHook(useNotchLifecycle);
-
-			await act(async () => {
-				result.current.onNotchMessage(makeMessage());
-			});
-
-			await act(async () => {
-				result.current.openReply(result.current.newest!);
-			});
-			await act(async () => {
-				result.current.closeReply();
-			});
-
-			await act(async () => {
-				timers.advance(35_000);
-			});
-			expect(result.current.phase).toBe('retracted');
-			expect(result.current.unread).toBe(false);
-		});
-
-		it('clears once hovered (reopened) after already retracted unread', async () => {
-			const { result } = renderHook(useNotchLifecycle);
-
-			await act(async () => {
-				result.current.onNotchMessage(makeMessage());
-			});
-			await act(async () => {
-				timers.advance(35_000);
-			});
-			expect(result.current.unread).toBe(true);
-
-			await act(async () => {
-				result.current.reopenFromHoverTarget();
-			});
-			expect(result.current.unread).toBe(false);
-		});
-
-		it('resets to unread for each new message, independent of the previous message being read', async () => {
-			const { result } = renderHook(useNotchLifecycle);
-
-			await act(async () => {
-				result.current.onNotchMessage(makeMessage({ text: 'first' }));
-			});
-			await act(async () => {
-				timers.advance(5_000);
-			});
-			await act(async () => {
-				result.current.reopenFromHoverTarget();
-			});
-			await act(async () => {
-				result.current.scheduleHoverLeave();
-				timers.advance(150);
-			});
-			await act(async () => {
-				timers.advance(30_000);
-			});
-			expect(result.current.unread).toBe(false);
-
-			await act(async () => {
-				result.current.onNotchMessage(makeMessage({ text: 'second' }));
-			});
-			expect(result.current.unread).toBe(false); // full phase, not retracted yet
-
-			await act(async () => {
-				timers.advance(35_000);
-			});
-			expect(result.current.phase).toBe('retracted');
-			expect(result.current.unread).toBe(true);
-		});
-	});
-
-	it('appendOwnMessage prepends history without resetting phase or reply', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'incoming', senderMemberId: 'them' }));
-		});
-		expect(result.current.phase).toBe('full');
-		const incomingId = result.current.newest?.id;
-		expect(incomingId).toBeTruthy();
-
-		await act(async () => {
-			result.current.openReply(result.current.newest!);
-			result.current.appendOwnMessage({
-				sender: 'Me',
-				senderMemberId: 'me',
-				text: 'my reply',
-				isDirect: false,
-				group: 'test-circle',
-				groupColor: '#3b82f6',
-				receivedAt: new Date().toISOString(),
-				silent: true,
-			});
-		});
-
-		expect(result.current.history[0]?.text).toBe('my reply');
-		expect(result.current.history[0]?.isOwn).toBe(true);
-		expect(result.current.newest?.id).toBe(incomingId);
-		expect(result.current.newest?.text).toBe('incoming');
-		expect(result.current.replyOpen).toBe(true);
-		expect(result.current.phase).toBe('full');
-	});
-
-	it('two messages in one tick: the older one, arriving last, does not become the fresh newest', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			timers.advance(20_000);
-			result.current.onNotchMessage(makeMessage({ text: 'newer', sentAt: iso(15_000), receivedAt: iso(10_000) }));
-			result.current.onNotchMessage(makeMessage({ text: 'older', sentAt: iso(5_000), receivedAt: iso(20_000) }));
-		});
-		expect(result.current.history.map((e) => e.text)).toEqual(['newer', 'older']);
-		expect(result.current.newest?.text).toBe('newer');
-		expect(result.current.phase).toBe('full');
-
-		await act(async () => {
-			timers.advance(50_000);
-		});
-		expect(result.current.newest?.text).toBe('older');
-		expect(result.current.phase).toBe('retracted');
-	});
-
 	it('orders an own DM echo by its sentAt among incoming messages', async () => {
 		const { result } = renderHook(useNotchLifecycle);
 
@@ -840,85 +467,6 @@ describe('useNotchLifecycle', () => {
 
 		expect(result.current.history.map((e) => e.text)).toEqual(['incoming', 'mine']);
 		expect(result.current.newest?.text).toBe('incoming');
-	});
-
-	it('seeds the phase from the receivedAt of the entry that becomes newest after the previous newest ages out', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			timers.advance(10_000);
-			result.current.onNotchMessage(makeMessage({ text: 'ahead', sentAt: iso(25_000) }));
-		});
-		await act(async () => {
-			timers.advance(20_000);
-			result.current.onNotchMessage(makeMessage({ text: 'behind', sentAt: iso(5_000) }));
-		});
-		expect(result.current.newest?.text).toBe('ahead');
-
-		await act(async () => {
-			timers.advance(40_000);
-		});
-
-		expect(result.current.newest?.text).toBe('behind');
-		expect(result.current.phase).toBe('retracted');
-	});
-
-	it('a late older message does not restart the phase of the current newest', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-		await act(async () => {
-			timers.advance(20_000);
-			result.current.onNotchMessage(makeMessage({ text: 'newer', sentAt: iso(20_000) }));
-		});
-		await act(async () => {
-			timers.advance(NOTCH_FULL_MS);
-		});
-		expect(result.current.phase).toBe('peek');
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'older', sentAt: iso(10_000) }));
-		});
-
-		expect(result.current.newest?.text).toBe('newer');
-		expect(result.current.phase).toBe('peek');
-	});
-
-	it('an incoming message keeps the reply open on its target', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'target', senderMemberId: 'them' }));
-		});
-		await act(async () => {
-			result.current.openReply(result.current.newest!);
-		});
-		const targetId = result.current.replyingTo;
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'incoming', senderMemberId: 'them' }));
-		});
-
-		expect(result.current.replyOpen).toBe(true);
-		expect(result.current.replyingTo).toBe(targetId);
-	});
-
-	it('runs full → peek → retracted for a genuinely new message using exported phase constants', async () => {
-		const { result } = renderHook(useNotchLifecycle);
-
-		await act(async () => {
-			result.current.onNotchMessage(makeMessage({ text: 'fresh' }));
-		});
-		expect(result.current.phase).toBe('full');
-
-		await act(async () => {
-			timers.advance(NOTCH_FULL_MS);
-		});
-		expect(result.current.phase).toBe('peek');
-
-		await act(async () => {
-			timers.advance(NOTCH_PEEK_MS);
-		});
-		expect(result.current.phase).toBe('retracted');
-		expect(NOTCH_FULL_MS + NOTCH_PEEK_MS).toBe(NOTCH_RETRACT_AT_MS);
 	});
 
 	it('appends a silent own DM message as an isOwn history entry without driving newest or phase', async () => {
@@ -1004,78 +552,128 @@ describe('useNotchLifecycle', () => {
 		expect(result.current.phase).toBe('full');
 	});
 
-	it('StrictMode double-invoke keeps a silent message in peek phase (never full)', async () => {
-		let latest!: ReturnType<typeof useNotchLifecycle>;
-		function Probe() {
-			latest = useNotchLifecycle();
-			return null;
-		}
-		const root = create(
-			React.createElement(React.StrictMode, null, React.createElement(Probe)),
-		);
-
-		await act(async () => {
-			latest.onNotchMessage(makeMessage({ text: 'quiet', silent: true }));
-		});
-		expect(latest.phase).toBe('peek');
-
-		await act(async () => {
-			timers.advance(NOTCH_PEEK_MS);
-		});
-		expect(latest.phase).toBe('retracted');
-
-		await act(async () => {
-			root.unmount();
-		});
+	it('clears timers on unmount', async () => {
+		const clearTimeoutSpy = spyOn(globalThis, 'clearTimeout');
+		const clearIntervalSpy = spyOn(globalThis, 'clearInterval');
+		const { result, unmount } = renderHook(useNotchLifecycle);
+		await receive(result);
+		const timeoutsBefore = clearTimeoutSpy.mock.calls.length;
+		const intervalsBefore = clearIntervalSpy.mock.calls.length;
+		await run(unmount);
+		expect(clearTimeoutSpy.mock.calls.length).toBeGreaterThan(timeoutsBefore);
+		expect(clearIntervalSpy.mock.calls.length).toBeGreaterThan(intervalsBefore);
 	});
 
-	it('copyText and onNotchReopen mark interacted so unread stays false, and writeText rejection is caught', async () => {
-		const originalClipboard = navigator.clipboard;
-		Object.defineProperty(navigator, 'clipboard', {
-			configurable: true,
-			value: {
-				writeText: () => Promise.reject(new Error('unfocused')),
-			},
+	it('cancels the empty signal when a message arrives during the 350ms window', async () => {
+		const { result } = renderHook(useNotchLifecycle);
+		await receive(result, { text: 'first' });
+		await advance(NOTCH_HISTORY_MS);
+		expect(result.current.history).toHaveLength(0);
+		const emptySpy = spyOn(electronApi, 'notchEmpty');
+
+		await advance(200);
+		await receive(result, { text: 'second' });
+		await advance(350);
+		expect(emptySpy).toHaveBeenCalledTimes(0);
+		expect(result.current.history[0]?.text).toBe('second');
+	});
+
+	it('a silent message enters history without opening the card', async () => {
+		const { result } = renderHook(useNotchLifecycle);
+		await receive(result, { silent: true });
+		expect(result.current.history).toHaveLength(1);
+		expect(result.current.phase).toBe('rest');
+		expect(result.current.unread).toBe(true);
+	});
+
+	it('StrictMode double-invoke neither duplicates timers nor opens a silent message', async () => {
+		const { result } = renderHookStrict(useNotchLifecycle);
+		await receive(result, { silent: true });
+		expect(result.current.phase).toBe('rest');
+		await receive(result, { text: 'strict' });
+		expect(result.current.phase).toBe('full');
+		await advance(SHOWN_MS);
+		expect(result.current.phase).toBe('rest');
+
+		const emptySpy = spyOn(electronApi, 'notchEmpty');
+		await advance(NOTCH_HISTORY_MS - SHOWN_MS);
+		expect(result.current.history).toHaveLength(0);
+		await advance(350);
+		expect(emptySpy).toHaveBeenCalledTimes(1);
+	});
+
+	it('an older message arriving late neither takes the top spot nor reopens the card', async () => {
+		const { result } = renderHook(useNotchLifecycle);
+		await advance(20_000);
+		await receive(result, { text: 'newer', sentAt: iso(20_000) });
+		await advance(SHOWN_MS);
+		await receive(result, { text: 'older', sentAt: iso(10_000) });
+		expect(result.current.history.map((entry) => entry.text)).toEqual(['newer', 'older']);
+		expect(result.current.newest?.text).toBe('newer');
+		expect(result.current.phase).toBe('rest');
+	});
+
+	it('the entry that moves up after the newest expires stays at rest', async () => {
+		const { result } = renderHook(useNotchLifecycle);
+		await advance(10_000);
+		await receive(result, { text: 'ahead', sentAt: iso(25_000) });
+		await advance(20_000);
+		await receive(result, { text: 'behind', sentAt: iso(5_000) });
+		expect(result.current.newest?.text).toBe('ahead');
+		await advance(40_000);
+		expect(result.current.newest?.text).toBe('behind');
+		expect(result.current.phase).toBe('rest');
+	});
+
+	describe('unread dot', () => {
+		it('appears once the card has closed without interaction', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result);
+			expect(result.current.unread).toBe(false);
+			await advance(SHOWN_MS);
+			expect(result.current.unread).toBe(true);
 		});
 
-		try {
-			let reopenCallback: (() => void) | null = null;
-			electronApi.onNotchReopen = (cb: () => void) => {
-				reopenCallback = cb;
-				return () => {};
-			};
+		it('never appears after a hover, and disappears with one', async () => {
 			const { result } = renderHook(useNotchLifecycle);
-			await act(async () => {
-				result.current.onNotchMessage(makeMessage({ text: 'copy me' }));
-			});
-			expect(result.current.phase).toBe('full');
-
-			await act(async () => {
-				result.current.copyText(result.current.newest!);
-				await Promise.resolve();
-			});
-
-			await act(async () => {
-				timers.advance(NOTCH_RETRACT_AT_MS);
-			});
-			expect(result.current.phase).toBe('retracted');
+			await receive(result);
+			await run(() => result.current.pointerEntered());
+			await run(() => result.current.pointerLeft());
+			await advance(NOTCH_AFTER_READ_MS);
 			expect(result.current.unread).toBe(false);
 
-			await act(async () => {
-				result.current.onNotchMessage(makeMessage({ text: 'reopen me' }));
-			});
-			await act(async () => {
-				reopenCallback?.();
-			});
-			await act(async () => {
-				timers.advance(NOTCH_RETRACT_AT_MS);
-			});
+			await receive(result, { text: 'second' });
+			await advance(SHOWN_MS);
+			expect(result.current.unread).toBe(true);
+			await run(() => result.current.pointerEntered());
 			expect(result.current.unread).toBe(false);
-		} finally {
-			Object.defineProperty(navigator, 'clipboard', {
-				configurable: true,
-				value: originalClipboard,
-			});
-		}
+		});
+
+		it('never appears after a reply', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result);
+			await run(() => result.current.openReply(result.current.newest!));
+			await run(() => result.current.closeReply());
+			await advance(SHOWN_MS);
+			expect(result.current.unread).toBe(false);
+		});
+
+		it('stays away for a message that arrived under the pointer', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result);
+			await run(() => result.current.pointerEntered());
+			await receive(result, { text: 'seen live' });
+			await run(() => result.current.pointerLeft());
+			await advance(NOTCH_AFTER_READ_MS);
+			expect(result.current.unread).toBe(false);
+		});
+
+		it('stays away for our own messages', async () => {
+			const { result } = renderHook(useNotchLifecycle);
+			await receive(result, { isOwn: true, silent: false });
+			await advance(SHOWN_MS);
+			expect(result.current.phase).toBe('rest');
+			expect(result.current.unread).toBe(false);
+		});
 	});
 });

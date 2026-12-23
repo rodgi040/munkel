@@ -1,159 +1,126 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import ImagePreviewOverlay, { fittedPreviewSize } from '../ImagePreviewOverlay';
+import type { IncomingImage } from '../../../shared/types';
+import ImagePreviewOverlay, { fittedPreviewSize, type ImagePreviewOverlayProps } from '../ImagePreviewOverlay';
+
+const image: IncomingImage = { id: 'img-1', thumb: 'THUMB', width: 200, height: 150, mime: 'image/avif' };
 
 describe('ImagePreviewOverlay', () => {
 	let tree: ReactTestRenderer | null = null;
 	const hadWindow = 'window' in globalThis;
 	const originalWindow = (globalThis as { window?: unknown }).window;
 	let resizeListeners: Array<() => void> = [];
-	let removedListeners: Array<() => void> = [];
+	let fakeWindow: { innerWidth: number; innerHeight: number };
 
 	beforeEach(() => {
 		resizeListeners = [];
-		removedListeners = [];
-		(globalThis as { window: unknown }).window = {
-			innerWidth: 1200,
-			innerHeight: 800,
-			addEventListener: (type: string, fn: () => void) => {
-				if (type === 'resize') resizeListeners.push(fn);
+		fakeWindow = Object.assign(
+			{ innerWidth: 1200, innerHeight: 800 },
+			{
+				addEventListener: (type: string, fn: () => void) => {
+					if (type === 'resize') resizeListeners.push(fn);
+				},
+				removeEventListener: (type: string, fn: () => void) => {
+					if (type === 'resize') resizeListeners = resizeListeners.filter((existing) => existing !== fn);
+				},
 			},
-			removeEventListener: (type: string, fn: () => void) => {
-				if (type === 'resize') {
-					removedListeners.push(fn);
-					resizeListeners = resizeListeners.filter((existing) => existing !== fn);
-				}
-			},
-		};
+		);
+		(globalThis as { window: unknown }).window = fakeWindow;
 	});
 
 	afterEach(() => {
-		if (tree) {
-			act(() => {
-				tree!.unmount();
-			});
-			tree = null;
-		}
-		if (hadWindow) {
-			(globalThis as { window: unknown }).window = originalWindow;
-		} else {
-			delete (globalThis as { window?: unknown }).window;
-		}
+		act(() => tree?.unmount());
+		tree = null;
+		if (hadWindow) (globalThis as { window: unknown }).window = originalWindow;
+		else delete (globalThis as { window?: unknown }).window;
 	});
 
-	it('fits large images within available bounds minus gutter and caps small images at 1x', () => {
-		expect(fittedPreviewSize({ width: 2000, height: 1000 }, { width: 1000, height: 800 }, 40)).toEqual({
-			width: 920,
-			height: 460,
+	function render(props: Partial<ImagePreviewOverlayProps> = {}) {
+		const element = <ImagePreviewOverlay mode="hover" image={image} full={undefined} {...props} />;
+		act(() => {
+			if (tree) tree.update(element);
+			else tree = create(element);
 		});
-		expect(fittedPreviewSize({ width: 120, height: 90 }, { width: 1000, height: 800 }, 40)).toEqual({
+		return tree!.root;
+	}
+
+	const has = (testId: string) => tree!.root.findAllByProps({ 'data-testid': testId }).length > 0;
+	const src = () => tree!.root.findByType('img').props.src;
+	const cardSize = () => tree!.root.findByProps({ className: 'image-preview-card' }).props.style;
+
+	it('fits large images into the window minus one margin and never enlarges small ones', () => {
+		expect(fittedPreviewSize({ width: 2000, height: 1000 }, { width: 1048, height: 800 })).toEqual({
+			width: 1000,
+			height: 500,
+		});
+		expect(fittedPreviewSize({ width: 120, height: 90 }, { width: 1000, height: 800 })).toEqual({
 			width: 120,
 			height: 90,
 		});
-		expect(fittedPreviewSize({ width: 400, height: 200 }, { width: 100, height: 100 }, 40)).toEqual({
+		expect(fittedPreviewSize({ width: 400, height: 200 }, { width: 60, height: 60 })).toEqual({
 			width: 80,
 			height: 40,
 		});
 	});
 
-	it('shows thumbnail avif and loading spinner while waiting for full image bytes', () => {
-		act(() => {
-			tree = create(
-				<ImagePreviewOverlay
-					previewImageID="img-1"
-					image={{ id: 'img-1', thumb: 'THUMB_B64', width: 200, height: 150 }}
-					fullDataBase64={null}
-					failed={false}
-					notchHeight={44}
-				/>,
-			);
-		});
-
-		const img = tree!.root.findByType('img');
-		expect(img.props.src).toBe('data:image/avif;base64,THUMB_B64');
-		expect(tree!.root.findByProps({ 'data-testid': 'image-preview-spinner' })).toBeTruthy();
+	it('uses the full window height, however tall the card is', () => {
+		render({ image: { ...image, width: 1000, height: 4000 } });
+		expect(cardSize()).toEqual({ width: 188, height: 752 });
 	});
 
-	it('uses image/gif data URI when fullDataBase64 is present with mime image/gif and image/avif otherwise', () => {
-		act(() => {
-			tree = create(
-				<ImagePreviewOverlay
-					previewImageID="gif-1"
-					image={{ id: 'gif-1', thumb: 'THUMB_GIF', width: 200, height: 150, mime: 'image/gif' }}
-					fullDataBase64="FULL_GIF_B64"
-					mime="image/gif"
-					failed={false}
-					notchHeight={44}
-				/>,
-			);
-		});
-
-		expect(tree!.root.findByType('img').props.src).toBe('data:image/gif;base64,FULL_GIF_B64');
-		expect(tree!.root.findAllByProps({ 'data-testid': 'image-preview-spinner' })).toHaveLength(0);
-
-		act(() => {
-			tree!.update(
-				<ImagePreviewOverlay
-					previewImageID="avif-1"
-					image={{ id: 'avif-1', thumb: 'THUMB_AVIF', width: 200, height: 150 }}
-					fullDataBase64="FULL_AVIF_B64"
-					failed={false}
-					notchHeight={44}
-				/>,
-			);
-		});
-
-		expect(tree!.root.findByType('img').props.src).toBe('data:image/avif;base64,FULL_AVIF_B64');
+	it('shows the thumbnail with a spinner while the full image is loading', () => {
+		render();
+		expect(src()).toBe('data:image/avif;base64,THUMB');
+		expect(has('image-preview-spinner')).toBe(true);
+		expect(has('image-preview-fail')).toBe(false);
 	});
 
-	it('renders the failure indicator when failed is true and full image data is absent', () => {
-		act(() => {
-			tree = create(
-				<ImagePreviewOverlay
-					previewImageID="bad-1"
-					image={{ id: 'bad-1', thumb: 'THUMB_BAD', width: 200, height: 150 }}
-					fullDataBase64={null}
-					failed={true}
-					notchHeight={44}
-				/>,
-			);
-		});
-
-		expect(tree!.root.findByProps({ 'data-testid': 'image-preview-fail' })).toBeTruthy();
-		expect(tree!.root.findAllByProps({ 'data-testid': 'image-preview-spinner' })).toHaveLength(0);
+	it('shows the full image with its own type once it is there', () => {
+		render({ full: { data: 'FULL_GIF', mime: 'image/gif' } });
+		expect(src()).toBe('data:image/gif;base64,FULL_GIF');
+		expect(has('image-preview-spinner')).toBe(false);
+		render({ full: { data: 'FULL_AVIF', mime: 'image/avif' } });
+		expect(src()).toBe('data:image/avif;base64,FULL_AVIF');
 	});
 
-	it('updates card size on window resize and removes the resize listener on unmount', () => {
-		act(() => {
-			tree = create(
-				<ImagePreviewOverlay
-					previewImageID="resize-1"
-					image={{ id: 'resize-1', thumb: 'THUMB', width: 2000, height: 1000 }}
-					fullDataBase64={null}
-					failed={false}
-					notchHeight={40}
-				/>,
-			);
-		});
+	it('keeps the thumbnail and says so when the full image failed', () => {
+		render({ full: null });
+		expect(src()).toBe('data:image/avif;base64,THUMB');
+		expect(has('image-preview-fail')).toBe(true);
+		expect(has('image-preview-spinner')).toBe(false);
+	});
 
-		expect(resizeListeners).toHaveLength(1);
-		const card = () => tree!.root.findByProps({ className: 'image-preview-card' });
-		expect(card().props.style).toEqual({ width: 1120, height: 560 });
+	it('is hidden from assistive technology on hover and a labelled dialog as a lightbox', () => {
+		const hover = render().findByProps({ 'data-testid': 'image-preview-overlay' });
+		expect(hover.props['aria-hidden']).toBe(true);
 
-		(globalThis as { window: { innerWidth: number; innerHeight: number } }).window.innerWidth = 600;
-		(globalThis as { window: { innerWidth: number; innerHeight: number } }).window.innerHeight = 400;
-		act(() => {
-			resizeListeners[0]!();
+		let closed = 0;
+		const lightbox = render({ mode: 'lightbox', onClose: () => { closed += 1; } }).findByProps({
+			'data-testid': 'image-lightbox-overlay',
 		});
-		expect(card().props.style).toEqual({ width: 520, height: 260 });
+		expect(lightbox.props.role).toBe('dialog');
+		expect(lightbox.props['aria-label']).toBeTruthy();
+		lightbox.props.onClick();
+		expect(closed).toBe(1);
+	});
 
-		const registered = resizeListeners[0]!;
-		act(() => {
-			tree!.unmount();
-		});
+	it('confirms a copy in words', () => {
+		render({ mode: 'lightbox', copied: true });
+		expect(has('image-preview-copied')).toBe(true);
+	});
+
+	it('follows a window resize and removes its listener on unmount', () => {
+		render({ image: { ...image, width: 2000, height: 1000 } });
+		expect(cardSize()).toEqual({ width: 1152, height: 576 });
+
+		fakeWindow.innerWidth = 648;
+		fakeWindow.innerHeight = 400;
+		act(() => resizeListeners[0]!());
+		expect(cardSize()).toEqual({ width: 600, height: 300 });
+
+		act(() => tree!.unmount());
 		tree = null;
-		expect(removedListeners).toEqual([registered]);
 		expect(resizeListeners).toHaveLength(0);
 	});
 });

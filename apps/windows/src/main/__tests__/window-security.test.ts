@@ -223,6 +223,7 @@ describe('BrowserWindow webPreferences hardening', () => {
 			({
 				setContentProtection: () => {},
 				setPosition: () => {},
+				setIgnoreMouseEvents: () => {},
 				loadURL: () => {},
 				on: () => {},
 				isDestroyed: () => false,

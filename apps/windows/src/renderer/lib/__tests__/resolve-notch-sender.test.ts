@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { resolveNotchRecipient, resolveNotchSender } from '../resolve-notch-sender';
+import { resolveNotchAvatar, resolveNotchRecipient, resolveNotchSender } from '../resolve-notch-sender';
 import type { NotchHistoryEntry } from '../useNotchLifecycle';
 
 function makeEntry(overrides: Partial<NotchHistoryEntry> = {}): NotchHistoryEntry {
@@ -79,5 +79,45 @@ describe('resolveNotchRecipient (#123)', () => {
 
 	it('returns undefined for an entry without a recipient (broadcast)', () => {
 		expect(resolveNotchRecipient(makeEntry({ isOwn: true }), circles)).toBeUndefined();
+	});
+});
+
+describe('resolveNotchAvatar', () => {
+	const circles = [
+		{
+			code: 'blue-table-42',
+			groupId: 'g',
+			isConnected: true,
+			relayUrl: 'ws://127.0.0.1:1',
+			members: [
+				{
+					memberId: 'peer',
+					displayName: 'Bob',
+					joinedAt: '2026-01-01T00:00:00.000Z',
+					avatar: 'BOB_AVATAR',
+					avatarURL: 'https://example.com/bob.png',
+				},
+			],
+		},
+	];
+
+	it('takes the picture of the sender from the channel of the message', () => {
+		expect(resolveNotchAvatar(makeEntry({ senderMemberId: 'peer' }), circles)).toEqual({
+			imageBase64: 'BOB_AVATAR',
+			imageURL: 'https://example.com/bob.png',
+		});
+		expect(resolveNotchAvatar(makeEntry({ senderMemberId: 'peer', group: 'other' }), circles)).toEqual({});
+	});
+
+	it('uses the own picture for own messages', () => {
+		const identity = { memberId: 'me', avatar: 'MY_AVATAR' };
+		expect(resolveNotchAvatar(makeEntry({ senderMemberId: 'me' }), circles, identity)).toEqual({
+			imageBase64: 'MY_AVATAR',
+		});
+	});
+
+	it('has no picture for an unknown sender', () => {
+		expect(resolveNotchAvatar(makeEntry({ senderMemberId: undefined }), circles)).toEqual({});
+		expect(resolveNotchAvatar(makeEntry({ senderMemberId: 'gone' }), circles)).toEqual({});
 	});
 });

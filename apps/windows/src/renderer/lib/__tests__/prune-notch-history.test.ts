@@ -25,6 +25,13 @@ describe('pruneNotchHistory', () => {
 		]);
 	});
 
+	it('keeps the entry that is being answered, however old it is', () => {
+		const answered = { receivedAt: '2026-07-02T11:50:00.000Z', id: 'answered' };
+		const expired = { receivedAt: '2026-07-02T11:50:00.000Z', id: 'expired' };
+		expect(pruneNotchHistory([answered, expired], now, 60_000, 'answered')).toEqual([answered]);
+		expect(pruneNotchHistory([answered, expired], now, 60_000, null)).toEqual([]);
+	});
+
 	it('supports a custom window override', () => {
 		const items = [
 			{ receivedAt: '2026-07-02T12:00:31.000Z', id: 'kept' },

@@ -238,9 +238,9 @@ export default function NotchWidget() {
 	}, [previewMode]);
 
 	/**
-	 * Enlarging the window for a preview makes Chromium report mouse-leaves
-	 * although the pointer never moved. Those are ignored; the next real
-	 * movement settles where the pointer is.
+	 * Resizing the window for a preview makes Chromium report enters and leaves
+	 * although the pointer never moved, and acting on them would flap the
+	 * preview open and shut. Only real movement counts.
 	 */
 	const lastPointer = useRef<{ x: number; y: number } | null>(null);
 	const pointerStoodStill = (e: MouseEvent) =>
@@ -254,14 +254,18 @@ export default function NotchWidget() {
 	}
 
 	function trackPointer(e: MouseEvent) {
+		if (previewMode !== 'off' && pointerStoodStill(e)) return;
 		lastPointer.current = { x: e.screenX, y: e.screenY };
 		const target = e.target as Element;
-		if (pointerInside && !widgetRef.current?.contains(target)) {
+		if (pointerInside && widgetRef.current && !widgetRef.current.contains(target)) {
 			leaveNotch();
 			return;
 		}
-		const overImage = target.closest?.('[data-image-id]')?.getAttribute('data-image-id');
-		if (previewImageID && overImage !== previewImageID) endPreview(previewImageID);
+		const overImage = target.closest('[data-image-id]')?.getAttribute('data-image-id') ?? null;
+		if (overImage !== hoveredImageID) {
+			if (overImage && !replyOpen && !lightboxId) requestPreview(overImage);
+			else if (hoveredImageID) endPreview(hoveredImageID);
+		}
 		const now = Date.now();
 		if (hoverCopyArmed && now - lastHoverCopyPing.current >= HOVER_COPY_PING_THROTTLE_MS) {
 			lastHoverCopyPing.current = now;
@@ -285,13 +289,6 @@ export default function NotchWidget() {
 
 	const imageHandlers = {
 		fullImages,
-		onHover: (imageId: string) => {
-			if (!replyOpen && !lightboxId) requestPreview(imageId);
-		},
-		onHoverEnd: (imageId: string, e: MouseEvent) => {
-			if (previewImageID === imageId && pointerStoodStill(e)) return;
-			endPreview(imageId);
-		},
 		onOpen: (group: string, image: IncomingImage) => {
 			if (fullImages.get(image.id) === null) retry(group, image);
 			clearPreview();

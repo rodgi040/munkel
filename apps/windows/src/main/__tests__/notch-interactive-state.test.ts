@@ -1,86 +1,64 @@
-import { describe, expect, it, beforeEach } from 'bun:test';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import type { NotchPreviewMode } from '../../shared/types';
 import {
+	resetNotchInteractiveState,
 	setNotchInteractive,
-	setPreviewActive,
+	setPreviewMode,
 	syncNotchMouseInteractiveState,
 } from '../notch-interactive-state';
 
-function mockNotchWindow(initial: { ignore?: boolean; destroyed?: boolean } = {}) {
-	const calls: Array<[string, ...unknown[]]> = [];
-	let ignoreMouseEvents = initial.ignore ?? true;
-	return {
-		calls,
-		isDestroyed: () => initial.destroyed ?? false,
-		setIgnoreMouseEvents: (value: boolean, opts?: { forward: boolean }) => {
-			ignoreMouseEvents = value;
-			calls.push(['setIgnoreMouseEvents', value, opts]);
-		},
-		isIgnoreMouseEvents: () => ignoreMouseEvents,
-	};
+function mockNotchWindow(options: { destroyed?: boolean } = {}) {
+	const calls: unknown[][] = [];
+	const win = {
+		isDestroyed: () => options.destroyed ?? false,
+		setIgnoreMouseEvents: (...args: unknown[]) => calls.push(args),
+	} as unknown as Electron.BrowserWindow;
+	return { win, calls };
 }
 
 describe('notch-interactive-state', () => {
-	beforeEach(() => {
-		setNotchInteractive(false);
-		setPreviewActive(false);
+	beforeEach(resetNotchInteractiveState);
+
+	const cases: Array<{ mode: NotchPreviewMode; interactive: boolean; ignore: boolean }> = [
+		{ mode: 'off', interactive: false, ignore: true },
+		{ mode: 'off', interactive: true, ignore: false },
+		{ mode: 'hover', interactive: false, ignore: true },
+		{ mode: 'hover', interactive: true, ignore: false },
+		{ mode: 'lightbox', interactive: false, ignore: false },
+		{ mode: 'lightbox', interactive: true, ignore: false },
+	];
+
+	it.each(cases)('preview $mode, pointer on the shape $interactive: click-through $ignore', (entry) => {
+		const { win, calls } = mockNotchWindow();
+		setPreviewMode(entry.mode);
+		setNotchInteractive(entry.interactive);
+		syncNotchMouseInteractiveState(win);
+		expect(calls).toEqual([[entry.ignore, { forward: true }]]);
 	});
 
-	it('enables click-through when neither interactive nor preview-active', () => {
-		const win = mockNotchWindow();
-		syncNotchMouseInteractiveState(win as unknown as Electron.BrowserWindow);
-		expect(win.calls).toContainEqual(['setIgnoreMouseEvents', true, { forward: true }]);
+	it('returns to click-through after the lightbox closes and the pointer is gone', () => {
+		const { win, calls } = mockNotchWindow();
+		setPreviewMode('lightbox');
+		syncNotchMouseInteractiveState(win);
+		setPreviewMode('off');
+		syncNotchMouseInteractiveState(win);
+		expect(calls.map(([ignore]) => ignore)).toEqual([false, true]);
 	});
 
-	it('keeps the window hittable while the user is interacting with the notch', () => {
-		const win = mockNotchWindow();
+	it('stays hittable when a preview ends while the pointer is still on the shape', () => {
+		const { win, calls } = mockNotchWindow();
 		setNotchInteractive(true);
-		syncNotchMouseInteractiveState(win as unknown as Electron.BrowserWindow);
-		expect(win.calls).toContainEqual(['setIgnoreMouseEvents', false, { forward: true }]);
+		setPreviewMode('lightbox');
+		syncNotchMouseInteractiveState(win);
+		setPreviewMode('off');
+		syncNotchMouseInteractiveState(win);
+		expect(calls.map(([ignore]) => ignore)).toEqual([false, false]);
 	});
 
-	it('keeps the window hittable while a preview overlay is active, even if interactive is false', () => {
-		const win = mockNotchWindow();
-		setNotchInteractive(false);
-		setPreviewActive(true);
-		syncNotchMouseInteractiveState(win as unknown as Electron.BrowserWindow);
-		expect(win.calls).toContainEqual(['setIgnoreMouseEvents', false, { forward: true }]);
-	});
-
-	it('resyncs to click-through after the preview ends and interaction stops', () => {
-		const win = mockNotchWindow();
-		setNotchInteractive(true);
-		setPreviewActive(true);
-		syncNotchMouseInteractiveState(win as unknown as Electron.BrowserWindow);
-		expect(win.isIgnoreMouseEvents()).toBe(false);
-
-		setPreviewActive(false);
-		setNotchInteractive(false);
-		syncNotchMouseInteractiveState(win as unknown as Electron.BrowserWindow);
-
-		expect(win.isIgnoreMouseEvents()).toBe(true);
-	});
-
-	it('keeps the window hittable when a preview ends while the user is still interacting', () => {
-		const win = mockNotchWindow();
-		setNotchInteractive(true);
-		setPreviewActive(true);
-		syncNotchMouseInteractiveState(win as unknown as Electron.BrowserWindow);
-		expect(win.isIgnoreMouseEvents()).toBe(false);
-
-		setPreviewActive(false);
-		syncNotchMouseInteractiveState(win as unknown as Electron.BrowserWindow);
-
-		expect(win.isIgnoreMouseEvents()).toBe(false);
-		expect(win.calls.at(-1)).toEqual(['setIgnoreMouseEvents', false, { forward: true }]);
-	});
-
-	it('is a no-op when the window is null', () => {
+	it('is a no-op when the window is null or destroyed', () => {
+		const { win, calls } = mockNotchWindow({ destroyed: true });
 		expect(() => syncNotchMouseInteractiveState(null)).not.toThrow();
-	});
-
-	it('is a no-op when the window is destroyed', () => {
-		const win = mockNotchWindow({ destroyed: true });
-		expect(() => syncNotchMouseInteractiveState(win as unknown as Electron.BrowserWindow)).not.toThrow();
-		expect(win.calls).toHaveLength(0);
+		expect(() => syncNotchMouseInteractiveState(win)).not.toThrow();
+		expect(calls).toHaveLength(0);
 	});
 });

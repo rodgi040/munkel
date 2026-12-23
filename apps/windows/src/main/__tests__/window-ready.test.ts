@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import type { BrowserWindow } from 'electron';
-import { whenWindowReady } from '../window-ready';
+import { createRendererReadyGate, whenWindowReady } from '../window-ready';
 
 function fakeWindow(options?: { loading?: boolean; destroyed?: boolean }) {
 	const webContents = new EventEmitter() as EventEmitter & { isLoading: () => boolean };
@@ -135,5 +135,50 @@ describe('whenWindowReady', () => {
 		expect(fake.webContents.listenerCount('did-finish-load')).toBe(0);
 		expect(fake.webContents.listenerCount('did-fail-load')).toBe(0);
 		expect(fake.webContents.listenerCount('destroyed')).toBe(0);
+	});
+});
+
+describe('createRendererReadyGate', () => {
+	it('holds work back after the page has loaded until the renderer says it is listening', () => {
+		const fake = fakeWindow({ loading: true });
+		const gate = createRendererReadyGate();
+		const ran: string[] = [];
+		gate.whenReady(fake.win, () => ran.push('first'));
+		gate.whenReady(fake.win, () => ran.push('second'));
+
+		fake.setLoading(false);
+		fake.webContents.emit('did-finish-load');
+		expect(ran).toEqual([]);
+
+		gate.markReady(fake.win);
+		expect(ran).toEqual(['first', 'second']);
+
+		gate.whenReady(fake.win, () => ran.push('third'));
+		expect(ran).toEqual(['first', 'second', 'third']);
+	});
+
+	it('waits again for a window that replaces a crashed one', () => {
+		const gate = createRendererReadyGate();
+		gate.markReady(fakeWindow().win);
+		const replacement = fakeWindow();
+		let ran = 0;
+		gate.whenReady(replacement.win, () => {
+			ran += 1;
+		});
+		expect(ran).toBe(0);
+		gate.markReady(replacement.win);
+		expect(ran).toBe(1);
+	});
+
+	it('ignores missing and destroyed windows', () => {
+		const gate = createRendererReadyGate();
+		const fake = fakeWindow({ destroyed: true });
+		let ran = 0;
+		gate.whenReady(fake.win, () => {
+			ran += 1;
+		});
+		gate.markReady(null);
+		gate.markReady(fake.win);
+		expect(ran).toBe(0);
 	});
 });
