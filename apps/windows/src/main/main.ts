@@ -30,6 +30,7 @@ import {
 import { registerPaletteHotkey, rebindPaletteHotkey } from './palette-hotkey';
 import { IdentityStore } from './identity-store';
 import { createSafeStorageCodec } from './safe-storage-codec';
+import { createImagePreview } from './image-preview';
 import { applyLaunchAtLogin, setLaunchAtLoginPreference } from './login-item';
 import { applyContentProtection } from './content-protection';
 import { deriveGroupKeys } from '@munkel/shared-wire/crypto';
@@ -94,6 +95,7 @@ let activePresenceMonitor: PresenceMonitor | null = null;
 let disposeDisplayListeners: (() => void) | null = null;
 let currentPaletteHotkey: string | null = null;
 let githubLoginActive = false;
+let fileDialogOpen = false;
 const isDev = !app.isPackaged;
 const allowFakeInjector = process.env.NODE_ENV === 'development' && !app.isPackaged;
 
@@ -115,6 +117,7 @@ function makeMenuWindow(): BrowserWindow {
 		isDismissSuppressed: () =>
 			isDismissSuppressed({
 				githubLoginActive,
+				fileDialogOpen,
 				devToolsOpen: menuWindow?.webContents.isDevToolsOpened() ?? false,
 				isDev,
 			}),
@@ -276,6 +279,7 @@ app.whenReady().then(async () => {
 	);
 	activeAppState = appState;
 	const repositionWindowsForDisplay = () => {
+		sendToWindow(menuWindow, PUSH_CHANNELS.DISPLAYS_CHANGED);
 		const preferredDisplayId = appState.getPreferredDisplayId();
 		if (notchWindow && !notchWindow.isDestroyed()) {
 			repositionNotchWindow(notchWindow, preferredDisplayId, notchWindowDeps);
@@ -328,7 +332,18 @@ app.whenReady().then(async () => {
 		},
 		ipcMain,
 		app,
-		dialog,
+		dialog: {
+			showOpenDialog: async (owner, options) => {
+				fileDialogOpen = true;
+				try {
+					return await (owner ? dialog.showOpenDialog(owner, options) : dialog.showOpenDialog(options));
+				} finally {
+					fileDialogOpen = false;
+					if (owner && !owner.isDestroyed()) owner.focus();
+				}
+			},
+		},
+		createImagePreview,
 		clipboard: {
 			readImage: async () => {
 				try {
@@ -401,10 +416,7 @@ app.whenReady().then(async () => {
 			updateService?.setAutoCheckEnabled(enabled);
 			return true;
 		},
-		getLastPaletteTarget: () => {
-			const state = identityStore.load();
-			return { channel: state.lastPaletteChannel, member: state.lastPaletteMember };
-		},
+		getLastPaletteTarget: () => identityStore.getLastPaletteTarget(),
 		setLastPaletteTarget: (target) => identityStore.setLastPaletteTarget(target),
 		getPaletteHotkey: () => currentPaletteHotkey,
 		setPaletteHotkey: (accelerator) => {

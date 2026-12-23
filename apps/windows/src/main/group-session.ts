@@ -335,7 +335,7 @@ export class GroupSession {
 		const wireOk = this.send({ type: 'send', payload: sealed, to });
 		return wireOk
 			? { ok: true }
-			: { ok: false, error: 'Circle offline — message not sent.' };
+			: { ok: false, error: 'Channel offline — message not sent.' };
 	}
 
 	toState(): CircleState {

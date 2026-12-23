@@ -36,7 +36,7 @@ function trackingIdentityStore(overrides?: Partial<PersistedState>): {
 		allowInScreenshots: false,
 		showOwnNotchMessages: true,
 		preferredDisplayId: null,
-		lastPaletteChannel: null,
+		lastPaletteChannelTag: null,
 		lastPaletteMember: null,
 		...overrides,
 	};

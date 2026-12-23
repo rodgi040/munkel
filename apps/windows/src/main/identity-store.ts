@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { normalizeCircleCode } from '../core';
-import type { PresenceStatus } from '../shared/types';
+import type { LastPaletteTarget, PresenceStatus } from '../shared/types';
 import { DEFAULT_PALETTE_HOTKEY, isValidAccelerator } from '../shared/accelerator';
 
 export interface PersistedCircle {
@@ -28,7 +28,8 @@ export interface PersistedState {
 	allowInScreenshots: boolean;
 	showOwnNotchMessages: boolean;
 	preferredDisplayId: number | null;
-	lastPaletteChannel: string | null;
+	/** `codeTag` of the channel last picked in quick send — never its code. */
+	lastPaletteChannelTag: string | null;
 	lastPaletteMember: string | null;
 }
 
@@ -70,7 +71,7 @@ function defaultState(): PersistedState {
 		allowInScreenshots: false,
 		showOwnNotchMessages: true,
 		preferredDisplayId: null,
-		lastPaletteChannel: null,
+		lastPaletteChannelTag: null,
 		lastPaletteMember: null,
 	};
 }
@@ -304,11 +305,19 @@ export class IdentityStore {
 		}
 		const prevVersion = typeof parsedObj.version === 'number' ? parsedObj.version : 0;
 		const hadLegacyDevEcho = 'devEchoBroadcasts' in parsedObj;
+		const hadPlainPaletteChannel = 'lastPaletteChannel' in parsedObj;
+		if (hadPlainPaletteChannel) {
+			const legacy = tryNormalizeCircleCode(String(parsedObj.lastPaletteChannel ?? ''));
+			const match = legacy ? migrated.circles.find((c) => tryNormalizeCircleCode(c.code) === legacy) : undefined;
+			migrated.lastPaletteChannelTag = match?.codeTag ?? null;
+			if (!match) migrated.lastPaletteMember = null;
+		}
 		if (
 			prevVersion < 4 ||
 			!hadLocalSalt ||
 			(hadPlainLocalSalt && this.codec?.isAvailable()) ||
 			hadLegacyDevEcho ||
+			hadPlainPaletteChannel ||
 			decoded.missingCodeTag ||
 			(decoded.hasPlain && this.codec?.isAvailable())
 		) {
@@ -331,6 +340,7 @@ export class IdentityStore {
 			: generateLocalSalt();
 		const sanitized = { ...state } as Record<string, unknown>;
 		delete sanitized.devEchoBroadcasts;
+		delete sanitized.lastPaletteChannel;
 		delete sanitized.localSaltEnc;
 		let localSaltEnc: string | null = this.retainedLocalSaltEnc;
 		if (!localSaltEnc && this.codec?.isAvailable()) {
@@ -386,8 +396,6 @@ export class IdentityStore {
 				| 'allowInScreenshots'
 				| 'showOwnNotchMessages'
 				| 'preferredDisplayId'
-				| 'lastPaletteChannel'
-				| 'lastPaletteMember'
 			>
 		>,
 	): void {
@@ -426,15 +434,27 @@ export class IdentityStore {
 			(c) => c.code !== code && tryNormalizeCircleCode(c.code) !== normalized && c.codeTag !== codeTag,
 		);
 		this.retained = this.retained.filter((entry) => entry.codeTag !== codeTag);
+		if (state.lastPaletteChannelTag === codeTag) {
+			state.lastPaletteChannelTag = null;
+			state.lastPaletteMember = null;
+		}
 		this.save(state);
+	}
+
+	getLastPaletteTarget(): LastPaletteTarget {
+		const state = this.load();
+		const channel = state.circles.find((c) => c.codeTag === state.lastPaletteChannelTag)?.code ?? null;
+		return { channel, member: channel === null ? null : state.lastPaletteMember };
 	}
 
 	setLastPaletteTarget(target: unknown): void {
 		const record = target && typeof target === 'object' ? (target as Record<string, unknown>) : {};
-		this.patch({
-			lastPaletteChannel: paletteId(record.channel),
-			lastPaletteMember: paletteId(record.member),
-		});
+		const state = this.load();
+		const code = tryNormalizeCircleCode(String(record.channel ?? ''));
+		const circle = code ? state.circles.find((c) => tryNormalizeCircleCode(c.code) === code) : undefined;
+		state.lastPaletteChannelTag = circle?.codeTag ?? null;
+		state.lastPaletteMember = circle ? paletteId(record.member) : null;
+		this.save(state);
 	}
 
 	private migrate(parsed: unknown): PersistedState {
@@ -445,6 +465,7 @@ export class IdentityStore {
 		const raw = parsed as Record<string, unknown>;
 		const draft = { ...defaultState(), ...raw } as Record<string, unknown>;
 		delete draft.devEchoBroadcasts;
+		delete draft.lastPaletteChannel;
 		delete draft.localSaltEnc;
 
 		if (typeof draft.memberId !== 'string' || draft.memberId.length === 0) {
@@ -483,8 +504,8 @@ export class IdentityStore {
 		) {
 			draft.preferredDisplayId = null;
 		}
-		if (typeof draft.lastPaletteChannel !== 'string' || draft.lastPaletteChannel.length === 0) {
-			draft.lastPaletteChannel = null;
+		if (typeof draft.lastPaletteChannelTag !== 'string' || draft.lastPaletteChannelTag.length === 0) {
+			draft.lastPaletteChannelTag = null;
 		}
 		if (typeof draft.lastPaletteMember !== 'string' || draft.lastPaletteMember.length === 0) {
 			draft.lastPaletteMember = null;

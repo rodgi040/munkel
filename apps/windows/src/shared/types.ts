@@ -11,6 +11,12 @@ export interface DisplayInfo {
 	isPrimary: boolean;
 }
 
+/** Screen corner the menu panel hugs, following the taskbar. */
+export interface MenuAnchor {
+	vertical: 'top' | 'bottom';
+	horizontal: 'left' | 'right';
+}
+
 export interface LastPaletteTarget {
 	channel: string | null;
 	member: string | null;
@@ -92,6 +98,8 @@ export interface IpcApi {
 	hideWindow: () => Promise<void>;
 	showPalette: () => Promise<void>;
 	quitApp: () => Promise<void>;
+	onMenuShow: (callback: (anchor: MenuAnchor) => void) => () => void;
+	onDisplaysChanged: (callback: () => void) => () => void;
 	onPaletteShow: (callback: () => void) => () => void;
 	onPaletteHide: (callback: () => void) => () => void;
 	getLastPaletteTarget: () => Promise<LastPaletteTarget>;
@@ -110,6 +118,7 @@ export interface IpcApi {
 	githubLogout: () => Promise<void>;
 
 	selectImages: () => Promise<string[] | undefined>;
+	getImagePreview: (filePath: string) => Promise<string | null>;
 	saveClipboardImage: () => Promise<string | null>;
 	discardClipboardImage: (filePath: string) => Promise<boolean>;
 

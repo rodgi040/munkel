@@ -92,7 +92,8 @@ describe('AppState.restoreCircles', () => {
 		const failureLog = errorLogs.find((args) => args[0] === '[session] restoreCircle failed');
 		expect(failureLog).toBeDefined();
 		const payload = JSON.parse(String(failureLog![1]));
-		expect(payload.code).toBe(`${normalizeCircleCode(FAIL_CODE).slice(0, 4)}…`);
+		expect(payload.index).toBe(1);
+		expect(payload).not.toHaveProperty('code');
 		expect(payload.error).toBe('injected failure');
 		expect(JSON.stringify(errorLogs)).not.toContain(normalizeCircleCode(FAIL_CODE));
 	});

@@ -4,6 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { getWindowUrl } from './window-url';
 import { hardenWindowNavigation } from './window-security';
 import { shouldReopenMenu } from './menu-dismiss';
+import { getMenuAnchor, getMenuBounds, MENU_WINDOW_HEIGHT, MENU_WINDOW_WIDTH } from './menu-placement';
+import { whenWindowReady } from './window-ready';
+import { PUSH_CHANNELS } from '../shared/ipc-channels';
 import { debugMenu } from './logger';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -13,8 +16,8 @@ let lastHideWasBlur = false;
 
 export function createMenuWindow(opts: { isDismissSuppressed?: () => boolean } = {}): BrowserWindow {
 	const win = new BrowserWindow({
-		width: 320,
-		height: 520,
+		width: MENU_WINDOW_WIDTH,
+		height: MENU_WINDOW_HEIGHT,
 		show: false,
 		frame: false,
 		resizable: false,
@@ -22,8 +25,9 @@ export function createMenuWindow(opts: { isDismissSuppressed?: () => boolean } =
 		alwaysOnTop: true,
 		transparent: true,
 		backgroundColor: '#00000000',
-		hasShadow: true,
-		thickFrame: true,
+		// The panel is smaller than the window, so it draws its own shadow.
+		hasShadow: false,
+		thickFrame: false,
 		webPreferences: {
 			preload: path.join(__dirname, 'preload.cjs'),
 			contextIsolation: true,
@@ -82,28 +86,22 @@ export function toggleMenuWindow(win: BrowserWindow | null): void {
 	}
 }
 
-function positionMenuWindow(win: BrowserWindow): void {
+function placeMenuWindow(win: BrowserWindow): void {
 	const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-	const { width: workWidth, height: workHeight, x: workX, y: workY } = display.workArea;
-
-	const margin = 16;
-	const winWidth = 320;
-	const winHeight = 520;
-	const x = Math.max(workX, workX + workWidth - winWidth - margin);
-	const y = Math.max(workY, workY + workHeight - winHeight - margin);
-	win.setPosition(x, y);
+	win.setResizable(true);
+	win.setBounds(getMenuBounds(display));
+	win.setResizable(false);
+	win.webContents.send(PUSH_CHANNELS.MENU_SHOW, getMenuAnchor(display));
 }
 
 export function showMenuWindow(win: BrowserWindow | null): void {
 	if (!win) return;
 	debugMenu('showMenuWindow: showing and focusing');
 	lastHideWasBlur = false;
-	if (win.isMinimized()) {
-		win.restore();
-	}
-
-	positionMenuWindow(win);
-
-	win.show();
-	win.focus();
+	whenWindowReady(win, () => {
+		if (win.isMinimized()) win.restore();
+		placeMenuWindow(win);
+		win.show();
+		win.focus();
+	});
 }

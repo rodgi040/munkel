@@ -65,6 +65,20 @@ describe('IdentityStore circle code encryption at rest', () => {
 		expect(loaded.circles[0]?.relayUrl).toBe('wss://relay.example');
 	});
 
+	it('never writes the remembered quick-send channel in plaintext, including after a legacy file', () => {
+		const store = new IdentityStore(dir, fakeCodec());
+		store.addCircle(CODE_A, 'wss://relay.example');
+		store.setLastPaletteTarget({ channel: CODE_A, member: 'bob-uuid' });
+		expect(fs.readFileSync(file, 'utf8')).not.toContain(CODE_A);
+
+		const legacy = JSON.parse(fs.readFileSync(file, 'utf8'));
+		delete legacy.lastPaletteChannelTag;
+		fs.writeFileSync(file, JSON.stringify({ ...legacy, lastPaletteChannel: CODE_A }));
+		const reloaded = new IdentityStore(dir, fakeCodec());
+		expect(reloaded.getLastPaletteTarget()).toEqual({ channel: CODE_A, member: 'bob-uuid' });
+		expect(fs.readFileSync(file, 'utf8')).not.toContain(CODE_A);
+	});
+
 	it('migrates a plaintext v2 file to encrypted without losing circles', () => {
 		fs.writeFileSync(
 			file,

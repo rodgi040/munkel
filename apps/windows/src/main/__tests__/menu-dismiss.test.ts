@@ -20,7 +20,7 @@ describe('isGitHubLoginActive', () => {
 });
 
 describe('isDismissSuppressed', () => {
-	const base = { githubLoginActive: false, devToolsOpen: false, isDev: false };
+	const base = { githubLoginActive: false, fileDialogOpen: false, devToolsOpen: false, isDev: false };
 
 	it('does not suppress by default', () => {
 		expect(isDismissSuppressed(base)).toBe(false);
@@ -28,6 +28,10 @@ describe('isDismissSuppressed', () => {
 
 	it('suppresses while a GitHub login is active', () => {
 		expect(isDismissSuppressed({ ...base, githubLoginActive: true })).toBe(true);
+	});
+
+	it('suppresses while a file dialog is open', () => {
+		expect(isDismissSuppressed({ ...base, fileDialogOpen: true })).toBe(true);
 	});
 
 	it('suppresses for DevTools only in development', () => {

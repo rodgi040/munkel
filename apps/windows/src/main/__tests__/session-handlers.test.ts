@@ -17,10 +17,11 @@ afterEach(() => {
 	}
 });
 
-function createHarness(options?: { clipboardImage?: NativeImage }) {
+function createHarness(options?: { clipboardImage?: NativeImage; pickedFiles?: string[] }) {
 	const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
 	const willQuitListeners: Array<() => void> = [];
 	const createdTempDirs = new Set<string>();
+	const dialogOwners: Array<BrowserWindow | null> = [];
 	const calls = {
 		joinCircle: [] as Array<{ code: string; relayUrl?: string }>,
 		leaveCircle: [] as string[],
@@ -33,10 +34,10 @@ function createHarness(options?: { clipboardImage?: NativeImage }) {
 		logoutGitHub: 0,
 	};
 
-	const menuSender = { id: 'menu-wc' } as unknown as WebContents;
-	const paletteSender = { id: 'palette-wc' } as unknown as WebContents;
-	const notchSender = { id: 'notch-wc' } as unknown as WebContents;
-	const foreignSender = { id: 'foreign-wc' } as unknown as WebContents;
+	const menuSender = { id: 'menu-wc', mainFrame: {} } as unknown as WebContents;
+	const paletteSender = { id: 'palette-wc', mainFrame: {} } as unknown as WebContents;
+	const notchSender = { id: 'notch-wc', mainFrame: {} } as unknown as WebContents;
+	const foreignSender = { id: 'foreign-wc', mainFrame: {} } as unknown as WebContents;
 
 	const menuWindow = { id: 'menu-win' } as unknown as BrowserWindow;
 	const paletteWindow = { id: 'palette-win' } as unknown as BrowserWindow;
@@ -122,8 +123,12 @@ function createHarness(options?: { clipboardImage?: NativeImage }) {
 			},
 		},
 		dialog: {
-			showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+			showOpenDialog: async (owner) => {
+				dialogOwners.push(owner);
+				return { canceled: !options?.pickedFiles, filePaths: options?.pickedFiles ?? [] };
+			},
 		},
+		createImagePreview: async (filePath) => `preview:${filePath}`,
 		clipboard: {
 			readImage: () => options?.clipboardImage ?? defaultClipboardImage,
 		},
@@ -141,7 +146,7 @@ function createHarness(options?: { clipboardImage?: NativeImage }) {
 	const invoke = async (channel: string, sender: WebContents, ...args: unknown[]) => {
 		const handler = handlers.get(channel);
 		if (!handler) throw new Error(`Missing handler for ${channel}`);
-		const result = await handler({ sender } as IpcMainInvokeEvent, ...args);
+		const result = await handler({ sender, senderFrame: sender.mainFrame } as IpcMainInvokeEvent, ...args);
 		if (channel === IPC_CHANNELS.SAVE_CLIPBOARD_IMAGE && typeof result === 'string') {
 			createdTempDirs.add(path.dirname(result));
 		}
@@ -150,6 +155,7 @@ function createHarness(options?: { clipboardImage?: NativeImage }) {
 
 	return {
 		calls,
+		dialogOwners,
 		handlers,
 		menuSender,
 		paletteSender,
@@ -274,7 +280,7 @@ describe('session-handlers sender guards & validation', () => {
 
 	it('allows SEND_CHAT and GET_STATE from menu, palette, and notch windows while rejecting foreign and null senders', async () => {
 		const h = createHarness();
-		const nullSender = { id: 'null-wc' } as unknown as WebContents;
+		const nullSender = { id: 'null-wc', mainFrame: {} } as unknown as WebContents;
 
 		for (const sender of [h.foreignSender, nullSender]) {
 			expect(await h.invoke(IPC_CHANNELS.SEND_CHAT, sender, 'blue-table-42', 'hi')).toEqual({
@@ -353,6 +359,36 @@ describe('session-handlers sender guards & validation', () => {
 		expect(h.calls.sendImages).toHaveLength(0);
 		expect(h.calls.sendChat).toHaveLength(0);
 		expect(h.calls.fetchFullImage).toHaveLength(0);
+	});
+
+	it('opens the file dialog on top of the window that asked for it', async () => {
+		const h = createHarness();
+		await h.invoke(IPC_CHANNELS.SELECT_IMAGES, h.menuSender);
+		await h.invoke(IPC_CHANNELS.SELECT_IMAGES, h.paletteSender);
+		expect(h.dialogOwners).toEqual([h.windows.getMenuWindow(), h.windows.getPaletteWindow()]);
+	});
+
+	it('previews only files this process handed out, and only to the menu and quick send', async () => {
+		const h = createHarness({ pickedFiles: ['C:/pics/lunch.png'] });
+		expect(await h.invoke(IPC_CHANNELS.GET_IMAGE_PREVIEW, h.menuSender, 'C:/pics/lunch.png')).toBeNull();
+
+		await h.invoke(IPC_CHANNELS.SELECT_IMAGES, h.menuSender);
+		expect(await h.invoke(IPC_CHANNELS.GET_IMAGE_PREVIEW, h.menuSender, 'C:/pics/lunch.png')).toBe(
+			'preview:C:/pics/lunch.png',
+		);
+		expect(await h.invoke(IPC_CHANNELS.GET_IMAGE_PREVIEW, h.menuSender, 'C:/pics/private.png')).toBeNull();
+		expect(await h.invoke(IPC_CHANNELS.GET_IMAGE_PREVIEW, h.notchSender, 'C:/pics/lunch.png')).toBeNull();
+	});
+
+	it('rejects IPC calls whose sender frame is gone', async () => {
+		const h = createHarness();
+		const result = await h.handlers.get(IPC_CHANNELS.SEND_CHAT)!(
+			{ sender: h.menuSender, senderFrame: null } as unknown as IpcMainInvokeEvent,
+			'blue-table-42',
+			'from-nowhere',
+		);
+		expect(result).toEqual({ ok: false, error: 'Not allowed from this window' });
+		expect(h.calls.sendChat).toHaveLength(0);
 	});
 
 	it('rejects IPC calls from subframes (senderFrame !== sender.mainFrame)', async () => {

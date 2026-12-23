@@ -12,6 +12,7 @@ export const IPC_CHANNELS = {
   SET_RELAY_URL: 'set-relay-url',
   GET_STATE: 'get-state',
   SELECT_IMAGES: 'select-images',
+  GET_IMAGE_PREVIEW: 'get-image-preview',
   SAVE_CLIPBOARD_IMAGE: 'save-clipboard-image',
   DISCARD_CLIPBOARD_IMAGE: 'discard-clipboard-image',
   GITHUB_LOGOUT: 'github-logout',
@@ -73,6 +74,8 @@ export const PUSH_CHANNELS = {
   NOTCH_REOPEN: 'notch-reopen',
   NOTCH_COPY_HOVERED: 'notch-copy-hovered',
   RELAY_ERROR: 'relay-error',
+  MENU_SHOW: 'menu-show',
+  DISPLAYS_CHANGED: 'displays-changed',
   PALETTE_SHOW: 'palette-show',
   PALETTE_HIDE: 'palette-hide',
 } as const;
