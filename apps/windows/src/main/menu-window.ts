@@ -5,6 +5,7 @@ import { getWindowUrl } from './window-url';
 import { hardenWindowNavigation } from './window-security';
 import { shouldReopenMenu } from './menu-dismiss';
 import { getMenuAnchor, getMenuBounds, MENU_WINDOW_HEIGHT, MENU_WINDOW_WIDTH } from './menu-placement';
+import { applyBounds } from './window-bounds';
 import { whenWindowReady } from './window-ready';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
 import { debugMenu } from './logger';
@@ -88,9 +89,7 @@ export function toggleMenuWindow(win: BrowserWindow | null): void {
 
 function placeMenuWindow(win: BrowserWindow): void {
 	const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-	win.setResizable(true);
-	win.setBounds(getMenuBounds(display));
-	win.setResizable(false);
+	applyBounds(win, getMenuBounds(display));
 	win.webContents.send(PUSH_CHANNELS.MENU_SHOW, getMenuAnchor(display));
 }
 

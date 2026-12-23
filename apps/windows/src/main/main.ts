@@ -144,7 +144,9 @@ function ensureNotchWindow(): BrowserWindow {
 
 function ensurePaletteWindow(): BrowserWindow {
 	if (!paletteWindow || paletteWindow.isDestroyed()) {
-		paletteWindow = createPaletteWindow(() => activeAppState?.getPreferredDisplayId() ?? null, paletteWindowDeps);
+		paletteWindow = createPaletteWindow(() => activeAppState?.getPreferredDisplayId() ?? null, paletteWindowDeps, {
+			isDismissSuppressed: () => fileDialogOpen,
+		});
 		startupMark('window.palette.created');
 		reapplyPersistedContentProtection();
 	}
@@ -156,6 +158,8 @@ app.on('second-instance', () => {
 });
 
 function togglePalette() {
+	// Hiding a window takes its open file dialog with it.
+	if (fileDialogOpen) return;
 	const win = ensurePaletteWindow();
 	if (win.isVisible()) {
 		hidePalette(win);
@@ -222,7 +226,9 @@ app.whenReady().then(async () => {
 
 	try {
 		tray = createTray({
-			toggleMenu: () => toggleMenuWindow(ensureMenuWindow()),
+			toggleMenu: () => {
+				if (!fileDialogOpen) toggleMenuWindow(ensureMenuWindow());
+			},
 			showPalette: () => {
 				const win = ensurePaletteWindow();
 				whenWindowReady(win, () => {
@@ -382,6 +388,7 @@ app.whenReady().then(async () => {
 				showPalette(win);
 			});
 		},
+		hidePalette: () => hidePalette(paletteWindow),
 		quitApp: () => app.quit(),
 		focusNotchForReply: () => focusNotchForReply(notchWindow),
 		unfocusNotchAfterReply: () => unfocusNotchAfterReply(notchWindow),

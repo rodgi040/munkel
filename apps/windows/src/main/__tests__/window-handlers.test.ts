@@ -23,7 +23,7 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean; openEx
 
 	const hiddenCalls = { menu: 0, palette: 0, notch: 0, foreign: 0 };
 	const menuWindow = { hide: () => { hiddenCalls.menu += 1; } } as unknown as BrowserWindow;
-	const paletteWindow = { hide: () => { hiddenCalls.palette += 1; } } as unknown as BrowserWindow;
+	const paletteWindow = {} as unknown as BrowserWindow;
 	const notchWindow = { hide: () => { hiddenCalls.notch += 1; } } as unknown as BrowserWindow;
 	const foreignWindow = { hide: () => { hiddenCalls.foreign += 1; } } as unknown as BrowserWindow;
 
@@ -53,6 +53,9 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean; openEx
 		},
 		isDev: options.isDev ?? true,
 		showPalette: () => bump(IPC_CHANNELS.SHOW_PALETTE),
+		hidePalette: () => {
+			hiddenCalls.palette += 1;
+		},
 		quitApp: () => bump(IPC_CHANNELS.QUIT_APP),
 		focusNotchForReply: () => bump(IPC_CHANNELS.NOTCH_BEGIN_REPLY),
 		unfocusNotchAfterReply: () => bump(IPC_CHANNELS.NOTCH_END_REPLY),
