@@ -1,4 +1,4 @@
-import imageSize from 'image-size';
+import { imageSize } from 'image-size';
 import { MAX_IMAGES_PER_MESSAGE } from '@munkel/shared-wire/wire-constants';
 
 export { MAX_IMAGES_PER_MESSAGE };
