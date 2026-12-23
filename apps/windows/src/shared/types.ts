@@ -88,6 +88,9 @@ export interface NotchMessage {
 	isOwn?: boolean;
 }
 
+/** `hover` only enlarges the window; `lightbox` also takes clicks and keyboard focus. */
+export type NotchPreviewMode = 'off' | 'hover' | 'lightbox';
+
 export interface IpcApi {
 	hideWindow: () => Promise<void>;
 	showPalette: () => Promise<void>;
@@ -113,14 +116,16 @@ export interface IpcApi {
 	saveClipboardImage: () => Promise<string | null>;
 	discardClipboardImage: (filePath: string) => Promise<boolean>;
 
+	notchReady: () => Promise<void>;
 	beginNotchReply: () => Promise<void>;
 	endNotchReply: () => Promise<void>;
 	notchSetInteractive: (interactive: boolean) => Promise<void>;
-	notchEmpty: () => Promise<void>;
-	notchResize: (contentHeight: number) => Promise<void>;
+	notchEmpty: (receivedCount: number) => Promise<void>;
 	notchSetHoverCopyActive: (active: boolean) => Promise<boolean>;
 
-	notchSetPreviewActive: (active: boolean) => Promise<void>;
+	notchSetPreviewMode: (mode: NotchPreviewMode) => Promise<void>;
+	notchCopyText: (text: string) => Promise<boolean>;
+	notchCopyImage: (png: Uint8Array) => Promise<boolean>;
 
 	fetchFullImage: (
 		code: string,
@@ -166,11 +171,10 @@ export interface IpcApi {
 	onUpdateState: (callback: (state: UpdateState) => void) => () => void;
 	onNotchMessage: (callback: (message: NotchMessage) => void) => () => void;
 	onRelayError: (callback: (message: string) => void) => () => void;
-	onNotchShow: (callback: () => void) => () => void;
 	onNotchHide: (callback: () => void) => () => void;
-	onNotchUpdate: (callback: (data: NotchMessage) => void) => () => void;
 	onNotchReopen: (callback: () => void) => () => void;
 	onNotchCopyHovered: (callback: () => void) => () => void;
+	onNotchPointerLeft: (callback: () => void) => () => void;
 }
 
 declare global {

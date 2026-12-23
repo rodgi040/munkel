@@ -3,10 +3,9 @@ import type { NotchMessage } from '../shared/types';
 
 export interface NotchDispatchDeps {
 	ensureNotchWindow: () => BrowserWindow;
-	whenWindowReady: (win: BrowserWindow, fn: () => void) => void;
-	updateNotch: (win: BrowserWindow, data: NotchMessage) => void;
+	whenNotchReady: (win: BrowserWindow, fn: () => void) => void;
 	showNotch: (win: BrowserWindow) => void;
-	sendNotchMessage?: (win: BrowserWindow, data: NotchMessage) => void;
+	sendNotchMessage: (win: BrowserWindow, data: NotchMessage) => void;
 }
 
 export function showNotchMessage(
@@ -15,21 +14,13 @@ export function showNotchMessage(
 	opts?: { silent?: boolean },
 ): void {
 	const win = deps.ensureNotchWindow();
-	const send =
-		deps.sendNotchMessage ??
-		((target: BrowserWindow, data: NotchMessage) => {
-			target.webContents.send('notch-message', data);
-		});
 	if (message.silent) {
-		deps.whenWindowReady(win, () => {
-			send(win, message);
-		});
+		deps.whenNotchReady(win, () => deps.sendNotchMessage(win, message));
 		return;
 	}
 	const payload: NotchMessage = { ...message, silent: opts?.silent ?? false };
-	deps.whenWindowReady(win, () => {
-		deps.updateNotch(win, payload);
+	deps.whenNotchReady(win, () => {
 		deps.showNotch(win);
-		send(win, payload);
+		deps.sendNotchMessage(win, payload);
 	});
 }

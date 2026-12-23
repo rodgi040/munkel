@@ -1,14 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-	NOTCH_FULL_MS,
-	NOTCH_HISTORY_MS,
-	NOTCH_RETRACT_AT_MS,
-	notchPhaseForElapsed,
-	type NotchPhase,
-} from './notch-phase';
+import { NOTCH_AFTER_READ_MS, NOTCH_HISTORY_MS, notchDisplayMs, type NotchPhase } from './notch-phase';
 import { pruneNotchHistory } from './prune-notch-history';
 import { insertNotchEntry } from './notch-order';
-import { copyAvifBase64ToClipboardAsPng } from './copy-image-to-clipboard';
 import type { NotchMessage } from '../../shared/types';
 
 export interface NotchHistoryEntry extends NotchMessage {
@@ -17,10 +10,7 @@ export interface NotchHistoryEntry extends NotchMessage {
 
 type NotchUiState = 'collapsed' | 'open';
 
-const HOVER_LEAVE_DELAY_MS = 150;
-const HOVER_CEILING_MS = 8_000;
 const EMPTY_HIDE_DELAY_MS = 350;
-const COPY_FEEDBACK_MS = 1_500;
 const PRUNE_INTERVAL_MS = 1_000;
 
 let notchIdCounter = 0;
@@ -29,320 +19,210 @@ function nextNotchId(): string {
 	return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${notchIdCounter++}`;
 }
 
+function newestVisible(history: NotchHistoryEntry[]): NotchHistoryEntry | null {
+	return history.find((entry) => !entry.isOwn || !entry.silent) ?? null;
+}
+
 export interface UseNotchLifecycleReturn {
 	history: NotchHistoryEntry[];
 	newest: NotchHistoryEntry | null;
+	/** The entry shown in full on top. Stays put while a reply is open so nothing shifts under the cursor. */
+	featured: NotchHistoryEntry | null;
 	phase: NotchPhase;
 	ui: NotchUiState;
-	reopening: boolean;
+	pointerInside: boolean;
 	replyOpen: boolean;
 	replyingTo: string | null;
-	copiedId: string | null;
 	unread: boolean;
 	openReply: (entry: NotchHistoryEntry) => void;
 	closeReply: () => void;
 	onNotchMessage: (message: NotchMessage) => void;
-	appendOwnMessage: (message: NotchMessage) => void;
-	copyText: (entry: NotchHistoryEntry, fullImageBase64?: string, fullImageMime?: string) => void;
-	scheduleHoverLeave: () => void;
-	cancelHoverLeave: () => void;
-	reopenFromHoverTarget: () => void;
+	pointerEntered: () => void;
+	pointerLeft: () => void;
 }
 
-export function useNotchLifecycle(options?: { onNotchHide?: () => void }): UseNotchLifecycleReturn {
+export function useNotchLifecycle(options?: {
+	onNotchHide?: () => void;
+	/** Keeps the card open without the pointer on it, e.g. behind the lightbox. */
+	held?: boolean;
+}): UseNotchLifecycleReturn {
 	const [history, setHistory] = useState<NotchHistoryEntry[]>([]);
-	const [phase, setPhase] = useState<NotchPhase>('retracted');
+	const [phase, setPhase] = useState<NotchPhase>('rest');
 	const [ui, setUi] = useState<NotchUiState>('collapsed');
+	const [pointerInside, setPointerInside] = useState(false);
 	const [replyingTo, setReplyingTo] = useState<string | null>(null);
-	const [copiedId, setCopiedId] = useState<string | null>(null);
+	const [featuredId, setFeaturedId] = useState<string | null>(null);
 	const [interacted, setInteracted] = useState(false);
 
-	const phaseTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
-	const freshNewestIdRef = useRef<string | null>(null);
-	const leaveHoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-	const copyFeedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const receivedCountRef = useRef(0);
 	const pointerInsideRef = useRef(false);
-	const leaveSuppressedRef = useRef(false);
+	const replyingToRef = useRef<string | null>(null);
+	const heldRef = useRef(false);
 	const historyRef = useRef(history);
 	historyRef.current = history;
-	const replyingToRef = useRef(replyingTo);
-	replyingToRef.current = replyingTo;
 
-	const newest = history.find((entry) => !entry.isOwn || !entry.silent) ?? null;
-	const reopening = ui === 'open';
+	const newest = newestVisible(history);
+	const featured = history.find((entry) => entry.id === featuredId) ?? newest;
 	const replyOpen = replyingTo !== null;
-	const unread = phase === 'retracted' && !!newest && !interacted;
+	const cardOpen = phase === 'full' || ui === 'open' || replyOpen;
+	const unread = !!newest && !newest.isOwn && !interacted && !cardOpen;
 
-	const cancelHoverLeave = useCallback(() => {
-		pointerInsideRef.current = true;
-		leaveSuppressedRef.current = false;
-		if (leaveHoverTimer.current) {
-			clearTimeout(leaveHoverTimer.current);
-			leaveHoverTimer.current = null;
-		}
+	const cancelCollapse = useCallback(() => {
+		if (collapseTimer.current) clearTimeout(collapseTimer.current);
+		collapseTimer.current = null;
 	}, []);
 
-	const collapseUiSoon = useCallback(() => {
-		if (leaveHoverTimer.current) {
-			clearTimeout(leaveHoverTimer.current);
-		}
-		leaveHoverTimer.current = setTimeout(() => {
-			setUi('collapsed');
-			leaveHoverTimer.current = null;
-		}, HOVER_LEAVE_DELAY_MS);
-	}, []);
+	const collapse = useCallback(() => {
+		cancelCollapse();
+		setPhase('rest');
+		setUi('collapsed');
+	}, [cancelCollapse]);
 
-	const scheduleHoverLeave = useCallback(() => {
-		pointerInsideRef.current = false;
-		if (replyOpen) {
-			leaveSuppressedRef.current = true;
-			return;
-		}
-		leaveSuppressedRef.current = false;
-		collapseUiSoon();
-	}, [replyOpen, collapseUiSoon]);
-
-	const reopenFromHoverTarget = useCallback(() => {
-		if (history.length === 0) return;
-		cancelHoverLeave();
-		setUi('open');
-		setInteracted(true);
-	}, [history.length, cancelHoverLeave]);
-
-	const openReply = useCallback((entry: NotchHistoryEntry) => {
-		replyingToRef.current = entry.id;
-		setReplyingTo(entry.id);
-		setInteracted(true);
-	}, []);
-
-	const closeReply = useCallback(() => {
-		replyingToRef.current = null;
-		setReplyingTo(null);
-		if (leaveSuppressedRef.current && !pointerInsideRef.current) {
-			leaveSuppressedRef.current = false;
-			collapseUiSoon();
-		} else {
-			leaveSuppressedRef.current = false;
-		}
-	}, [collapseUiSoon]);
-
-	const copyText = useCallback(
-		(entry: NotchHistoryEntry, fullImageBase64?: string, fullImageMime?: string) => {
-			setInteracted(true);
-			if (fullImageBase64) {
-				void copyAvifBase64ToClipboardAsPng(fullImageBase64, fullImageMime).catch(() => {
-					void Promise.resolve(navigator.clipboard.writeText(entry.text)).catch(() => {});
-				});
-			} else {
-				void Promise.resolve(navigator.clipboard.writeText(entry.text)).catch(() => {});
-			}
-			setCopiedId(entry.id);
+	const collapseAfter = useCallback(
+		(delayMs: number) => {
+			cancelCollapse();
+			if (pointerInsideRef.current || replyingToRef.current !== null || heldRef.current) return;
+			collapseTimer.current = setTimeout(collapse, delayMs);
 		},
-		[],
+		[cancelCollapse, collapse],
 	);
 
-	const makeHistoryEntry = useCallback((message: NotchMessage): NotchHistoryEntry => {
-		return {
-			...message,
-			id: nextNotchId(),
-			receivedAt: message.receivedAt ?? new Date().toISOString(),
-		};
+	const setPointer = useCallback((inside: boolean) => {
+		pointerInsideRef.current = inside;
+		setPointerInside(inside);
 	}, []);
 
-	const appendHistory = useCallback((entry: NotchHistoryEntry): NotchHistoryEntry[] => {
-		const next = pruneNotchHistory(insertNotchEntry(historyRef.current, entry), Date.now(), NOTCH_HISTORY_MS);
-		historyRef.current = next;
-		setHistory(next);
-		return next;
-	}, []);
+	const open = useCallback(() => {
+		if (historyRef.current.length === 0) return;
+		cancelCollapse();
+		setUi('open');
+		setInteracted(true);
+	}, [cancelCollapse]);
 
-	const appendOwnMessage = useCallback((message: NotchMessage) => {
-		appendHistory({ ...makeHistoryEntry(message), isOwn: true });
-	}, [appendHistory, makeHistoryEntry]);
+	const pointerEntered = useCallback(() => {
+		setPointer(true);
+		open();
+	}, [open, setPointer]);
 
-	const onNotchMessage = useCallback((message: NotchMessage) => {
-		const entry = makeHistoryEntry(message.isOwn ? { ...message, isOwn: true } : message);
-		const next = appendHistory(entry);
-		if (entry.isOwn && entry.silent) return;
-		if (next.find((e) => !e.isOwn || !e.silent)?.id !== entry.id) return;
-		freshNewestIdRef.current = entry.id;
-		if (replyingToRef.current === null) {
-			if (leaveHoverTimer.current) {
-				clearTimeout(leaveHoverTimer.current);
-				leaveHoverTimer.current = null;
-			}
-			leaveSuppressedRef.current = false;
-			pointerInsideRef.current = false;
-			setUi('collapsed');
-		}
-		setInteracted(false);
-	}, [appendHistory, makeHistoryEntry]);
+	const pointerLeft = useCallback(() => {
+		setPointer(false);
+		collapseAfter(NOTCH_AFTER_READ_MS);
+	}, [collapseAfter, setPointer]);
 
+	const openReply = useCallback(
+		(entry: NotchHistoryEntry) => {
+			if (replyingToRef.current === null) setFeaturedId(newestVisible(historyRef.current)?.id ?? null);
+			replyingToRef.current = entry.id;
+			setReplyingTo(entry.id);
+			open();
+		},
+		[open],
+	);
+
+	const closeReply = useCallback(() => {
+		if (replyingToRef.current === null) return;
+		replyingToRef.current = null;
+		setReplyingTo(null);
+		setFeaturedId(null);
+		collapseAfter(NOTCH_AFTER_READ_MS);
+	}, [collapseAfter]);
+
+	const onNotchMessage = useCallback(
+		(message: NotchMessage) => {
+			receivedCountRef.current += 1;
+			const entry: NotchHistoryEntry = {
+				...message,
+				id: nextNotchId(),
+				receivedAt: message.receivedAt ?? new Date().toISOString(),
+			};
+			const next = pruneNotchHistory(
+				insertNotchEntry(historyRef.current, entry),
+				Date.now(),
+				NOTCH_HISTORY_MS,
+				replyingToRef.current,
+			);
+			historyRef.current = next;
+			setHistory(next);
+			if (newestVisible(next)?.id !== entry.id) return;
+			setInteracted(pointerInsideRef.current);
+			if (entry.silent) return;
+			setPhase('full');
+			collapseAfter(notchDisplayMs(entry));
+		},
+		[collapseAfter],
+	);
+
+	const held = options?.held ?? false;
 	useEffect(() => {
-		phaseTimers.current.forEach(clearTimeout);
-		phaseTimers.current = [];
-
-		if (!newest) {
-			setPhase('retracted');
-			return;
-		}
-
-		const fromFreshMessage = freshNewestIdRef.current === newest.id;
-		if (fromFreshMessage) freshNewestIdRef.current = null;
-
-		if (fromFreshMessage) {
-			if (newest.silent) {
-				setPhase('peek');
-				const retractTimer = setTimeout(() => setPhase('retracted'), NOTCH_RETRACT_AT_MS - NOTCH_FULL_MS);
-				phaseTimers.current = [retractTimer];
-			} else {
-				setPhase('full');
-				const fullTimer = setTimeout(() => setPhase('peek'), NOTCH_FULL_MS);
-				const retractTimer = setTimeout(() => setPhase('retracted'), NOTCH_RETRACT_AT_MS);
-				phaseTimers.current = [fullTimer, retractTimer];
-			}
-		} else {
-			const elapsed = Math.max(0, Date.now() - Date.parse(newest.receivedAt));
-			if (newest.silent) {
-				const peekDuration = NOTCH_RETRACT_AT_MS - NOTCH_FULL_MS;
-				if (elapsed < peekDuration) {
-					setPhase('peek');
-					phaseTimers.current = [setTimeout(() => setPhase('retracted'), peekDuration - elapsed)];
-				} else {
-					setPhase('retracted');
-				}
-			} else {
-				const seeded = notchPhaseForElapsed(elapsed);
-				setPhase(seeded);
-				if (seeded === 'full') {
-					const peekIn = NOTCH_FULL_MS - elapsed;
-					const retractIn = NOTCH_RETRACT_AT_MS - elapsed;
-					phaseTimers.current = [
-						setTimeout(() => setPhase('peek'), peekIn),
-						setTimeout(() => setPhase('retracted'), retractIn),
-					];
-				} else if (seeded === 'peek') {
-					const retractIn = NOTCH_RETRACT_AT_MS - elapsed;
-					phaseTimers.current = [setTimeout(() => setPhase('retracted'), retractIn)];
-				}
-			}
-		}
-
-		return () => {
-			phaseTimers.current.forEach(clearTimeout);
-			phaseTimers.current = [];
-		};
-	}, [newest?.id]);
+		if (heldRef.current === held) return;
+		heldRef.current = held;
+		if (held) cancelCollapse();
+		else collapseAfter(NOTCH_AFTER_READ_MS);
+	}, [held, cancelCollapse, collapseAfter]);
 
 	useEffect(() => {
 		const pruneTimer = setInterval(() => {
 			setHistory((current) => {
-				const pruned = pruneNotchHistory(current, Date.now(), NOTCH_HISTORY_MS);
+				const pruned = pruneNotchHistory(current, Date.now(), NOTCH_HISTORY_MS, replyingToRef.current);
 				return pruned.length === current.length ? current : pruned;
 			});
 		}, PRUNE_INTERVAL_MS);
 		return () => clearInterval(pruneTimer);
 	}, []);
 
+	const onNotchHide = options?.onNotchHide;
 	useEffect(() => {
-		const removeShow = window.electronAPI.onNotchShow(() => {
-			cancelHoverLeave();
-		});
 		const removeHide = window.electronAPI.onNotchHide(() => {
-			leaveSuppressedRef.current = false;
-			pointerInsideRef.current = false;
-			setUi('collapsed');
+			setPointer(false);
 			closeReply();
-			options?.onNotchHide?.();
+			collapse();
+			onNotchHide?.();
 		});
-		const removeReopen = window.electronAPI.onNotchReopen(() => {
-			if (historyRef.current.length > 0) {
-				cancelHoverLeave();
-				setUi('open');
-				setInteracted(true);
-			}
+		const removeReopen = window.electronAPI.onNotchReopen(open);
+		const removePointerLeft = window.electronAPI.onNotchPointerLeft(() => {
+			if (pointerInsideRef.current) pointerLeft();
 		});
 		return () => {
-			removeShow();
 			removeHide();
 			removeReopen();
+			removePointerLeft();
 		};
-	}, [cancelHoverLeave, closeReply, options?.onNotchHide]);
+	}, [closeReply, collapse, open, pointerLeft, setPointer, onNotchHide]);
 
+	const empty = history.length === 0;
 	useEffect(() => {
-		if (history.length === 0) {
-			setUi('collapsed');
-		}
-	}, [history.length]);
-
-	useEffect(() => {
-		const interactive = !!newest && (phase === 'full' || ui !== 'collapsed' || replyOpen);
-		void window.electronAPI.notchSetInteractive(interactive);
-	}, [newest?.id, phase, ui, replyOpen]);
-
-	useEffect(() => {
-		if (ui === 'collapsed' || replyOpen) return;
-		if (phase !== 'peek' && phase !== 'retracted') return;
-		const ceiling = setTimeout(() => {
-			setUi('collapsed');
-		}, HOVER_CEILING_MS);
-		return () => clearTimeout(ceiling);
-	}, [ui, replyOpen, phase]);
-
-	useEffect(() => {
-		if (history.length > 0) return;
+		if (!empty) return;
+		// The tab shrinks away without a mouse-leave, so forget the pointer here.
+		setPointer(false);
+		collapse();
 		const emptyTimer = setTimeout(() => {
-			void window.electronAPI.notchEmpty();
+			void window.electronAPI.notchEmpty(receivedCountRef.current);
 		}, EMPTY_HIDE_DELAY_MS);
 		return () => clearTimeout(emptyTimer);
-	}, [history.length]);
+	}, [empty, collapse, setPointer]);
 
+	const interactive = pointerInside && newest !== null;
 	useEffect(() => {
-		return () => {
-			if (leaveHoverTimer.current) {
-				clearTimeout(leaveHoverTimer.current);
-				leaveHoverTimer.current = null;
-			}
-			if (copyFeedbackTimer.current) {
-				clearTimeout(copyFeedbackTimer.current);
-				copyFeedbackTimer.current = null;
-			}
-		};
-	}, []);
+		void window.electronAPI.notchSetInteractive(interactive);
+	}, [interactive]);
 
-	useEffect(() => {
-		if (!copiedId) return;
-		if (copyFeedbackTimer.current) {
-			clearTimeout(copyFeedbackTimer.current);
-		}
-		copyFeedbackTimer.current = setTimeout(() => {
-			setCopiedId(null);
-			copyFeedbackTimer.current = null;
-		}, COPY_FEEDBACK_MS);
-		return () => {
-			if (copyFeedbackTimer.current) {
-				clearTimeout(copyFeedbackTimer.current);
-			}
-		};
-	}, [copiedId]);
+	useEffect(() => cancelCollapse, [cancelCollapse]);
 
 	return {
 		history,
 		newest,
+		featured,
 		phase,
 		ui,
-		reopening,
+		pointerInside,
 		replyOpen,
 		replyingTo,
-		copiedId,
 		unread,
 		openReply,
 		closeReply,
 		onNotchMessage,
-		appendOwnMessage,
-		copyText,
-		scheduleHoverLeave,
-		cancelHoverLeave,
-		reopenFromHoverTarget,
+		pointerEntered,
+		pointerLeft,
 	};
 }

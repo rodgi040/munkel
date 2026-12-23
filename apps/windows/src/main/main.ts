@@ -1,23 +1,27 @@
-import { app, ipcMain, BrowserWindow, session, Tray, Menu, nativeImage, clipboard, globalShortcut, safeStorage, dialog, screen, shell } from 'electron';
+import { app, ipcMain, BrowserWindow, session, Tray, Menu, nativeImage, clipboard, ClipboardItem, globalShortcut, safeStorage, dialog, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createMenuWindow, showMenuWindow, toggleMenuWindow } from './menu-window';
 import {
+	createNotchDelivery,
 	createNotchWindow,
-	showNotch,
-	requestNotchHide,
-	updateNotch,
-	resizeNotchToContent,
-	setNotchPreviewActive,
+	onNotchRendererGone,
+	placeNotchForArrival,
 	repositionNotchWindow,
+	requestNotchHide,
+	setNotchPreviewMode,
+	showNotch,
 } from './notch-window';
 import {
 	setNotchInteractive,
 	getNotchInteractive,
-	setPreviewActive,
+	getPreviewMode,
+	setNotchReplying,
 	syncNotchMouseInteractiveState,
 } from './notch-interactive-state';
-import { focusNotchForReply, unfocusNotchAfterReply } from './notch-focus';
+import { focusNotch, releaseNotchFocus } from './notch-focus';
+import { createNotchPointerWatch } from './notch-pointer-watch';
+import { copyNotchImage, copyNotchText, type NotchClipboard } from './notch-clipboard';
 import { createPaletteWindow, showPalette, hidePalette, positionPaletteWindow } from './palette-window';
 import { createTray, setTrayUpdateBadge } from './tray';
 import { createFakeNotchInjector } from './fake-notch-injector';
@@ -46,7 +50,7 @@ import { generatePipeName, getControlPipePath, writeControlPipeName } from '@mun
 import { broadcastStateUpdate } from './broadcast-state';
 import { isDismissSuppressed, isGitHubLoginActive } from './menu-dismiss';
 import { initUpdateService } from './update-service';
-import { whenWindowReady } from './window-ready';
+import { createRendererReadyGate, whenWindowReady } from './window-ready';
 import { showNotchMessage, type NotchDispatchDeps } from './notch-dispatch';
 import type { NotchMessage, UpdateState } from '../shared/types';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
@@ -102,6 +106,17 @@ const notchWindowDeps = {
 	createWindow: (options: Electron.BrowserWindowConstructorOptions) => new BrowserWindow(options),
 };
 const paletteWindowDeps = notchWindowDeps;
+const notchReadyGate = createRendererReadyGate();
+const notchDelivery = createNotchDelivery();
+const notchPointerWatch = createNotchPointerWatch({
+	getWindow: () => notchWindow,
+	getCursor: () => screen.getCursorScreenPoint(),
+	onPointerLeft: () => sendToWindow(notchWindow, PUSH_CHANNELS.NOTCH_POINTER_LEFT),
+});
+const notchClipboard: NotchClipboard = {
+	writeText: (text) => clipboard.writeText(text),
+	writePng: (png) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })]),
+};
 const trayDeps = {
 	nativeImage,
 	createTray: (icon: Electron.NativeImage) => new Tray(icon),
@@ -132,7 +147,15 @@ function ensureMenuWindow(): BrowserWindow {
 
 function ensureNotchWindow(): BrowserWindow {
 	if (!notchWindow || notchWindow.isDestroyed()) {
-		notchWindow = createNotchWindow(() => activeAppState?.getPreferredDisplayId() ?? null, notchWindowDeps);
+		const win = createNotchWindow(() => activeAppState?.getPreferredDisplayId() ?? null, notchWindowDeps);
+		notchWindow = win;
+		disposeHoverCopyDisarm?.();
+		disposeHoverCopyDisarm = hoverCopyController
+			? wireHoverCopyDisarm(hoverCopyController, win as unknown as HoverCopyWindowLike)
+			: null;
+		onNotchRendererGone(win, () => {
+			if (notchWindow === win) notchWindow = null;
+		});
 		startupMark('window.notch.created');
 		reapplyPersistedContentProtection();
 	}
@@ -183,10 +206,12 @@ function broadcastState(update: ReturnType<AppState['getState']>): void {
 
 const notchDispatchDeps: NotchDispatchDeps = {
 	ensureNotchWindow,
-	whenWindowReady,
-	updateNotch,
-	showNotch,
-	sendNotchMessage: (win, data) => sendToWindow(win, PUSH_CHANNELS.NOTCH_MESSAGE, data),
+	whenNotchReady: notchReadyGate.whenReady,
+	showNotch: (win) => {
+		placeNotchForArrival(win, activeAppState?.getPreferredDisplayId() ?? null, notchWindowDeps);
+		showNotch(win);
+	},
+	sendNotchMessage: notchDelivery.send,
 };
 
 function dispatchNotchMessage(message: NotchMessage, opts?: { silent?: boolean }): void {
@@ -255,10 +280,7 @@ app.whenReady().then(async () => {
 			canArm: () => !!notchWindow?.isVisible() && getNotchInteractive(),
 		},
 	);
-	disposeHoverCopyDisarm = wireHoverCopyDisarm(
-		hoverCopyController,
-		ensureNotchWindow() as unknown as HoverCopyWindowLike,
-	);
+	ensureNotchWindow();
 
 	console.error('[munkel] userData path:', app.getPath('userData'));
 	const identityStore = new IdentityStore(app.getPath('userData'), createSafeStorageCodec(safeStorage));
@@ -368,24 +390,28 @@ app.whenReady().then(async () => {
 			});
 		},
 		quitApp: () => app.quit(),
-		focusNotchForReply: () => focusNotchForReply(notchWindow),
-		unfocusNotchAfterReply: () => unfocusNotchAfterReply(notchWindow),
+		notchReady: () => notchReadyGate.markReady(notchWindow),
+		beginNotchReply: () => {
+			setNotchReplying(true);
+			focusNotch(notchWindow);
+		},
+		endNotchReply: () => {
+			setNotchReplying(false);
+			if (getPreviewMode() !== 'lightbox') releaseNotchFocus(notchWindow);
+		},
 		setNotchInteractive: (interactive) => {
 			setNotchInteractive(interactive);
 			syncNotchMouseInteractiveState(notchWindow);
+			notchPointerWatch.setActive(interactive);
 			handleNotchSetInteractive(hoverCopyController, interactive);
 		},
-		requestNotchHide: () => requestNotchHide(notchWindow),
-		resizeNotchToContent: (contentHeight) => resizeNotchToContent(notchWindow, contentHeight),
-		setHoverCopyActive: (active) => hoverCopyController?.setActive(active) ?? false,
-		setNotchPreviewActive: (active) => {
-			setPreviewActive(active);
-			try {
-				setNotchPreviewActive(notchWindow, active, notchWindowDeps);
-			} finally {
-				syncNotchMouseInteractiveState(notchWindow);
-			}
+		notchEmpty: (receivedCount) => {
+			if (notchDelivery.isUpToDate(notchWindow, receivedCount)) requestNotchHide(notchWindow);
 		},
+		setHoverCopyActive: (active) => hoverCopyController?.setActive(active) ?? false,
+		setNotchPreviewMode: (mode) => setNotchPreviewMode(notchWindow, mode, notchWindowDeps),
+		copyNotchText: (text) => copyNotchText(text, notchClipboard),
+		copyNotchImage: (png) => copyNotchImage(png, notchClipboard),
 		openExternal: (url) => shell.openExternal(url),
 		startGitHubLogin: () => githubLoginService.startGitHubLogin(),
 		cancelGitHubLogin: () => githubLoginService.cancelGitHubLogin(),

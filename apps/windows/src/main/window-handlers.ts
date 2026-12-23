@@ -2,7 +2,7 @@ import type { BrowserWindow, IpcMain, IpcMainInvokeEvent, WebContents } from 'el
 import { createSessionSenderGuards, isMainFrameSender, type SessionWindowGetters } from './session-handlers';
 import { DEFAULT_PALETTE_HOTKEY } from '../shared/accelerator';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
-import type { DisplayInfo } from '../shared/types';
+import type { DisplayInfo, NotchPreviewMode } from '../shared/types';
 import type { PaletteHotkeyResult } from './palette-hotkey';
 
 export function parseSafeExternalUrl(raw: unknown): string | null {
@@ -20,6 +20,10 @@ export function parseSafeExternalUrl(raw: unknown): string | null {
 	return parsed.href;
 }
 
+function isPreviewMode(value: unknown): value is NotchPreviewMode {
+	return value === 'off' || value === 'hover' || value === 'lightbox';
+}
+
 export interface WindowHandlersDeps {
 	windows: SessionWindowGetters & {
 		fromWebContents: (sender: WebContents) => BrowserWindow | null;
@@ -28,13 +32,15 @@ export interface WindowHandlersDeps {
 	isDev: boolean;
 	showPalette: () => void;
 	quitApp: () => void;
-	focusNotchForReply: () => void;
-	unfocusNotchAfterReply: () => void;
+	notchReady: () => void;
+	beginNotchReply: () => void;
+	endNotchReply: () => void;
 	setNotchInteractive: (interactive: boolean) => void;
-	requestNotchHide: () => void;
-	resizeNotchToContent: (contentHeight: number) => void;
+	notchEmpty: (receivedCount: unknown) => void;
 	setHoverCopyActive: (active: boolean) => boolean;
-	setNotchPreviewActive: (active: boolean) => void;
+	setNotchPreviewMode: (mode: NotchPreviewMode) => void;
+	copyNotchText: (text: unknown) => Promise<boolean>;
+	copyNotchImage: (png: unknown) => Promise<boolean>;
 	openExternal: (url: string) => Promise<void>;
 	startGitHubLogin: () => void;
 	cancelGitHubLogin: () => void;
@@ -91,25 +97,39 @@ export function registerWindowHandlers(deps: WindowHandlersDeps): void {
 		if (!isMenu(event)) return;
 		deps.quitApp();
 	});
+	ipcMain.handle(IPC_CHANNELS.NOTCH_READY, (event) => {
+		if (!isNotch(event)) return;
+		deps.notchReady();
+	});
 	ipcMain.handle(IPC_CHANNELS.NOTCH_BEGIN_REPLY, (event) => {
 		if (!isNotch(event)) return;
-		deps.focusNotchForReply();
+		deps.beginNotchReply();
 	});
 	ipcMain.handle(IPC_CHANNELS.NOTCH_END_REPLY, (event) => {
 		if (!isNotch(event)) return;
-		deps.unfocusNotchAfterReply();
+		deps.endNotchReply();
 	});
 	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_INTERACTIVE, (event, interactive: boolean) => {
 		if (!isNotch(event)) return;
 		deps.setNotchInteractive(!!interactive);
 	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_EMPTY, (event) => {
+	ipcMain.handle(IPC_CHANNELS.NOTCH_EMPTY, (event, receivedCount: unknown) => {
 		if (!isNotch(event)) return;
-		deps.requestNotchHide();
+		deps.notchEmpty(receivedCount);
 	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_RESIZE, (event, contentHeight: number) => {
-		if (!isNotch(event)) return;
-		deps.resizeNotchToContent(contentHeight);
+	ipcMain.handle(IPC_CHANNELS.NOTCH_COPY_TEXT, async (event, text: unknown) => {
+		if (!isNotch(event)) {
+			console.warn('[munkel] rejected notch-copy-text from non-notch sender');
+			return false;
+		}
+		return deps.copyNotchText(text);
+	});
+	ipcMain.handle(IPC_CHANNELS.NOTCH_COPY_IMAGE, async (event, png: unknown) => {
+		if (!isNotch(event)) {
+			console.warn('[munkel] rejected notch-copy-image from non-notch sender');
+			return false;
+		}
+		return deps.copyNotchImage(png);
 	});
 	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_HOVER_COPY, (event, active: boolean) => {
 		if (!isNotch(event)) {
@@ -136,9 +156,9 @@ export function registerWindowHandlers(deps: WindowHandlersDeps): void {
 			return false;
 		}
 	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_PREVIEW_ACTIVE, (event, active: boolean) => {
-		if (!isNotch(event)) return;
-		deps.setNotchPreviewActive(!!active);
+	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_PREVIEW_MODE, (event, mode: unknown) => {
+		if (!isNotch(event) || !isPreviewMode(mode)) return;
+		deps.setNotchPreviewMode(mode);
 	});
 	ipcMain.handle(IPC_CHANNELS.START_GITHUB_LOGIN, async (event: IpcMainInvokeEvent) => {
 		if (!isMenu(event)) return;

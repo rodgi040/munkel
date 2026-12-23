@@ -42,6 +42,13 @@ const ICONS = {
 	paperclip: (
 		<path d="m19.5 11.3-7.7 7.7a4.7 4.7 0 0 1-6.65-6.65l8.1-8.1a3.15 3.15 0 0 1 4.45 4.45l-7.9 7.9a1.55 1.55 0 0 1-2.2-2.2l7.1-7.1" />
 	),
+	image: (
+		<>
+			<rect x="3" y="4.5" width="18" height="15" rx="2.8" />
+			<circle cx="8.6" cy="9.8" r="1.7" fill="currentColor" stroke="none" />
+			<path d="m4 17.2 4.6-4.1 3.1 2.7 4.2-4.4 4.9 4.9" />
+		</>
+	),
 	gear: (
 		<>
 			<circle cx="12" cy="12" r="3.1" />

@@ -1,63 +1,82 @@
 import { useEffect, useState } from 'react';
 import type { IncomingImage } from '../../shared/types';
 import { normalizeSafeImageMime } from '../../shared/image-mime';
+import type { FullImageCacheEntry } from '../lib/full-image-cache';
+import { Icon } from './Icon';
 
 export interface ImagePreviewOverlayProps {
-	previewImageID: string;
+	mode: 'hover' | 'lightbox';
 	image: IncomingImage;
-	fullDataBase64: string | null;
-	mime?: string;
-	failed: boolean;
-	notchHeight: number;
+	/** `undefined` while loading, `null` when the download failed. */
+	full: FullImageCacheEntry | null | undefined;
+	copied?: boolean;
+	onClose?: () => void;
 }
 
 const MIN_FITTED_DIMENSION_PX = 80;
-const MIN_GUTTER_PX = 24;
+const GUTTER_PX = 24;
 
 export function fittedPreviewSize(
 	image: Pick<IncomingImage, 'width' | 'height'>,
 	available: { width: number; height: number },
-	notchHeight: number,
 ): { width: number; height: number } {
 	const w = Math.max(image.width, 1);
 	const h = Math.max(image.height, 1);
-	const gutter = Math.max(notchHeight, MIN_GUTTER_PX);
-	const maxW = Math.max(MIN_FITTED_DIMENSION_PX, available.width - 2 * gutter);
-	const maxH = Math.max(MIN_FITTED_DIMENSION_PX, available.height - 2 * gutter);
+	const maxW = Math.max(MIN_FITTED_DIMENSION_PX, available.width - 2 * GUTTER_PX);
+	const maxH = Math.max(MIN_FITTED_DIMENSION_PX, available.height - 2 * GUTTER_PX);
 	const scale = Math.min(maxW / w, maxH / h, 1);
 	return { width: Math.max(1, w * scale), height: Math.max(1, h * scale) };
 }
 
-export default function ImagePreviewOverlay({
-	previewImageID,
-	image,
-	fullDataBase64,
-	mime = 'image/avif',
-	failed,
-	notchHeight,
-}: ImagePreviewOverlayProps) {
-	const [available, setAvailable] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
-
+function useWindowSize(): { width: number; height: number } {
+	const [size, setSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
 	useEffect(() => {
-		const onResize = () => setAvailable({ width: window.innerWidth, height: window.innerHeight });
+		const onResize = () => setSize({ width: window.innerWidth, height: window.innerHeight });
 		window.addEventListener('resize', onResize);
 		return () => window.removeEventListener('resize', onResize);
 	}, []);
+	return size;
+}
 
-	const size = fittedPreviewSize(image, available, notchHeight);
-	const loading = !fullDataBase64 && !failed;
-	const resolvedMime = fullDataBase64 ? normalizeSafeImageMime(mime) : 'image/avif';
-	const src = `data:${resolvedMime};base64,${fullDataBase64 ?? image.thumb}`;
+/**
+ * The enlarged picture. On hover it is a click-through glance; opened by click
+ * it is a dialog that any click closes.
+ */
+export default function ImagePreviewOverlay({ mode, image, full, copied = false, onClose }: ImagePreviewOverlayProps) {
+	const size = fittedPreviewSize(image, useWindowSize());
+	const src = full
+		? `data:${normalizeSafeImageMime(full.mime)};base64,${full.data}`
+		: `data:image/avif;base64,${image.thumb}`;
+	const lightbox = mode === 'lightbox';
 
 	return (
-		<div className="image-preview-overlay" data-testid="image-preview-overlay">
+		<div
+			className={lightbox ? 'image-preview-overlay image-lightbox-overlay' : 'image-preview-overlay'}
+			data-testid={lightbox ? 'image-lightbox-overlay' : 'image-preview-overlay'}
+			onClick={onClose}
+			{...(lightbox ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Image' } : { 'aria-hidden': true })}
+		>
 			<div className="image-preview-backdrop" />
-			<div key={previewImageID} className="image-preview-card" style={{ width: size.width, height: size.height }}>
+			<div key={image.id} className="image-preview-card" style={size}>
 				<img className="image-preview-card-img" src={src} alt="" />
-				{loading && <div className="image-preview-spinner" data-testid="image-preview-spinner" aria-hidden="true" />}
-				{failed && !fullDataBase64 && (
-					<div className="image-preview-fail" data-testid="image-preview-fail" role="img" aria-label="Failed to load full-resolution image">
-						⚠
+				{full === undefined && (
+					<div className="image-preview-spinner" data-testid="image-preview-spinner" aria-hidden="true" />
+				)}
+				{full === null && (
+					<div
+						className="image-preview-note"
+						data-testid="image-preview-fail"
+						role="img"
+						aria-label="Failed to load full-resolution image"
+					>
+						<Icon name="warning" size={14} />
+						Full size not available
+					</div>
+				)}
+				{copied && (
+					<div className="image-preview-note" data-testid="image-preview-copied" role="status">
+						<Icon name="check" size={14} weight={2.4} />
+						Copied
 					</div>
 				)}
 			</div>

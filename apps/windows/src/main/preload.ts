@@ -40,13 +40,15 @@ const api: IpcApi = {
 	getLaunchAtLogin: () => ipcRenderer.invoke(IPC_CHANNELS.GET_LAUNCH_AT_LOGIN),
 	setLaunchAtLogin: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.SET_LAUNCH_AT_LOGIN, enabled),
 
+	notchReady: () => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_READY),
 	beginNotchReply: () => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_BEGIN_REPLY),
 	endNotchReply: () => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_END_REPLY),
 	notchSetInteractive: (interactive) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_SET_INTERACTIVE, interactive),
-	notchEmpty: () => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_EMPTY),
-	notchResize: (contentHeight) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_RESIZE, contentHeight),
+	notchEmpty: (receivedCount) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_EMPTY, receivedCount),
 	notchSetHoverCopyActive: (active) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_SET_HOVER_COPY, active),
-	notchSetPreviewActive: (active) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_SET_PREVIEW_ACTIVE, active),
+	notchSetPreviewMode: (mode) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_SET_PREVIEW_MODE, mode),
+	notchCopyText: (text) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_COPY_TEXT, text),
+	notchCopyImage: (png) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_COPY_IMAGE, png),
 
 	getAutoUpdateCheck: () => ipcRenderer.invoke(IPC_CHANNELS.GET_AUTO_UPDATE_CHECK),
 	setAutoUpdateCheck: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.SET_AUTO_UPDATE_CHECK, enabled),
@@ -81,11 +83,10 @@ const api: IpcApi = {
 	onUpdateState: (callback) => subscribe(PUSH_CHANNELS.UPDATE_STATE, callback),
 	onNotchMessage: (callback) => subscribe(PUSH_CHANNELS.NOTCH_MESSAGE, callback),
 	onRelayError: (callback) => subscribe(PUSH_CHANNELS.RELAY_ERROR, callback),
-	onNotchShow: (callback) => subscribe(PUSH_CHANNELS.NOTCH_SHOW, callback),
 	onNotchHide: (callback) => subscribe(PUSH_CHANNELS.NOTCH_HIDE, callback),
-	onNotchUpdate: (callback) => subscribe(PUSH_CHANNELS.NOTCH_UPDATE, callback),
 	onNotchReopen: (callback) => subscribe(PUSH_CHANNELS.NOTCH_REOPEN, callback),
 	onNotchCopyHovered: (callback) => subscribe(PUSH_CHANNELS.NOTCH_COPY_HOVERED, callback),
+	onNotchPointerLeft: (callback) => subscribe(PUSH_CHANNELS.NOTCH_POINTER_LEFT, callback),
 };
 
 contextBridge.exposeInMainWorld('electronAPI', api);

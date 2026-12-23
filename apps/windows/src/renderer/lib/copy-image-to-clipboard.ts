@@ -1,17 +1,15 @@
 import { normalizeSafeImageMime } from '../../shared/image-mime';
 
-export async function copyAvifBase64ToClipboardAsPng(
-	base64: string,
-	mime = 'image/avif',
-): Promise<void> {
-	if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
-		throw new Error('Clipboard image write unsupported in this environment');
-	}
-	const pngBlob = await decodeAvifBase64ToPngBlob(base64, mime);
-	await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+/**
+ * Decodes in the renderer, writes in the main process: the notch window has no
+ * focus, and Chromium rejects `navigator.clipboard` without it.
+ */
+export async function copyImageAsPng(base64: string, mime = 'image/avif'): Promise<boolean> {
+	const png = await decodeToPng(base64, mime);
+	return window.electronAPI.notchCopyImage(new Uint8Array(await png.arrayBuffer()));
 }
 
-function decodeAvifBase64ToPngBlob(base64: string, mime = 'image/avif'): Promise<Blob> {
+function decodeToPng(base64: string, mime: string): Promise<Blob> {
 	return new Promise((resolve, reject) => {
 		if (typeof document === 'undefined' || typeof Image === 'undefined') {
 			reject(new Error('DOM image decode unavailable in this environment'));
@@ -38,7 +36,6 @@ function decodeAvifBase64ToPngBlob(base64: string, mime = 'image/avif'): Promise
 			}
 		};
 		img.onerror = () => reject(new Error('Image decode failed'));
-		const resolvedMime = normalizeSafeImageMime(mime);
-		img.src = `data:${resolvedMime};base64,${base64}`;
+		img.src = `data:${normalizeSafeImageMime(mime)};base64,${base64}`;
 	});
 }

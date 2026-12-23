@@ -3,13 +3,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getWindowUrl } from './window-url';
 import { hardenWindowNavigation } from './window-security';
-import { unfocusNotchAfterReply } from './notch-focus';
-import { resetNotchInteractiveState } from './notch-interactive-state';
-import type { NotchMessage } from '../shared/types';
+import { focusNotch, releaseNotchFocus } from './notch-focus';
+import {
+	getNotchInteractive,
+	getPreviewMode,
+	isNotchReplying,
+	resetNotchInteractiveState,
+	setPreviewMode,
+	syncNotchMouseInteractiveState,
+} from './notch-interactive-state';
+import type { NotchMessage, NotchPreviewMode } from '../shared/types';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
 
 export interface NotchWindowDisplay {
 	id: number;
+	bounds?: Electron.Rectangle;
 	workArea: Electron.Rectangle;
 }
 
@@ -17,6 +25,7 @@ export interface NotchWindowScreen {
 	getPrimaryDisplay(): NotchWindowDisplay;
 	getAllDisplays?(): NotchWindowDisplay[];
 	getDisplayNearestPoint?(point: { x: number; y: number }): NotchWindowDisplay;
+	getCursorScreenPoint?(): { x: number; y: number };
 }
 
 export type WindowFactory = (options: BrowserWindowConstructorOptions) => BrowserWindow;
@@ -26,83 +35,18 @@ export interface NotchWindowDeps {
 	createWindow: WindowFactory;
 }
 
-function getElectronScreen(deps: Pick<NotchWindowDeps, 'screen'>): NotchWindowScreen {
-	return deps.screen;
-}
-
-function createElectronWindow(
-	options: BrowserWindowConstructorOptions,
-	deps: Pick<NotchWindowDeps, 'createWindow'>,
-): BrowserWindow {
-	return deps.createWindow(options);
-}
+type ScreenDeps = Pick<NotchWindowDeps, 'screen'>;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export const NOTCH_WIDTH = 280;
-export const NOTCH_DEFAULT_HEIGHT = 180;
-export const NOTCH_MIN_HEIGHT = 40;
-export const NOTCH_MAX_HEIGHT = 480;
+/**
+ * The window never follows the content. It is a fixed, click-through canvas:
+ * the 340px card plus its 10px ears and room for the shadow on each side. The
+ * card grows and shrinks inside it, so nothing can be cut off mid-animation.
+ */
+export const NOTCH_WINDOW_WIDTH = 420;
+export const NOTCH_WINDOW_HEIGHT = 540;
 const NOTCH_HIDE_DELAY_MS = 250;
-
-export function clampNotchHeight(contentHeight: number): number {
-	if (!Number.isFinite(contentHeight) || contentHeight <= 0) return NOTCH_DEFAULT_HEIGHT;
-	return Math.min(NOTCH_MAX_HEIGHT, Math.max(NOTCH_MIN_HEIGHT, Math.ceil(contentHeight)));
-}
-
-const NOTCH_RESIZE_TOLERANCE_PX = 1;
-
-let compactBounds: Electron.Rectangle | null = null;
-let previewActive = false;
-
-export function isNotchPreviewActive(): boolean {
-	return previewActive;
-}
-
-export function resizeNotchToContent(win: BrowserWindow | null, contentHeight: number): void {
-	if (!win) return;
-	if (previewActive) return;
-	const height = clampNotchHeight(contentHeight);
-	const [currentWidth, currentHeight] = win.getSize();
-	if (Math.abs(currentHeight - height) <= NOTCH_RESIZE_TOLERANCE_PX) return;
-	const wasResizable = win.isResizable();
-	if (!wasResizable) win.setResizable(true);
-	win.setSize(currentWidth, height);
-	if (!wasResizable) win.setResizable(false);
-}
-
-export function setNotchPreviewActive(
-	win: BrowserWindow | null,
-	active: boolean,
-	deps: Pick<NotchWindowDeps, 'screen'>,
-): void {
-	if (!win) return;
-	if (win.isDestroyed()) return;
-	if (active === previewActive) return;
-	const wasResizable = win.isResizable();
-	if (!wasResizable) win.setResizable(true);
-	if (active) {
-		compactBounds = win.getBounds();
-		previewActive = true;
-		const bounds = compactBounds;
-		const targetScreen = getElectronScreen(deps);
-		const display =
-			targetScreen.getDisplayNearestPoint?.({ x: bounds.x, y: bounds.y }) ??
-			targetScreen.getPrimaryDisplay();
-		win.setBounds(display.workArea);
-		win.setIgnoreMouseEvents(false, { forward: true });
-		win.setFocusable(true);
-		win.focus();
-	} else {
-		previewActive = false;
-		if (compactBounds) {
-			win.setBounds(compactBounds);
-			compactBounds = null;
-		}
-		win.setFocusable(false);
-	}
-	if (!wasResizable) win.setResizable(false);
-}
 
 let pendingHide: ReturnType<typeof setTimeout> | null = null;
 
@@ -112,52 +56,100 @@ function clearPendingHide(): void {
 	pendingHide = null;
 }
 
+function findDisplay(displayId: number | null | undefined, deps: ScreenDeps): NotchWindowDisplay | undefined {
+	if (typeof displayId !== 'number' || !Number.isFinite(displayId)) return undefined;
+	return deps.screen.getAllDisplays?.().find((display) => display.id === displayId);
+}
+
 export function resolveTargetDisplay(
 	preferredDisplayId: number | null | undefined,
-	deps: Pick<NotchWindowDeps, 'screen'>,
+	deps: ScreenDeps,
 ): NotchWindowDisplay {
-	const targetScreen = getElectronScreen(deps);
-	if (
-		typeof preferredDisplayId === 'number' &&
-		Number.isFinite(preferredDisplayId) &&
-		typeof targetScreen.getAllDisplays === 'function'
-	) {
-		const match = targetScreen.getAllDisplays().find((d) => d.id === preferredDisplayId);
-		if (match) return match;
-	}
-	return targetScreen.getPrimaryDisplay();
+	return findDisplay(preferredDisplayId, deps) ?? deps.screen.getPrimaryDisplay();
 }
 
-export function getNotchPosition(display: NotchWindowDisplay, width = NOTCH_WIDTH): { x: number; y: number } {
-	const { x: workX, y: workY, width: workWidth } = display.workArea;
-	return {
-		x: Math.round(workX + (workWidth - width) / 2),
-		y: workY,
-	};
+/** The chosen display, or — on "Auto" — the one the user is working on, like `NSScreen.main`. */
+export function resolveNotchDisplay(
+	preferredDisplayId: number | null | undefined,
+	deps: ScreenDeps,
+): NotchWindowDisplay {
+	const chosen = findDisplay(preferredDisplayId, deps);
+	if (chosen) return chosen;
+	const cursor = deps.screen.getCursorScreenPoint?.();
+	const active = cursor && deps.screen.getDisplayNearestPoint?.(cursor);
+	return active ?? deps.screen.getPrimaryDisplay();
 }
 
+/** Centered on the physical display so a side taskbar does not push it off-center. */
+function notchCenterX(display: NotchWindowDisplay): number {
+	const { x, width } = display.bounds ?? display.workArea;
+	return x + width / 2;
+}
+
+export function getNotchBounds(display: NotchWindowDisplay): Electron.Rectangle {
+	const { workArea } = display;
+	const width = Math.min(NOTCH_WINDOW_WIDTH, workArea.width);
+	const height = Math.min(NOTCH_WINDOW_HEIGHT, workArea.height);
+	const centered = Math.round(notchCenterX(display) - width / 2);
+	const rightmost = workArea.x + workArea.width - width;
+	return { x: Math.min(Math.max(centered, workArea.x), rightmost), y: workArea.y, width, height };
+}
+
+/**
+ * The widest part of the work area that shares the compact window's center and
+ * top edge. The card must not move under the pointer when a preview opens,
+ * otherwise the hover ends at once and the preview flaps open and shut.
+ */
+export function getNotchPreviewBounds(display: NotchWindowDisplay): Electron.Rectangle {
+	const { workArea } = display;
+	const compact = getNotchBounds(display);
+	const center = compact.x + compact.width / 2;
+	const halfWidth = Math.floor(Math.min(center - workArea.x, workArea.x + workArea.width - center));
+	return { x: center - halfWidth, y: workArea.y, width: halfWidth * 2, height: workArea.height };
+}
+
+function displayUnderNotch(win: BrowserWindow, deps: ScreenDeps): NotchWindowDisplay {
+	const { x, y, width } = win.getBounds();
+	return (
+		deps.screen.getDisplayNearestPoint?.({ x: Math.round(x + width / 2), y }) ?? deps.screen.getPrimaryDisplay()
+	);
+}
+
+function placeNotch(win: BrowserWindow, display: NotchWindowDisplay): void {
+	win.setBounds(getPreviewMode() === 'off' ? getNotchBounds(display) : getNotchPreviewBounds(display));
+}
+
+/** Re-anchors after a display or preference change; "Auto" stays on its current display. */
 export function repositionNotchWindow(
 	win: BrowserWindow | null,
 	preferredDisplayId: number | null | undefined,
-	deps: Pick<NotchWindowDeps, 'screen'>,
+	deps: ScreenDeps,
 ): void {
 	if (!win || win.isDestroyed()) return;
-	const display = resolveTargetDisplay(preferredDisplayId, deps);
-	const { x, y } = getNotchPosition(display);
-	if (previewActive) {
-		compactBounds = {
-			x,
-			y,
-			width: compactBounds?.width ?? NOTCH_WIDTH,
-			height: compactBounds?.height ?? NOTCH_DEFAULT_HEIGHT,
-		};
-		const wasResizable = win.isResizable();
-		if (!wasResizable) win.setResizable(true);
-		win.setBounds(display.workArea);
-		if (!wasResizable) win.setResizable(false);
-		return;
-	}
-	win.setPosition(x, y);
+	placeNotch(win, findDisplay(preferredDisplayId, deps) ?? displayUnderNotch(win, deps));
+}
+
+/** Moves the notch to where the user is, unless they are in the middle of using it. */
+export function placeNotchForArrival(
+	win: BrowserWindow | null,
+	preferredDisplayId: number | null | undefined,
+	deps: ScreenDeps,
+): void {
+	if (!win || win.isDestroyed()) return;
+	const inUse = win.isVisible() && (getNotchInteractive() || isNotchReplying() || getPreviewMode() !== 'off');
+	if (inUse) return;
+	placeNotch(win, resolveNotchDisplay(preferredDisplayId, deps));
+}
+
+export function setNotchPreviewMode(win: BrowserWindow | null, mode: NotchPreviewMode, deps: ScreenDeps): void {
+	if (!win || win.isDestroyed()) return;
+	const previous = getPreviewMode();
+	if (mode === previous) return;
+	setPreviewMode(mode);
+	if ((mode === 'off') !== (previous === 'off')) placeNotch(win, displayUnderNotch(win, deps));
+	syncNotchMouseInteractiveState(win);
+	if (mode === 'lightbox') focusNotch(win);
+	else if (previous === 'lightbox' && !isNotchReplying()) releaseNotchFocus(win);
 }
 
 export function createNotchWindow(
@@ -165,62 +157,55 @@ export function createNotchWindow(
 	deps: NotchWindowDeps,
 ): BrowserWindow {
 	clearPendingHide();
-	previewActive = false;
-	compactBounds = null;
 	resetNotchInteractiveState();
-	const initialDisplay = resolveTargetDisplay(getPreferredDisplayId?.() ?? null, deps);
-	const initialPos = getNotchPosition(initialDisplay);
 
-	const win = createElectronWindow(
-		{
-			width: NOTCH_WIDTH,
-			height: NOTCH_DEFAULT_HEIGHT,
-			show: false,
-			frame: false,
-			transparent: true,
-			backgroundColor: '#00000000',
-			alwaysOnTop: true,
-			skipTaskbar: true,
-			resizable: false,
-			focusable: false,
-			hasShadow: true,
-			thickFrame: true,
-			webPreferences: {
-				preload: path.join(__dirname, 'preload.cjs'),
-				contextIsolation: true,
-				nodeIntegration: false,
-				sandbox: true,
-			},
+	const win = deps.createWindow({
+		...getNotchBounds(resolveNotchDisplay(getPreferredDisplayId?.() ?? null, deps)),
+		show: false,
+		frame: false,
+		transparent: true,
+		backgroundColor: '#00000000',
+		alwaysOnTop: true,
+		skipTaskbar: true,
+		resizable: false,
+		focusable: false,
+		hasShadow: false,
+		thickFrame: false,
+		webPreferences: {
+			preload: path.join(__dirname, 'preload.cjs'),
+			contextIsolation: true,
+			nodeIntegration: false,
+			sandbox: true,
 		},
-		deps,
-	);
+	});
 
 	win.setContentProtection(true);
-	win.setPosition(initialPos.x, initialPos.y);
+	syncNotchMouseInteractiveState(win);
 
 	const windowUrl = getWindowUrl('/notch');
 	hardenWindowNavigation(win, windowUrl);
 	win.loadURL(windowUrl);
-	win.on('ready-to-show', () => {
-		const readyDisplay = resolveTargetDisplay(getPreferredDisplayId?.() ?? null, deps);
-		const readyPos = getNotchPosition(readyDisplay);
-		win.setPosition(readyPos.x, readyPos.y);
-	});
 	return win;
+}
+
+/** A crashed renderer never draws again, so the window is dropped and the next message builds a new one. */
+export function onNotchRendererGone(win: BrowserWindow, onGone: () => void): void {
+	win.webContents.on('render-process-gone', (_event, details) => {
+		console.error(`[munkel] notch renderer gone (${details?.reason ?? 'unknown'}), replacing the window`);
+		onGone();
+		if (!win.isDestroyed()) win.destroy();
+	});
 }
 
 export function showNotch(win: BrowserWindow | null): void {
 	if (!win || win.isDestroyed?.()) return;
 	clearPendingHide();
 	win.showInactive();
-	if (!win.webContents.isDestroyed?.()) {
-		win.webContents.send(PUSH_CHANNELS.NOTCH_SHOW);
-	}
 }
 
 export function requestNotchHide(win: BrowserWindow | null): void {
 	if (!win || win.isDestroyed?.()) return;
-	unfocusNotchAfterReply(win);
+	releaseNotchFocus(win);
 	if (!win.webContents.isDestroyed?.()) {
 		win.webContents.send(PUSH_CHANNELS.NOTCH_HIDE);
 	}
@@ -231,7 +216,22 @@ export function requestNotchHide(win: BrowserWindow | null): void {
 	}, NOTCH_HIDE_DELAY_MS);
 }
 
-export function updateNotch(win: BrowserWindow | null, data: NotchMessage): void {
-	if (!win || win.isDestroyed?.() || win.webContents.isDestroyed?.()) return;
-	win.webContents.send(PUSH_CHANNELS.NOTCH_UPDATE, data);
+export interface NotchDelivery {
+	send(win: BrowserWindow, message: NotchMessage): void;
+	/** True when the renderer has seen every message sent to it, so "empty" is still current. */
+	isUpToDate(win: BrowserWindow | null, receivedCount: unknown): boolean;
+}
+
+export function createNotchDelivery(): NotchDelivery {
+	const sentCounts = new WeakMap<BrowserWindow, number>();
+	return {
+		send(win, message) {
+			if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+			sentCounts.set(win, (sentCounts.get(win) ?? 0) + 1);
+			win.webContents.send(PUSH_CHANNELS.NOTCH_MESSAGE, message);
+		},
+		isUpToDate(win, receivedCount) {
+			return win !== null && receivedCount === (sentCounts.get(win) ?? 0);
+		},
+	};
 }

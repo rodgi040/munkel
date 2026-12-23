@@ -34,3 +34,41 @@ export function whenWindowReady(win: BrowserWindow, run: () => void): void {
 	}
 	run();
 }
+
+export interface RendererReadyGate {
+	whenReady(win: BrowserWindow, run: () => void): void;
+	markReady(win: BrowserWindow | null): void;
+}
+
+/**
+ * `did-finish-load` fires before React has attached its IPC listeners, so
+ * anything pushed at that moment is lost. This gate holds work back until the
+ * renderer itself reports that it is listening.
+ */
+export function createRendererReadyGate(): RendererReadyGate {
+	const ready = new WeakSet<BrowserWindow>();
+	const pending = new WeakMap<BrowserWindow, Array<() => void>>();
+	return {
+		whenReady(win, run) {
+			if (win.isDestroyed()) return;
+			if (ready.has(win)) {
+				run();
+				return;
+			}
+			const queue = pending.get(win);
+			if (queue) {
+				queue.push(run);
+				return;
+			}
+			pending.set(win, [run]);
+			whenWindowReady(win, () => {});
+		},
+		markReady(win) {
+			if (!win || win.isDestroyed()) return;
+			ready.add(win);
+			const queue = pending.get(win) ?? [];
+			pending.delete(win);
+			for (const run of queue) run();
+		},
+	};
+}

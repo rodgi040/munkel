@@ -1,24 +1,27 @@
-import type { IncomingImage } from '../../shared/types';
+import type { IncomingImage, NotchPreviewMode } from '../../shared/types';
 
-export type NotchPreviewOwner = 'none' | 'hover-overlay' | 'click-lightbox';
-
-export function resolveHoveredPreviewImage(
-	history: ReadonlyArray<{ images?: IncomingImage[] }>,
-	hoveredImageId: string | null,
-): IncomingImage | null {
-	if (!hoveredImageId) return null;
-	return history.flatMap((entry) => entry.images ?? []).find((img) => img.id === hoveredImageId) ?? null;
+export interface NotchHistoryImage {
+	image: IncomingImage;
+	group: string;
 }
 
-export function resolveNotchPreviewOwner(input: {
-	clickLightboxOpen: boolean;
-	hoveredPreviewImage: IncomingImage | null;
-}): NotchPreviewOwner {
-	if (input.clickLightboxOpen) return 'click-lightbox';
-	if (input.hoveredPreviewImage) return 'hover-overlay';
-	return 'none';
+export function findHistoryImage(
+	history: ReadonlyArray<{ group: string; images?: IncomingImage[] }>,
+	imageId: string | null,
+): NotchHistoryImage | null {
+	if (!imageId) return null;
+	for (const entry of history) {
+		const image = entry.images?.find((candidate) => candidate.id === imageId);
+		if (image) return { image, group: entry.group };
+	}
+	return null;
 }
 
-export function notchPreviewWidensWindow(owner: NotchPreviewOwner): boolean {
-	return owner !== 'none';
+export function resolveNotchPreviewMode(input: {
+	lightbox: NotchHistoryImage | null;
+	hovered: NotchHistoryImage | null;
+}): NotchPreviewMode {
+	if (input.lightbox) return 'lightbox';
+	if (input.hovered) return 'hover';
+	return 'off';
 }
