@@ -766,6 +766,22 @@ describe('NotchWidget reply', () => {
 		expect(widget().props.className).toContain('is-hidden');
 	});
 
+	it('keeps every unfinished draft when the reply moves to another message', async () => {
+		await render();
+		await receive({ text: 'first question' });
+		await openReply();
+		await type('answer to the first');
+		await advance(NOTCH_HISTORY_MS + 5_000);
+		await receive({ text: 'second question' });
+		await openReply(entry('second question'));
+		await type('answer to the second');
+		await run(() => input().props.onKeyDown({ key: 'Escape' }));
+		await advance(5_000);
+		await hover();
+		await openReply(entry('first question'));
+		expect(input().props.value).toBe('answer to the first');
+	});
+
 	it('closes when the pointer sits beside the shape without a mouse-leave', async () => {
 		const shapeElement = {};
 		const beside = {};

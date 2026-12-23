@@ -292,6 +292,17 @@ describe('MenuWindow circle leave confirmation', () => {
 		expect(hideSpy).toHaveBeenCalledTimes(1);
 	});
 
+	it('Escape closes only the leave dialog, even when its text has the focus', async () => {
+		const hideSpy = spyOn(electronApi, 'hideWindow');
+		const root = await renderMenu();
+		await act(async () => {
+			root.root.findByProps({ 'data-testid': 'leave-circle-button' }).props.onClick();
+		});
+		await act(async () => pressKey('Escape'));
+		expect(root.root.findAllByProps({ 'data-testid': 'leave-dialog-overlay' })).toHaveLength(0);
+		expect(hideSpy).not.toHaveBeenCalled();
+	});
+
 	it('drops pictures picked for a channel that was left while the file dialog was open', async () => {
 		let pick: ((paths: string[]) => void) | undefined;
 		electronApi.selectImages = () => new Promise((resolve) => (pick = resolve));

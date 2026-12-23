@@ -46,6 +46,10 @@ export default function PaletteWindow() {
 	const canSend = target !== null && hasDraft && !sending;
 	const hasDraftRef = useRef(hasDraft);
 	hasDraftRef.current = hasDraft;
+	const selectedIdRef = useRef<string | null>(null);
+	selectedIdRef.current = selected?.id ?? null;
+	const closedRef = useRef(false);
+	const unsentNoticeRef = useRef<string | null>(null);
 
 	useEffect(() => {
 		imagePathsRef.current = imagePaths;
@@ -70,11 +74,13 @@ export default function PaletteWindow() {
 			.catch(() => NOTHING_REMEMBERED)
 			.then(setRemembered);
 		const removeShow = window.electronAPI.onPaletteShow(() => {
+			closedRef.current = false;
 			selectionPendingRef.current = true;
 			setClosing(false);
 			setOpenToken((n) => n + 1);
 		});
 		const removeHide = window.electronAPI.onPaletteHide(() => {
+			closedRef.current = true;
 			setClosing(true);
 			clearCompose();
 		});
@@ -202,9 +208,11 @@ export default function PaletteWindow() {
 	}
 
 	function recoverFailedSend(recipient: PaletteRecipient, text: string, paths: string[], reason: string) {
-		if (hasDraftRef.current) {
+		const targetUntouched = closedRef.current || selectedIdRef.current === recipient.id;
+		if (hasDraftRef.current || !targetUntouched) {
 			for (const path of paths) void window.electronAPI.discardClipboardImage(path);
-			setError(`Your last message to ${nameOf(recipient)} was not sent.`);
+			unsentNoticeRef.current = `Your last message to ${nameOf(recipient)} was not sent.`;
+			setError(unsentNoticeRef.current);
 			return;
 		}
 		hasDraftRef.current = true;
@@ -221,6 +229,7 @@ export default function PaletteWindow() {
 		const paths = imagePaths;
 		const epoch = composeEpochRef.current;
 		select(target);
+		unsentNoticeRef.current = null;
 		sendingRef.current = true;
 		setSending(true);
 		const result =
@@ -240,7 +249,8 @@ export default function PaletteWindow() {
 		}
 		imagePathsRef.current = [];
 		clearCompose();
-		if (result.skipped?.length) setError(formatSkippedImages(result.skipped));
+		const notice = unsentNoticeRef.current ?? (result.skipped?.length ? formatSkippedImages(result.skipped) : null);
+		if (notice) setError(notice);
 		else close();
 	}
 

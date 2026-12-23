@@ -58,7 +58,7 @@ export function useNotchLifecycle(options?: {
 	const pointerInsideRef = useRef(false);
 	const replyingToRef = useRef<string | null>(null);
 	const heldRef = useRef(false);
-	const parkedDraftRef = useRef<{ entryId: string; until: number } | null>(null);
+	const parkedDraftsRef = useRef(new Map<string, number>());
 	const hasDraftRef = useRef(options?.hasDraft);
 	hasDraftRef.current = options?.hasDraft;
 	const historyRef = useRef(history);
@@ -73,9 +73,16 @@ export function useNotchLifecycle(options?: {
 	const idsToKeep = useCallback((): ReadonlySet<string> => {
 		const ids = new Set<string>();
 		if (replyingToRef.current !== null) ids.add(replyingToRef.current);
-		const parked = parkedDraftRef.current;
-		if (parked && Date.now() < parked.until && hasDraftRef.current?.(parked.entryId)) ids.add(parked.entryId);
+		for (const [entryId, until] of parkedDraftsRef.current) {
+			if (Date.now() < until && hasDraftRef.current?.(entryId)) ids.add(entryId);
+			else parkedDraftsRef.current.delete(entryId);
+		}
 		return ids;
+	}, []);
+
+	const parkDraft = useCallback(() => {
+		if (replyingToRef.current === null) return;
+		parkedDraftsRef.current.set(replyingToRef.current, Date.now() + NOTCH_HISTORY_MS);
 	}, []);
 
 	const cancelCollapse = useCallback(() => {
@@ -123,21 +130,22 @@ export function useNotchLifecycle(options?: {
 	const openReply = useCallback(
 		(entry: NotchHistoryEntry) => {
 			if (replyingToRef.current === null) setFeaturedId(newestVisible(historyRef.current)?.id ?? null);
+			if (replyingToRef.current !== entry.id) parkDraft();
 			replyingToRef.current = entry.id;
 			setReplyingTo(entry.id);
 			open();
 		},
-		[open],
+		[open, parkDraft],
 	);
 
 	const closeReply = useCallback(() => {
 		if (replyingToRef.current === null) return;
-		parkedDraftRef.current = { entryId: replyingToRef.current, until: Date.now() + NOTCH_HISTORY_MS };
+		parkDraft();
 		replyingToRef.current = null;
 		setReplyingTo(null);
 		setFeaturedId(null);
 		collapseAfter(NOTCH_AFTER_READ_MS);
-	}, [collapseAfter]);
+	}, [collapseAfter, parkDraft]);
 
 	const onNotchMessage = useCallback(
 		(message: NotchMessage) => {

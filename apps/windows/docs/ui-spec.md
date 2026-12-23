@@ -289,7 +289,7 @@ Toggles are `role="switch"` buttons.
 - Attach button, `Ctrl+V` image paste, `AttachmentStrip` with thumbnails and `×`,
   `2048`-char clamp, inline errors. A failed send keeps the draft, also when the
   palette was closed meanwhile: the message is back on the next open, still
-  addressed to the same person even if they left. If a new
+  addressed to the same person even if they left. If a new target was picked or a new
   draft was started by then, a notice says that the last message was not sent.
 - If the chosen member goes offline while a draft exists, a new target must be
   picked before sending.

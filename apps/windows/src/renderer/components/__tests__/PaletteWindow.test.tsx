@@ -576,6 +576,65 @@ describe('PaletteWindow selection persistence and reopen (issue #125 review)', (
 		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\clip.png');
 	});
 
+	it('leaves a newly picked target alone when the last message to someone else fails', async () => {
+		let finish: ((result: { ok: boolean; error?: string }) => void) | undefined;
+		electronApi.sendChat = () => new Promise((resolve) => (finish = resolve as typeof finish));
+		const root = await renderPalette({ channel: 'red-door-7', member: 'c1' });
+		await type(root, 'only for Carol');
+		await press(root, 'Enter');
+		await act(async () => {
+			electronApi.simulatePaletteHide();
+		});
+		await act(async () => {
+			showCallback?.();
+			await flush();
+		});
+		await act(async () => {
+			root.root.findByProps({ 'data-testid': 'palette-target-blue-table-42/a1' }).props.onClick();
+			await flush();
+		});
+		await act(async () => {
+			finish?.({ ok: false, error: 'Offline' });
+			await flush();
+		});
+		expect(selectedTarget(root)).toBe('blue-table-42/a1');
+		expect(messageInput(root).props.value).toBe('');
+		expect(textOf(root.root.findByProps({ 'data-testid': 'send-error' }))).toBe(
+			'Your last message to Carol was not sent.',
+		);
+	});
+
+	it('stays open with the notice when an earlier message fails while the next one is on its way', async () => {
+		const finish: Array<(result: { ok: boolean; error?: string }) => void> = [];
+		electronApi.sendChat = () => new Promise((resolve) => finish.push(resolve as (typeof finish)[number]));
+		const hideSpy = spyOn(electronApi, 'hideWindow');
+		const root = await renderPalette({ channel: 'red-door-7', member: 'c1' });
+		await type(root, 'one');
+		await press(root, 'Enter');
+		await act(async () => {
+			electronApi.simulatePaletteHide();
+		});
+		await act(async () => {
+			showCallback?.();
+			await flush();
+		});
+		await type(root, 'two');
+		await press(root, 'Enter');
+		await act(async () => {
+			finish[0]!({ ok: false, error: 'Offline' });
+			await flush();
+		});
+		await act(async () => {
+			finish[1]!({ ok: true });
+			await flush();
+		});
+		expect(messageInput(root).props.value).toBe('');
+		expect(textOf(root.root.findByProps({ 'data-testid': 'send-error' }))).toBe(
+			'Your last message to Carol was not sent.',
+		);
+		expect(hideSpy).not.toHaveBeenCalled();
+	});
+
 	it('never turns a returned private message into one for everyone', async () => {
 		let finish: ((result: { ok: boolean; error?: string }) => void) | undefined;
 		electronApi.sendChat = () => new Promise((resolve) => (finish = resolve as typeof finish));

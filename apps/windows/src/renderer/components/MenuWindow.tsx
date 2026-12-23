@@ -56,12 +56,13 @@ export default function MenuWindow() {
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (e.key !== 'Escape' || e.isComposing) return;
-			if (settingsOpen) setSettingsOpen(false);
+			if (confirmingLeave) setConfirmingLeave(null);
+			else if (settingsOpen) setSettingsOpen(false);
 			else void window.electronAPI.hideWindow();
 		};
 		window.addEventListener('keydown', onKeyDown);
 		return () => window.removeEventListener('keydown', onKeyDown);
-	}, [settingsOpen]);
+	}, [confirmingLeave, settingsOpen]);
 
 	useEffect(() => {
 		let mounted = true;
