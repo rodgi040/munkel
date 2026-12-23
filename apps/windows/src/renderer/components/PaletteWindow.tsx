@@ -120,7 +120,7 @@ export default function PaletteWindow() {
 	}
 
 	function moveSelection(delta: number) {
-		if (recipients.length === 0) return;
+		if (recipients.length === 0 || sending) return;
 		const current = target
 			? recipients.indexOf(target)
 			: resolvePaletteStartIndex(recipients, selected ? { channel: selected.circleCode, member: null } : NOTHING_REMEMBERED);
@@ -299,7 +299,7 @@ export default function PaletteWindow() {
 													if (r.id === target?.id) selectedChipRef.current = node;
 												}}
 												onSelect={() => {
-													select(r);
+													if (!sending) select(r);
 													inputRef.current?.focus();
 												}}
 											/>
@@ -335,7 +335,7 @@ export default function PaletteWindow() {
 							placeholder={targetName ? `Message ${targetName}…` : 'Message…'}
 							value={message}
 							maxLength={MAX_MESSAGE_CHARS}
-							readOnly={recipients.length === 0}
+							readOnly={recipients.length === 0 || sending}
 							autoFocus
 							onChange={(e) => {
 								setMessage(clampMessageText(e.target.value));

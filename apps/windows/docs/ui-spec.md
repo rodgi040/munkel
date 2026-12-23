@@ -292,7 +292,7 @@ Toggles are `role="switch"` buttons.
   addressed to the same person even if they left. If a new target was picked or a new
   draft was started by then, a notice says that the last message was not sent.
 - If the chosen member goes offline while a draft exists, a new target must be
-  picked before sending.
+  picked before sending. Target and text are locked while a message is on its way.
 - A visually hidden status line announces the target to screen readers, because
   the focus never moves to a chip.
 - Without channels the panel says so, points to the menu, and the field is

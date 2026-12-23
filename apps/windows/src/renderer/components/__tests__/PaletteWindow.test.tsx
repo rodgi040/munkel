@@ -576,6 +576,28 @@ describe('PaletteWindow selection persistence and reopen (issue #125 review)', (
 		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\clip.png');
 	});
 
+	it('locks target and text while a message is on its way', async () => {
+		let finish: ((result: { ok: boolean; error?: string }) => void) | undefined;
+		electronApi.sendChat = () => new Promise((resolve) => (finish = resolve as typeof finish));
+		const root = await renderPalette({ channel: 'red-door-7', member: 'c1' });
+		await type(root, 'only for Carol');
+		await press(root, 'Enter');
+		await act(async () => {
+			root.root.findByProps({ 'data-testid': 'palette-target-blue-table-42/a1' }).props.onClick();
+			await flush();
+		});
+		await press(root, 'ArrowUp');
+		expect(selectedTarget(root)).toBe('red-door-7/c1');
+		expect(messageInput(root).props.readOnly).toBe(true);
+		await act(async () => {
+			finish?.({ ok: false, error: 'Offline' });
+			await flush();
+		});
+		expect(selectedTarget(root)).toBe('red-door-7/c1');
+		expect(messageInput(root).props.value).toBe('only for Carol');
+		expect(messageInput(root).props.readOnly).toBe(false);
+	});
+
 	it('leaves a newly picked target alone when the last message to someone else fails', async () => {
 		let finish: ((result: { ok: boolean; error?: string }) => void) | undefined;
 		electronApi.sendChat = () => new Promise((resolve) => (finish = resolve as typeof finish));
