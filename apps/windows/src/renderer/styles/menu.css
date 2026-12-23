@@ -215,15 +215,26 @@
 	flex-direction: column;
 	gap: 12px;
 	max-height: 400px;
+}
+
+/* The scrollbar sits in the panel's own padding, so nothing shifts when it appears. */
+.menu-view > .channel-list,
+.menu-view > .settings-view {
+	flex-shrink: 1;
 	margin-right: -14px;
-	padding-right: 14px;
+	padding-right: 6px;
 	overflow-y: auto;
-	scrollbar-gutter: auto;
+	scrollbar-gutter: stable;
 }
 
 .menu-view > .channel-list {
-	flex-shrink: 1;
 	min-height: 118px;
+}
+
+.menu-view > .settings-view {
+	min-height: 0;
+	margin-bottom: -14px;
+	padding-bottom: 14px;
 }
 
 .channel-card {
