@@ -6,7 +6,7 @@ import { hardenWindowNavigation } from './window-security';
 import { shouldReopenMenu } from './menu-dismiss';
 import { getMenuAnchor, getMenuBounds, MENU_WINDOW_HEIGHT, MENU_WINDOW_WIDTH } from './menu-placement';
 import { applyBounds } from './window-bounds';
-import { whenWindowReady } from './window-ready';
+import type { RendererReadyGate } from './window-ready';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
 import { debugMenu } from './logger';
 
@@ -26,7 +26,6 @@ export function createMenuWindow(opts: { isDismissSuppressed?: () => boolean } =
 		alwaysOnTop: true,
 		transparent: true,
 		backgroundColor: '#00000000',
-		// The panel is smaller than the window, so it draws its own shadow.
 		hasShadow: false,
 		thickFrame: false,
 		webPreferences: {
@@ -56,7 +55,7 @@ export function createMenuWindow(opts: { isDismissSuppressed?: () => boolean } =
 	return win;
 }
 
-export function toggleMenuWindow(win: BrowserWindow | null): void {
+export function toggleMenuWindow(win: BrowserWindow | null, whenReady: RendererReadyGate['whenReady']): void {
 	if (!win) {
 		debugMenu('toggleMenuWindow: win is null');
 		return;
@@ -80,7 +79,7 @@ export function toggleMenuWindow(win: BrowserWindow | null): void {
 	debugMenu('toggleMenuWindow: shouldShow=', shouldShow);
 
 	if (shouldShow) {
-		showMenuWindow(win);
+		showMenuWindow(win, whenReady);
 	} else {
 		debugMenu('toggleMenuWindow: guard consumed, resetting lastHideWasBlur');
 		lastHideWasBlur = false;
@@ -93,11 +92,11 @@ function placeMenuWindow(win: BrowserWindow): void {
 	win.webContents.send(PUSH_CHANNELS.MENU_SHOW, getMenuAnchor(display));
 }
 
-export function showMenuWindow(win: BrowserWindow | null): void {
+export function showMenuWindow(win: BrowserWindow | null, whenReady: RendererReadyGate['whenReady']): void {
 	if (!win) return;
 	debugMenu('showMenuWindow: showing and focusing');
 	lastHideWasBlur = false;
-	whenWindowReady(win, () => {
+	whenReady(win, () => {
 		if (win.isMinimized()) win.restore();
 		placeMenuWindow(win);
 		win.show();

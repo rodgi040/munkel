@@ -5,7 +5,6 @@ export interface PreferenceToggle {
 	toggle: () => Promise<void>;
 }
 
-/** Optimistic on/off preference that snaps back when saving fails. */
 export function usePreferenceToggle(
 	load: (() => Promise<boolean>) | null,
 	save: (enabled: boolean) => Promise<boolean>,

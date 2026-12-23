@@ -1,9 +1,5 @@
 import { normalizeSafeImageMime } from '../../shared/image-mime';
 
-/**
- * Decodes in the renderer, writes in the main process: the notch window has no
- * focus, and Chromium rejects `navigator.clipboard` without it.
- */
 export async function copyImageAsPng(base64: string, mime = 'image/avif'): Promise<boolean> {
 	const png = await decodeToPng(base64, mime);
 	return window.electronAPI.notchCopyImage(new Uint8Array(await png.arrayBuffer()));

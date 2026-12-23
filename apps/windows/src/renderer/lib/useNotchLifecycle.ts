@@ -26,7 +26,6 @@ function newestVisible(history: NotchHistoryEntry[]): NotchHistoryEntry | null {
 export interface UseNotchLifecycleReturn {
 	history: NotchHistoryEntry[];
 	newest: NotchHistoryEntry | null;
-	/** The entry shown in full on top. Stays put while a reply is open so nothing shifts under the cursor. */
 	featured: NotchHistoryEntry | null;
 	phase: NotchPhase;
 	ui: NotchUiState;
@@ -43,8 +42,8 @@ export interface UseNotchLifecycleReturn {
 
 export function useNotchLifecycle(options?: {
 	onNotchHide?: () => void;
-	/** Keeps the card open without the pointer on it, e.g. behind the lightbox. */
 	held?: boolean;
+	hasDraft?: (entryId: string) => boolean;
 }): UseNotchLifecycleReturn {
 	const [history, setHistory] = useState<NotchHistoryEntry[]>([]);
 	const [phase, setPhase] = useState<NotchPhase>('rest');
@@ -59,6 +58,9 @@ export function useNotchLifecycle(options?: {
 	const pointerInsideRef = useRef(false);
 	const replyingToRef = useRef<string | null>(null);
 	const heldRef = useRef(false);
+	const parkedDraftRef = useRef<{ entryId: string; until: number } | null>(null);
+	const hasDraftRef = useRef(options?.hasDraft);
+	hasDraftRef.current = options?.hasDraft;
 	const historyRef = useRef(history);
 	historyRef.current = history;
 
@@ -67,6 +69,14 @@ export function useNotchLifecycle(options?: {
 	const replyOpen = replyingTo !== null;
 	const cardOpen = phase === 'full' || ui === 'open' || replyOpen;
 	const unread = !!newest && !newest.isOwn && !interacted && !cardOpen;
+
+	const idsToKeep = useCallback((): ReadonlySet<string> => {
+		const ids = new Set<string>();
+		if (replyingToRef.current !== null) ids.add(replyingToRef.current);
+		const parked = parkedDraftRef.current;
+		if (parked && Date.now() < parked.until && hasDraftRef.current?.(parked.entryId)) ids.add(parked.entryId);
+		return ids;
+	}, []);
 
 	const cancelCollapse = useCallback(() => {
 		if (collapseTimer.current) clearTimeout(collapseTimer.current);
@@ -122,6 +132,7 @@ export function useNotchLifecycle(options?: {
 
 	const closeReply = useCallback(() => {
 		if (replyingToRef.current === null) return;
+		parkedDraftRef.current = { entryId: replyingToRef.current, until: Date.now() + NOTCH_HISTORY_MS };
 		replyingToRef.current = null;
 		setReplyingTo(null);
 		setFeaturedId(null);
@@ -140,7 +151,7 @@ export function useNotchLifecycle(options?: {
 				insertNotchEntry(historyRef.current, entry),
 				Date.now(),
 				NOTCH_HISTORY_MS,
-				replyingToRef.current,
+				idsToKeep(),
 			);
 			historyRef.current = next;
 			setHistory(next);
@@ -150,7 +161,7 @@ export function useNotchLifecycle(options?: {
 			setPhase('full');
 			collapseAfter(notchDisplayMs(entry));
 		},
-		[collapseAfter],
+		[collapseAfter, idsToKeep],
 	);
 
 	const held = options?.held ?? false;
@@ -164,12 +175,12 @@ export function useNotchLifecycle(options?: {
 	useEffect(() => {
 		const pruneTimer = setInterval(() => {
 			setHistory((current) => {
-				const pruned = pruneNotchHistory(current, Date.now(), NOTCH_HISTORY_MS, replyingToRef.current);
+				const pruned = pruneNotchHistory(current, Date.now(), NOTCH_HISTORY_MS, idsToKeep());
 				return pruned.length === current.length ? current : pruned;
 			});
 		}, PRUNE_INTERVAL_MS);
 		return () => clearInterval(pruneTimer);
-	}, []);
+	}, [idsToKeep]);
 
 	const onNotchHide = options?.onNotchHide;
 	useEffect(() => {
@@ -185,21 +196,15 @@ export function useNotchLifecycle(options?: {
 			open();
 			collapseAfter(notchDisplayMs(latest));
 		});
-		const removePointerLeft = window.electronAPI.onNotchPointerLeft(() => {
-			if (pointerInsideRef.current) pointerLeft();
-		});
 		return () => {
 			removeHide();
 			removeReopen();
-			removePointerLeft();
 		};
-	}, [closeReply, collapse, collapseAfter, open, pointerLeft, setPointer, onNotchHide]);
+	}, [closeReply, collapse, collapseAfter, open, setPointer, onNotchHide]);
 
 	const empty = history.length === 0;
 	useEffect(() => {
-		// A message may have come in between this render and its effects.
 		if (!empty || historyRef.current.length > 0) return;
-		// The tab shrinks away without a mouse-leave, so forget the pointer here.
 		setPointer(false);
 		collapse();
 		const emptyTimer = setTimeout(() => {

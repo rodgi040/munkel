@@ -7,7 +7,7 @@ describe('createNotchPointerWatch', () => {
 	let timers: FakeTimers;
 	let cursor = { x: 0, y: 0 };
 	let visible = true;
-	let left = 0;
+	let positions: Array<{ x: number; y: number }> = [];
 
 	const win = {
 		isDestroyed: () => false,
@@ -19,9 +19,7 @@ describe('createNotchPointerWatch', () => {
 		return createNotchPointerWatch({
 			getWindow: () => win,
 			getCursor: () => cursor,
-			onPointerLeft: () => {
-				left += 1;
-			},
+			onPointer: (position) => positions.push(position),
 		});
 	}
 
@@ -30,18 +28,20 @@ describe('createNotchPointerWatch', () => {
 		timers.install();
 		cursor = { x: 200, y: 20 };
 		visible = true;
-		left = 0;
+		positions = [];
 	});
 
 	afterEach(() => timers.restore());
 
-	it('reports a pointer that left the window without a mouse-leave event', () => {
+	it('reports where the pointer is inside the window while the notch counts as hovered', () => {
 		createWatch().setActive(true);
-		timers.advance(1_000);
-		expect(left).toBe(0);
+		timers.advance(400);
 		cursor = { x: 900, y: 600 };
 		timers.advance(400);
-		expect(left).toBe(1);
+		expect(positions).toEqual([
+			{ x: 100, y: 20 },
+			{ x: 800, y: 600 },
+		]);
 	});
 
 	it('is silent while inactive and stops when the window hides', () => {
@@ -56,6 +56,6 @@ describe('createNotchPointerWatch', () => {
 		timers.advance(400);
 		visible = true;
 		timers.advance(1_000);
-		expect(left).toBe(0);
+		expect(positions).toEqual([]);
 	});
 });

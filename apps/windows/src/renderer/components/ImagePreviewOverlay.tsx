@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { IncomingImage } from '../../shared/types';
 import { normalizeSafeImageMime } from '../../shared/image-mime';
 import type { FullImageCacheEntry } from '../lib/full-image-cache';
@@ -7,7 +7,6 @@ import { Icon } from './Icon';
 export interface ImagePreviewOverlayProps {
 	mode: 'hover' | 'lightbox';
 	image: IncomingImage;
-	/** `undefined` while loading, `null` when the download failed. */
 	full: FullImageCacheEntry | null | undefined;
 	copied?: boolean;
 	onClose?: () => void;
@@ -38,23 +37,24 @@ function useWindowSize(): { width: number; height: number } {
 	return size;
 }
 
-/**
- * The enlarged picture. On hover it is a click-through glance; opened by click
- * it is a dialog that any click closes.
- */
 export default function ImagePreviewOverlay({ mode, image, full, copied = false, onClose }: ImagePreviewOverlayProps) {
 	const size = fittedPreviewSize(image, useWindowSize());
 	const src = full
 		? `data:${normalizeSafeImageMime(full.mime)};base64,${full.data}`
 		: `data:image/avif;base64,${image.thumb}`;
 	const lightbox = mode === 'lightbox';
+	const overlayRef = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (lightbox) overlayRef.current?.focus();
+	}, [lightbox]);
 
 	return (
 		<div
+			ref={overlayRef}
 			className={lightbox ? 'image-preview-overlay image-lightbox-overlay' : 'image-preview-overlay'}
 			data-testid={lightbox ? 'image-lightbox-overlay' : 'image-preview-overlay'}
 			onClick={onClose}
-			{...(lightbox ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Image' } : { 'aria-hidden': true })}
+			{...(lightbox ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Image', tabIndex: -1 } : { 'aria-hidden': true })}
 		>
 			<div className="image-preview-backdrop" />
 			<div key={image.id} className="image-preview-card" style={size}>

@@ -15,7 +15,10 @@ import type { LastPaletteTarget } from '../../shared/types';
 const OFFLINE_ERROR = 'Channel offline — message not sent.';
 const NOTHING_REMEMBERED: LastPaletteTarget = { channel: null, member: null };
 
-/** Pick a target chip and type, all in one step. The field always has the focus. */
+function nameOf(recipient: PaletteRecipient): string {
+	return recipient.isEveryone ? `everyone in ${recipient.circleCode}` : recipient.label;
+}
+
 export default function PaletteWindow() {
 	const { state, sendChat, sendImages, selectImages } = useAppStore();
 	const [remembered, setRemembered] = useState<LastPaletteTarget | null>(null);
@@ -41,6 +44,8 @@ export default function PaletteWindow() {
 	const hasDraft = message.trim().length > 0 || imagePaths.length > 0;
 	const targetLeft = selected !== null && target === null && hasDraft;
 	const canSend = target !== null && hasDraft && !sending;
+	const hasDraftRef = useRef(hasDraft);
+	hasDraftRef.current = hasDraft;
 
 	useEffect(() => {
 		imagePathsRef.current = imagePaths;
@@ -48,7 +53,6 @@ export default function PaletteWindow() {
 
 	function clearCompose() {
 		composeEpochRef.current += 1;
-		// A running send still reads its files; it cleans them up itself.
 		if (!sendingRef.current) {
 			for (const path of imagePathsRef.current) void window.electronAPI.discardClipboardImage(path);
 		}
@@ -61,7 +65,10 @@ export default function PaletteWindow() {
 	}
 
 	useEffect(() => {
-		void window.electronAPI.getLastPaletteTarget().then(setRemembered);
+		void window.electronAPI
+			.getLastPaletteTarget()
+			.catch(() => NOTHING_REMEMBERED)
+			.then(setRemembered);
 		const removeShow = window.electronAPI.onPaletteShow(() => {
 			selectionPendingRef.current = true;
 			setClosing(false);
@@ -84,13 +91,12 @@ export default function PaletteWindow() {
 	useEffect(() => {
 		if (!selectionPendingRef.current || remembered === null || recipients.length === 0) return;
 		selectionPendingRef.current = false;
+		if (hasDraftRef.current) return;
 		setSelected(recipients[resolvePaletteStartIndex(recipients, remembered)]);
 	}, [openToken, remembered, recipients]);
 
-	// Someone leaving must never turn a private draft into a broadcast, so the
-	// selection only moves on by itself while nothing is typed.
 	useEffect(() => {
-		if (!selected || target || hasDraft || recipients.length === 0) return;
+		if (!selected || target || hasDraft || hasDraftRef.current || recipients.length === 0) return;
 		setSelected(recipients[resolvePaletteStartIndex(recipients, { channel: selected.circleCode, member: null })]);
 	}, [selected, target, hasDraft, recipients]);
 
@@ -144,7 +150,6 @@ export default function PaletteWindow() {
 		}
 	}
 
-	/** Tab still reaches the buttons; typing from there goes back into the field. */
 	function handlePanelKeyDown(e: KeyboardEvent<HTMLDivElement>) {
 		if (e.target === inputRef.current) return;
 		if (e.key === 'Escape') close();
@@ -196,6 +201,20 @@ export default function PaletteWindow() {
 		}
 	}
 
+	function recoverFailedSend(recipient: PaletteRecipient, text: string, paths: string[], reason: string) {
+		if (hasDraftRef.current) {
+			for (const path of paths) void window.electronAPI.discardClipboardImage(path);
+			setError(`Your last message to ${nameOf(recipient)} was not sent.`);
+			return;
+		}
+		hasDraftRef.current = true;
+		imagePathsRef.current = paths;
+		setMessage(text);
+		setImagePaths(paths);
+		setSelected(recipient);
+		setError(reason);
+	}
+
 	async function handleSend() {
 		if (!canSend || !target) return;
 		const text = message.trim();
@@ -209,9 +228,8 @@ export default function PaletteWindow() {
 				? await sendImages(target.circleCode, paths, text, target.memberId)
 				: await sendChat(target.circleCode, text, target.memberId);
 
-		// Closed meanwhile: whatever is on screen now belongs to a newer message.
 		if (composeEpochRef.current !== epoch) {
-			if (!result.ok) for (const path of paths) void window.electronAPI.discardClipboardImage(path);
+			if (!result.ok) recoverFailedSend(target, text, paths, result.error ?? OFFLINE_ERROR);
 			return;
 		}
 		sendingRef.current = false;
@@ -226,7 +244,7 @@ export default function PaletteWindow() {
 		else close();
 	}
 
-	const targetName = target === null ? null : target.isEveryone ? `everyone in ${target.circleCode}` : target.label;
+	const targetName = target === null ? null : nameOf(target);
 
 	return (
 		<div
@@ -237,7 +255,6 @@ export default function PaletteWindow() {
 			}}
 		>
 			<div
-				// Restarts the entrance on every open; the window itself is reused.
 				key={openToken}
 				className={`palette glass${closing ? ' palette-closing' : ''}`}
 				data-testid="palette"
@@ -283,6 +300,10 @@ export default function PaletteWindow() {
 					</div>
 				)}
 
+				<p className="sr-only" role="status" data-testid="palette-announcement">
+					{targetName && `To ${targetName}`}
+				</p>
+
 				<div className="palette-composer">
 					<AttachmentStrip paths={imagePaths} disabled={sending} onRemove={handleRemoveImage} />
 					<div className="palette-compose-row">
@@ -304,6 +325,7 @@ export default function PaletteWindow() {
 							placeholder={targetName ? `Message ${targetName}…` : 'Message…'}
 							value={message}
 							maxLength={MAX_MESSAGE_CHARS}
+							readOnly={recipients.length === 0}
 							autoFocus
 							onChange={(e) => {
 								setMessage(clampMessageText(e.target.value));
@@ -353,7 +375,6 @@ function TargetChip({ recipient, selected, chipRef, onSelect }: TargetChipProps)
 			type="button"
 			role="radio"
 			aria-checked={selected}
-			// The field keeps the focus: arrow keys reach every chip from there.
 			tabIndex={-1}
 			className={`palette-target${selected ? ' selected' : ''}`}
 			data-testid={`palette-target-${recipient.id}`}

@@ -8,7 +8,6 @@ export interface MessageTextProps {
 	className?: string;
 }
 
-/** Wrapping message text with clickable links; dragging to select never opens one. */
 export function MessageText({ text, className }: MessageTextProps) {
 	const tokens = useMemo(() => tokenizeUrls(text), [text]);
 	const pointerDown = useRef<{ x: number; y: number } | null>(null);

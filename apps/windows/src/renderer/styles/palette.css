@@ -52,7 +52,7 @@
 	flex-direction: column;
 	gap: 12px;
 	min-height: 0;
-	max-height: 360px;
+	max-height: 332px;
 	padding: 12px 4px 12px 12px;
 	overflow-y: auto;
 	scrollbar-gutter: stable;

@@ -37,10 +37,6 @@ export function resetNotchInteractiveState(): void {
 	state.previewMode = 'off';
 }
 
-/**
- * Clicks pass through everywhere except on the shape itself. Only the lightbox
- * takes the whole window; the hover preview stays click-through around the card.
- */
 export function syncNotchMouseInteractiveState(notchWindow: BrowserWindow | null): void {
 	if (!notchWindow || notchWindow.isDestroyed()) return;
 	const ignore = state.previewMode !== 'lightbox' && !state.notchInteractive;

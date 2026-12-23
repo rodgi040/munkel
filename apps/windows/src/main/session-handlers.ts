@@ -95,10 +95,8 @@ export interface SessionHandlerOptions {
 		on: (event: 'will-quit', listener: () => void) => void;
 	};
 	dialog: {
-		/** `owner` is the window that asked, so the dialog opens on top of it. */
 		showOpenDialog: (owner: BrowserWindow | null, options: OpenDialogOptions) => Promise<OpenDialogReturnValue>;
 	};
-	/** Small data-URL thumbnail, or null when the file can't be decoded. */
 	createImagePreview?: (filePath: string) => Promise<string | null>;
 	clipboard: {
 		readImage: () => NativeImage | Promise<NativeImage>;
@@ -122,7 +120,6 @@ export function registerSessionHandlers(
 	const clipboardImpl = options.clipboard;
 
 	const ownedClipboardTempPaths = new Set<string>();
-	/** Only files this process handed out itself can be previewed. */
 	const previewablePaths = new Set<string>();
 	const clipboardTempDir = createClipboardTempDir({ tmpdir: () => os.tmpdir(), join: path.join, mkdtemp });
 

@@ -145,7 +145,8 @@
 	width: 340px;
 	margin-left: -170px;
 	/* 40px below the card stay free for the shadow and the spring's overshoot. */
-	max-height: calc(100vh - 40px);
+	/* The fixed cap keeps the card still while a hover preview enlarges the window. */
+	max-height: min(500px, calc(100vh - 40px));
 	padding: 15px;
 	overflow-y: auto;
 	opacity: 0;
@@ -230,7 +231,7 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	flex: 0 8 auto;
-	min-width: 0;
+	min-width: 64px;
 }
 
 .message-text {
@@ -593,6 +594,7 @@
 .image-lightbox-overlay {
 	pointer-events: auto;
 	cursor: zoom-out;
+	outline: none;
 }
 
 .image-preview-backdrop {

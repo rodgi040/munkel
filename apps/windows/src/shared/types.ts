@@ -11,7 +11,6 @@ export interface DisplayInfo {
 	isPrimary: boolean;
 }
 
-/** Screen corner the menu panel hugs, following the taskbar. */
 export interface MenuAnchor {
 	vertical: 'top' | 'bottom';
 	horizontal: 'left' | 'right';
@@ -94,7 +93,6 @@ export interface NotchMessage {
 	isOwn?: boolean;
 }
 
-/** `hover` only enlarges the window; `lightbox` also takes clicks and keyboard focus. */
 export type NotchPreviewMode = 'off' | 'hover' | 'lightbox';
 
 export interface IpcApi {
@@ -125,7 +123,7 @@ export interface IpcApi {
 	saveClipboardImage: () => Promise<string | null>;
 	discardClipboardImage: (filePath: string) => Promise<boolean>;
 
-	notchReady: () => Promise<void>;
+	rendererReady: () => Promise<void>;
 	beginNotchReply: () => Promise<void>;
 	endNotchReply: () => Promise<void>;
 	notchSetInteractive: (interactive: boolean) => Promise<void>;
@@ -183,7 +181,7 @@ export interface IpcApi {
 	onNotchHide: (callback: () => void) => () => void;
 	onNotchReopen: (callback: () => void) => () => void;
 	onNotchCopyHovered: (callback: () => void) => () => void;
-	onNotchPointerLeft: (callback: () => void) => () => void;
+	onNotchPointerCheck: (callback: (pointer: { x: number; y: number }) => void) => () => void;
 }
 
 declare global {

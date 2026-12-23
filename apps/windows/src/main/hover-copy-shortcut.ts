@@ -104,7 +104,6 @@ export function wireHoverCopyDisarm(controller: HoverCopyController, win: HoverC
 	}
 	wiredWindows.add(win);
 	const disarm = () => controller.setActive(false);
-	// A destroyed window throws on `webContents`, and disposing after a crash must still work.
 	const contents = win.webContents;
 	win.on('hide', disarm);
 	contents.on('render-process-gone', disarm);

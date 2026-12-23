@@ -6,14 +6,9 @@ export interface MenuDisplay {
 	workArea: Rectangle;
 }
 
-/** 320px panel, 12px gap to the taskbar corner, 28px room for the shadow. */
 export const MENU_WINDOW_WIDTH = 360;
 export const MENU_WINDOW_HEIGHT = 760;
 
-/**
- * The taskbar is the only thing that insets the work area, so the largest inset
- * names its edge. An auto-hiding taskbar leaves no inset; assume the bottom.
- */
 export function getMenuAnchor({ bounds, workArea }: MenuDisplay): MenuAnchor {
 	const top = workArea.y - bounds.y;
 	const left = workArea.x - bounds.x;

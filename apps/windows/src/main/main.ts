@@ -108,12 +108,12 @@ const notchWindowDeps = {
 	createWindow: (options: Electron.BrowserWindowConstructorOptions) => new BrowserWindow(options),
 };
 const paletteWindowDeps = notchWindowDeps;
-const notchReadyGate = createRendererReadyGate();
+const rendererReadyGate = createRendererReadyGate();
 const notchDelivery = createNotchDelivery();
 const notchPointerWatch = createNotchPointerWatch({
 	getWindow: () => notchWindow,
 	getCursor: () => screen.getCursorScreenPoint(),
-	onPointerLeft: () => sendToWindow(notchWindow, PUSH_CHANNELS.NOTCH_POINTER_LEFT),
+	onPointer: (pointer) => sendToWindow(notchWindow, PUSH_CHANNELS.NOTCH_POINTER_CHECK, pointer),
 });
 const notchClipboard: NotchClipboard = {
 	writeText: (text) => clipboard.writeText(text),
@@ -177,11 +177,10 @@ function ensurePaletteWindow(): BrowserWindow {
 }
 
 app.on('second-instance', () => {
-	showMenuWindow(ensureMenuWindow());
+	showMenuWindow(ensureMenuWindow(), rendererReadyGate.whenReady);
 });
 
 function togglePalette() {
-	// Hiding a window takes its open file dialog with it.
 	if (fileDialogOpen) return;
 	const win = ensurePaletteWindow();
 	if (win.isVisible()) {
@@ -213,7 +212,7 @@ function broadcastState(update: ReturnType<AppState['getState']>): void {
 
 const notchDispatchDeps: NotchDispatchDeps = {
 	ensureNotchWindow,
-	whenNotchReady: notchReadyGate.whenReady,
+	whenNotchReady: rendererReadyGate.whenReady,
 	showNotch: (win) => {
 		placeNotchForArrival(win, activeAppState?.getPreferredDisplayId() ?? null, notchWindowDeps);
 		showNotch(win);
@@ -252,7 +251,7 @@ app.whenReady().then(async () => {
 	try {
 		tray = createTray({
 			toggleMenu: () => {
-				if (!fileDialogOpen) toggleMenuWindow(ensureMenuWindow());
+				if (!fileDialogOpen) toggleMenuWindow(ensureMenuWindow(), rendererReadyGate.whenReady);
 			},
 			showPalette: () => {
 				const win = ensurePaletteWindow();
@@ -412,7 +411,7 @@ app.whenReady().then(async () => {
 		},
 		hidePalette: () => hidePalette(paletteWindow),
 		quitApp: () => app.quit(),
-		notchReady: () => notchReadyGate.markReady(notchWindow),
+		rendererReady: (win) => rendererReadyGate.markReady(win),
 		beginNotchReply: () => {
 			setNotchReplying(true);
 			focusNotch(notchWindow);

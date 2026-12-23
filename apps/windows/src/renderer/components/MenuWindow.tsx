@@ -44,12 +44,24 @@ export default function MenuWindow() {
 	);
 
 	useEffect(() => {
-		return window.electronAPI.onMenuShow((nextAnchor) => {
+		const removeShow = window.electronAPI.onMenuShow((nextAnchor) => {
 			setAnchor(nextAnchor);
 			setSettingsOpen(false);
 			setConfirmingLeave(null);
 		});
+		void window.electronAPI.rendererReady();
+		return removeShow;
 	}, []);
+
+	useEffect(() => {
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key !== 'Escape' || e.isComposing) return;
+			if (settingsOpen) setSettingsOpen(false);
+			else void window.electronAPI.hideWindow();
+		};
+		window.addEventListener('keydown', onKeyDown);
+		return () => window.removeEventListener('keydown', onKeyDown);
+	}, [settingsOpen]);
 
 	useEffect(() => {
 		let mounted = true;
@@ -84,13 +96,7 @@ export default function MenuWindow() {
 				if (e.target === e.currentTarget) void window.electronAPI.hideWindow();
 			}}
 		>
-			<div
-				className="menu-window glass"
-				onKeyDown={(e) => {
-					if (e.key === 'Escape') setSettingsOpen(false);
-				}}
-			>
-				{/* Stays mounted behind the settings so a half-typed code or shortcut survives. */}
+			<div className="menu-window glass">
 				<div className="menu-view" hidden={settingsOpen}>
 					<header className="menu-header">
 						<BrandGlyph size={18} />
@@ -178,7 +184,6 @@ export default function MenuWindow() {
 	);
 }
 
-/** Shows only while a channel is really down, so it clears itself on reconnect. */
 function RelayNotice() {
 	const { state, relayError, clearRelayError } = useAppStore();
 	const offline = state.circles.filter((c) => !c.isConnected);

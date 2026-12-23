@@ -28,7 +28,7 @@ export const IPC_CHANNELS = {
   GET_LAUNCH_AT_LOGIN: 'get-launch-at-login',
   SET_LAUNCH_AT_LOGIN: 'set-launch-at-login',
 
-  NOTCH_READY: 'notch-ready',
+  RENDERER_READY: 'renderer-ready',
   NOTCH_BEGIN_REPLY: 'notch-begin-reply',
   NOTCH_END_REPLY: 'notch-end-reply',
   NOTCH_SET_INTERACTIVE: 'notch-set-interactive',
@@ -73,7 +73,7 @@ export const PUSH_CHANNELS = {
   NOTCH_HIDE: 'notch-hide',
   NOTCH_REOPEN: 'notch-reopen',
   NOTCH_COPY_HOVERED: 'notch-copy-hovered',
-  NOTCH_POINTER_LEFT: 'notch-pointer-left',
+  NOTCH_POINTER_CHECK: 'notch-pointer-check',
   RELAY_ERROR: 'relay-error',
   MENU_SHOW: 'menu-show',
   DISPLAYS_CHANGED: 'displays-changed',

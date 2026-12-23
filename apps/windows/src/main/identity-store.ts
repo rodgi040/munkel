@@ -28,7 +28,6 @@ export interface PersistedState {
 	allowInScreenshots: boolean;
 	showOwnNotchMessages: boolean;
 	preferredDisplayId: number | null;
-	/** `codeTag` of the channel last picked in quick send — never its code. */
 	lastPaletteChannelTag: string | null;
 	lastPaletteMember: string | null;
 }

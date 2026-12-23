@@ -1,4 +1,4 @@
-import type { Ref } from 'react';
+import { useEffect, useRef, type Ref } from 'react';
 import { MAX_MESSAGE_CHARS } from '@munkel/shared-wire/message-limits';
 import type { ReplyDraft } from '../lib/useNotchReply';
 import { Icon } from './Icon';
@@ -7,7 +7,6 @@ export interface NotchReplyProps {
 	entryId: string;
 	draft: ReplyDraft;
 	counterpart: string;
-	/** Own broadcasts have nobody to answer privately. */
 	canBePrivate: boolean;
 	sentLabel: string | null;
 	inputRef: Ref<HTMLInputElement>;
@@ -19,6 +18,10 @@ export interface NotchReplyProps {
 
 export function NotchReply(props: NotchReplyProps) {
 	const { draft } = props;
+	const errorRef = useRef<HTMLParagraphElement>(null);
+	useEffect(() => {
+		errorRef.current?.scrollIntoView?.({ block: 'nearest' });
+	}, [draft.error]);
 
 	if (props.sentLabel) {
 		return (
@@ -72,7 +75,7 @@ export function NotchReply(props: NotchReplyProps) {
 				</button>
 			</div>
 			{draft.error && (
-				<p className="reply-error" role="alert">
+				<p ref={errorRef} className="reply-error" role="alert">
 					{draft.error}
 				</p>
 			)}

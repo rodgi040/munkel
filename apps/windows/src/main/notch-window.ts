@@ -39,11 +39,6 @@ type ScreenDeps = Pick<NotchWindowDeps, 'screen'>;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/**
- * The window never follows the content. It is a fixed, click-through canvas:
- * the 340px card plus its 10px ears and room for the shadow on each side. The
- * card grows and shrinks inside it, so nothing can be cut off mid-animation.
- */
 export const NOTCH_WINDOW_WIDTH = 420;
 export const NOTCH_WINDOW_HEIGHT = 540;
 const NOTCH_HIDE_DELAY_MS = 250;
@@ -61,14 +56,6 @@ function findDisplay(displayId: number | null | undefined, deps: ScreenDeps): No
 	return deps.screen.getAllDisplays?.().find((display) => display.id === displayId);
 }
 
-export function resolveTargetDisplay(
-	preferredDisplayId: number | null | undefined,
-	deps: ScreenDeps,
-): NotchWindowDisplay {
-	return findDisplay(preferredDisplayId, deps) ?? deps.screen.getPrimaryDisplay();
-}
-
-/** The chosen display, or — on "Auto" — the one the user is working on, like `NSScreen.main`. */
 export function resolveNotchDisplay(
 	preferredDisplayId: number | null | undefined,
 	deps: ScreenDeps,
@@ -80,7 +67,6 @@ export function resolveNotchDisplay(
 	return active ?? deps.screen.getPrimaryDisplay();
 }
 
-/** Centered on the physical display so a side taskbar does not push it off-center. */
 function notchCenterX(display: NotchWindowDisplay): number {
 	const { x, width } = display.bounds ?? display.workArea;
 	return x + width / 2;
@@ -95,11 +81,6 @@ export function getNotchBounds(display: NotchWindowDisplay): Electron.Rectangle 
 	return { x: Math.min(Math.max(centered, workArea.x), rightmost), y: workArea.y, width, height };
 }
 
-/**
- * The widest part of the work area that shares the compact window's center and
- * top edge. The card must not move under the pointer when a preview opens,
- * otherwise the hover ends at once and the preview flaps open and shut.
- */
 export function getNotchPreviewBounds(display: NotchWindowDisplay): Electron.Rectangle {
 	const { workArea } = display;
 	const compact = getNotchBounds(display);
@@ -119,7 +100,6 @@ function placeNotch(win: BrowserWindow, display: NotchWindowDisplay): void {
 	win.setBounds(getPreviewMode() === 'off' ? getNotchBounds(display) : getNotchPreviewBounds(display));
 }
 
-/** Re-anchors after a display or preference change; "Auto" stays on its current display. */
 export function repositionNotchWindow(
 	win: BrowserWindow | null,
 	preferredDisplayId: number | null | undefined,
@@ -129,7 +109,6 @@ export function repositionNotchWindow(
 	placeNotch(win, findDisplay(preferredDisplayId, deps) ?? displayUnderNotch(win, deps));
 }
 
-/** Moves the notch to where the user is, unless they are in the middle of using it. */
 export function placeNotchForArrival(
 	win: BrowserWindow | null,
 	preferredDisplayId: number | null | undefined,
@@ -188,7 +167,6 @@ export function createNotchWindow(
 	return win;
 }
 
-/** A crashed renderer never draws again, so the window is dropped and the next message builds a new one. */
 export function onNotchRendererGone(win: BrowserWindow, onGone: () => void): void {
 	win.webContents.on('render-process-gone', (_event, details) => {
 		console.error(`[munkel] notch renderer gone (${details?.reason ?? 'unknown'}), replacing the window`);
@@ -218,7 +196,6 @@ export function requestNotchHide(win: BrowserWindow | null): void {
 
 export interface NotchDelivery {
 	send(win: BrowserWindow, message: NotchMessage): void;
-	/** True when the renderer has seen every message sent to it, so "empty" is still current. */
 	isUpToDate(win: BrowserWindow | null, receivedCount: unknown): boolean;
 }
 

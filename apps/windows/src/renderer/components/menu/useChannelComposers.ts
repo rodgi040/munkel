@@ -31,13 +31,14 @@ function withoutChannel<T>(map: PerChannel<T>, code: string): PerChannel<T> {
 	return next;
 }
 
-/** Drafts live per channel code and survive switching to the settings view. */
 export function useChannelComposers(): {
 	composerFor: (code: string) => ChannelComposer;
 	invalidate: (code: string) => void;
 	discard: (code: string) => void;
 } {
-	const { sendChat, sendImages, selectImages } = useAppStore();
+	const { state, sendChat, sendImages, selectImages } = useAppStore();
+	const circlesRef = useRef(state.circles);
+	circlesRef.current = state.circles;
 	const [messages, setMessages] = useState<PerChannel<string>>({});
 	const [recipients, setRecipients] = useState<PerChannel<string>>({});
 	const [errors, setErrors] = useState<PerChannel<string>>({});
@@ -104,7 +105,8 @@ export function useChannelComposers(): {
 	async function attachImages(code: string) {
 		try {
 			const paths = await selectImages();
-			if (paths && paths.length > 0) addImages(code, paths);
+			const stillJoined = circlesRef.current.some((circle) => circle.code === code);
+			if (paths && paths.length > 0 && stillJoined) addImages(code, paths);
 		} catch (err) {
 			console.error('[menu] select images failed', err);
 		}

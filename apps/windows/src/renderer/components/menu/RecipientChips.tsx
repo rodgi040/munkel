@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
+import type { KeyboardEvent, RefObject, SyntheticEvent } from 'react';
 import { Avatar } from '../Avatar';
 import { Icon } from '../Icon';
 import { memberLabel } from '../../../shared/member-label';
@@ -18,7 +18,6 @@ interface Tooltip {
 interface RecipientChipsProps {
 	members: Member[];
 	recipient: string;
-	/** Tooltips are placed inside this box: the chip row itself scrolls and clips. */
 	cardRef: RefObject<HTMLDivElement>;
 	onRecipientChange: (memberId: string) => void;
 	onPick: () => void;
@@ -34,7 +33,6 @@ export function RecipientChips({ members, recipient, cardRef, onRecipientChange,
 	const chipRefs = useRef(new Map<string, HTMLButtonElement>());
 	const [tooltip, setTooltip] = useState<Tooltip | null>(null);
 	const tooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-	// A chip that disappears under the pointer never reports mouseleave.
 	const tooltipTarget = targets.find((target) => target.value === tooltip?.value);
 
 	function hideTooltip() {
@@ -49,7 +47,7 @@ export function RecipientChips({ members, recipient, cardRef, onRecipientChange,
 		};
 	}, []);
 
-	function scheduleTooltip(e: MouseEvent<HTMLButtonElement>, value: string) {
+	function scheduleTooltip(e: SyntheticEvent<HTMLButtonElement>, value: string) {
 		const card = cardRef.current?.getBoundingClientRect();
 		const chip = e.currentTarget.getBoundingClientRect();
 		if (!card) return;
@@ -101,6 +99,8 @@ export function RecipientChips({ members, recipient, cardRef, onRecipientChange,
 							onKeyDown={(e) => handleKeyDown(e, value)}
 							onMouseEnter={(e) => scheduleTooltip(e, value)}
 							onMouseLeave={hideTooltip}
+							onFocus={(e) => scheduleTooltip(e, value)}
+							onBlur={hideTooltip}
 						>
 							{member ? (
 								<Avatar

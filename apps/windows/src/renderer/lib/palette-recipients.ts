@@ -2,7 +2,6 @@ import { memberLabel } from '../../shared/member-label';
 import type { CircleState, Member } from '../../shared/types';
 
 export interface PaletteRecipient {
-	/** Unique across channels: someone in two channels is two targets. */
 	id: string;
 	label: string;
 	circleCode: string;

@@ -232,7 +232,7 @@ the UI spec is in [`apps/windows/docs/ui-spec.md`](../apps/windows/docs/ui-spec.
 
 ### Notch lifecycle & Multi-Monitor
 
-- The palette opens on the user's **Preferred Display** (default primary display).
+- The palette opens on the user's **Preferred Display** (default: the display with the mouse pointer).
   The notch uses it too; on Auto it follows the mouse pointer when a message
   arrives. Both stay inside `display.workArea` and update live on
   `display-added`, `display-removed`, and `display-metrics-changed`
@@ -242,7 +242,7 @@ the UI spec is in [`apps/windows/docs/ui-spec.md`](../apps/windows/docs/ui-spec.
   it grows and shrinks, and only that shape takes the mouse.
 - An incoming or non-silent own message reaches the notch through
   `showNotchMessage` in [`notch-dispatch.ts`](../apps/windows/src/main/notch-dispatch.ts),
-  which waits for the renderer's `notch-ready`, shows the notch window and pushes
+  which waits for the renderer's `renderer-ready`, shows the notch window and pushes
   `notch-message` to it. After a renderer crash the next message builds a new
   window. Silent
   messages (DND/Away, CLI sends, inline notch replies, or GUI sends when

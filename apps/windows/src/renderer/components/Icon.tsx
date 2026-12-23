@@ -1,10 +1,5 @@
 import type { ReactNode } from 'react';
 
-/**
- * Small monochrome icon set drawn for Munkel (24px grid, currentColor). It
- * replaces the emoji the Windows client used to ship, which rendered in full
- * color and looked nothing like the SF Symbols of the macOS app.
- */
 const ICONS = {
 	globe: (
 		<>
@@ -118,12 +113,10 @@ export type IconName = keyof typeof ICONS;
 export interface IconProps {
 	name: IconName;
 	size?: number;
-	/** Stroke width on the 24px grid; raise it for icons drawn below 12px. */
 	weight?: number;
 	className?: string;
 }
 
-/** Decorative by design — put the accessible name on the surrounding control. */
 export function Icon({ name, size = 16, weight = 1.8, className }: IconProps) {
 	return (
 		<svg

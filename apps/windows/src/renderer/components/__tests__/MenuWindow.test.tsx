@@ -29,6 +29,7 @@ function createMockElectronApi(initialState: StateUpdate) {
 		hideWindow: () => Promise.resolve(),
 		showPalette: () => Promise.resolve(),
 		quitApp: () => Promise.resolve(),
+		rendererReady: () => Promise.resolve(),
 		joinCircle: (_code: string, _relayUrl?: string) => Promise.resolve(),
 		leaveCircle: (_code: string) => Promise.resolve(),
 		sendChat: (_code: string, _text: string, _to?: string) => Promise.resolve({ ok: true }),
@@ -132,6 +133,23 @@ function makeState(circles: StateUpdate['circles']): StateUpdate {
 	};
 }
 
+const keydownListeners = new Set<(event: { key: string }) => void>();
+
+function installWindow(electronAPI: ReturnType<typeof createMockElectronApi>) {
+	keydownListeners.clear();
+	(globalThis as unknown as { document: unknown }).document = { activeElement: null };
+	(globalThis as unknown as { window: unknown }).window = {
+		electronAPI,
+		addEventListener: (_type: string, listener: (event: { key: string }) => void) => keydownListeners.add(listener),
+		removeEventListener: (_type: string, listener: (event: { key: string }) => void) =>
+			keydownListeners.delete(listener),
+	};
+}
+
+function pressKey(key: string) {
+	for (const listener of [...keydownListeners]) listener({ key });
+}
+
 const mountedRoots = new Set<ReturnType<typeof create>>();
 
 function mountTree(element: React.ReactElement) {
@@ -152,6 +170,7 @@ afterEach(async () => {
 		});
 	}
 	mountedRoots.clear();
+	delete (globalThis as unknown as { document?: unknown }).document;
 });
 
 describe('MenuWindow circle leave confirmation', () => {
@@ -169,7 +188,7 @@ describe('MenuWindow circle leave confirmation', () => {
 				},
 			]),
 		);
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(() => {
@@ -238,6 +257,59 @@ describe('MenuWindow circle leave confirmation', () => {
 
 		expect(leaveCircleSpy).toHaveBeenCalledTimes(0);
 		expect(root.root.findAllByProps({ 'data-testid': 'leave-dialog-overlay' }).length).toBe(0);
+	});
+
+	it('gives the focus back to the button that opened the dialog', async () => {
+		const root = await renderMenu();
+		let refocused = 0;
+		(globalThis as unknown as { document: unknown }).document = {
+			activeElement: {
+				focus: () => {
+					refocused += 1;
+				},
+			},
+		};
+		await act(async () => {
+			root.root.findByProps({ 'data-testid': 'leave-circle-button' }).props.onClick();
+		});
+		expect(refocused).toBe(0);
+		await act(async () => {
+			root.root.findByProps({ 'data-testid': 'leave-dialog-cancel' }).props.onClick();
+		});
+		expect(refocused).toBe(1);
+	});
+
+	it('Escape leaves the settings first and closes the menu after that', async () => {
+		const hideSpy = spyOn(electronApi, 'hideWindow');
+		const root = await renderMenu();
+		await act(async () => {
+			root.root.findByProps({ 'data-testid': 'settings-button' }).props.onClick();
+		});
+		await act(async () => pressKey('Escape'));
+		expect(root.root.findAllByProps({ 'data-testid': 'settings-back-button' })).toHaveLength(0);
+		expect(hideSpy).not.toHaveBeenCalled();
+		await act(async () => pressKey('Escape'));
+		expect(hideSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it('drops pictures picked for a channel that was left while the file dialog was open', async () => {
+		let pick: ((paths: string[]) => void) | undefined;
+		electronApi.selectImages = () => new Promise((resolve) => (pick = resolve));
+		const joined = makeState([
+			{ code: 'blue-table-42', groupId: 'group-1', isConnected: true, members: [], relayUrl: 'wss://relay.example' },
+		]);
+		const root = await renderMenu();
+		await act(async () => {
+			root.root.findByProps({ 'data-testid': 'attach-images-button' }).props.onClick();
+		});
+		await act(async () => electronApi.simulateStateUpdate(makeState([])));
+		await act(async () => {
+			pick?.(['C:\\temp\\late.png']);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		await act(async () => electronApi.simulateStateUpdate(joined));
+		expect(root.root.findAllByProps({ className: 'image-attachment-chip' })).toHaveLength(0);
 	});
 
 	it('clicking the backdrop closes the dialog without calling leaveCircle', async () => {
@@ -380,7 +452,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 				},
 			]),
 		);
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(() => {
@@ -777,7 +849,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 				},
 			]),
 		);
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(() => {
@@ -950,7 +1022,7 @@ describe('MenuWindow launch-at-login toggle (P2.1)', () => {
 				},
 			]),
 		);
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(() => {
@@ -1092,7 +1164,7 @@ describe('MenuWindow M3 parity and hardening', () => {
 				},
 			]),
 		);
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(async () => {
@@ -1450,7 +1522,7 @@ describe('MenuWindow auto-update "Check Automatically" toggle (P3.7)', () => {
 				},
 			]),
 		);
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(() => {
@@ -1587,7 +1659,7 @@ describe('MenuWindow rebindable palette hotkey recorder (P3.1)', () => {
 				},
 			]),
 		);
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(() => {
@@ -1933,7 +2005,7 @@ describe('MenuWindow recipient avatar chips (P2.4)', () => {
 
 	beforeEach(() => {
 		electronApi = createMockElectronApi(stateWithMembers());
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(() => {
@@ -2182,7 +2254,7 @@ describe('MenuWindow recipient avatar chips (P2.4)', () => {
 				relayUrl: 'wss://relay.example',
 			},
 		]));
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 
 		const root = await renderMenu();
 
@@ -2311,7 +2383,7 @@ describe('MenuWindow copy circle code button', () => {
 
 	beforeEach(() => {
 		electronApi = createMockElectronApi(twoCircleState());
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 		clipboardCalls = [];
 		(globalThis as unknown as { navigator: unknown }).navigator = {
 			clipboard: {
@@ -2447,7 +2519,7 @@ describe('MenuWindow message character limit (2048)', () => {
 				},
 			]),
 		);
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(() => {
@@ -2536,7 +2608,7 @@ describe('MenuWindow update status', () => {
 				},
 			]),
 		);
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(() => {
@@ -2655,7 +2727,7 @@ describe('MenuWindow clipboard image paste (Plan 12 P3.4)', () => {
 				},
 			]),
 		);
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(() => {
@@ -2795,7 +2867,7 @@ describe('MenuWindow dev-only settings toggles (Plan 13 items 5–6)', () => {
 				},
 			]),
 		);
-		(globalThis as unknown as { window: { electronAPI: typeof electronApi } }).window = { electronAPI: electronApi };
+		installWindow(electronApi);
 	});
 
 	afterEach(async () => {

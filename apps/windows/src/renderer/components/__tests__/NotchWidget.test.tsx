@@ -34,7 +34,7 @@ function createElectronApi() {
 	};
 	const api = {
 		getState: () => Promise.resolve<{ identity: IdentityState | null; circles: CircleState[] }>({ identity: null, circles: [] }),
-		notchReady: () => {
+		rendererReady: () => {
 			calls.ready += 1;
 			return Promise.resolve();
 		},
@@ -84,7 +84,7 @@ function createElectronApi() {
 		onNotchHide: subscribe('hide'),
 		onNotchReopen: subscribe('reopen'),
 		onNotchCopyHovered: subscribe('copyHovered'),
-		onNotchPointerLeft: subscribe('pointerLeft'),
+		onNotchPointerCheck: subscribe('pointerCheck'),
 		onStateUpdate: subscribe('state'),
 		onGitHubLoginState: subscribe('github'),
 		onUpdateState: subscribe('update'),
@@ -113,7 +113,13 @@ let timers: FakeTimers;
 let electron: ReturnType<typeof createElectronApi>;
 let root: ReactTestRenderer;
 let windowListeners: Map<string, Set<Listener>>;
-let node: { offsetHeight: number; contains: () => boolean; focus: () => void };
+let capturedTypes: Set<string>;
+let node: {
+	offsetHeight: number;
+	contains: (element?: unknown) => boolean;
+	focus: () => void;
+	scrollIntoView?: (options: unknown) => void;
+};
 let saved: Record<string, unknown>;
 
 beforeEach(() => {
@@ -122,6 +128,7 @@ beforeEach(() => {
 	clearFullImageCache();
 	electron = createElectronApi();
 	windowListeners = new Map();
+	capturedTypes = new Set();
 	node = { offsetHeight: 66, contains: () => true, focus: () => {} };
 	saved = { ResizeObserver: g.ResizeObserver, document: g.document, Image: g.Image };
 	g.ResizeObserver = FakeResizeObserver;
@@ -131,7 +138,8 @@ beforeEach(() => {
 		innerWidth: 1280,
 		innerHeight: 800,
 		getSelection: () => null,
-		addEventListener: (type: string, listener: Listener) => {
+		addEventListener: (type: string, listener: Listener, options?: { capture?: boolean }) => {
+			if (options?.capture) capturedTypes.add(type);
 			windowListeners.set(type, (windowListeners.get(type) ?? new Set()).add(listener));
 		},
 		removeEventListener: (type: string, listener: Listener) => {
@@ -355,7 +363,7 @@ describe('NotchWidget shape', () => {
 
 	it('tells the main process it is listening only after the message listener exists', async () => {
 		let listeningWhenReady = false;
-		electron.api.notchReady = () => {
+		electron.api.rendererReady = () => {
 			listeningWhenReady = 'message' in electron.push && 'hide' in electron.push;
 			return Promise.resolve();
 		};
@@ -741,6 +749,51 @@ describe('NotchWidget reply', () => {
 		expect(one('.channel-toggle').props['aria-label']).toBe('Private reply');
 	});
 
+	it('keeps an unfinished draft for another minute after a click into another window', async () => {
+		await render();
+		await receive({ text: 'question' });
+		await openReply();
+		await type('half written');
+		await advance(NOTCH_HISTORY_MS + 5_000);
+		await fireWindow('blur');
+		await advance(NOTCH_HISTORY_MS - 5_000);
+		expect(entry('question')).toBeDefined();
+		await openReply(entry('question'));
+		expect(input().props.value).toBe('half written');
+
+		await fireWindow('blur');
+		await advance(NOTCH_HISTORY_MS + 2_000);
+		expect(widget().props.className).toContain('is-hidden');
+	});
+
+	it('closes when the pointer sits beside the shape without a mouse-leave', async () => {
+		const shapeElement = {};
+		const beside = {};
+		node.contains = (element) => element === shapeElement;
+		await render();
+		await receive();
+		await hover();
+		g.document = { elementFromPoint: (x: number) => (x === 210 ? shapeElement : beside) };
+		await run(() => electron.push.pointerCheck!({ x: 210, y: 20 } as never));
+		await advance(30_000);
+		expect(widget().props.className).toContain('is-card');
+		await run(() => electron.push.pointerCheck!({ x: 210 + 190, y: 400 } as never));
+		await advance(1_000);
+		expect(widget().props.className).toContain('is-rest');
+	});
+
+	it('scrolls a failed reply into view', async () => {
+		const scrolled: unknown[] = [];
+		await render();
+		await receive();
+		await openReply();
+		await type('hi');
+		electron.api.sendChat = () => Promise.resolve({ ok: false, error: 'Offline' });
+		node.scrollIntoView = (options) => scrolled.push(options);
+		await send();
+		expect(scrolled).toEqual([{ block: 'nearest' }]);
+	});
+
 	it('keeps drafts of different messages apart', async () => {
 		await render();
 		await receive({ text: 'message A' });
@@ -905,6 +958,26 @@ describe('NotchWidget images', () => {
 		expect(await key('Escape')).toBe(true);
 		expect(lightbox()).toHaveLength(0);
 		expect(mode()).toBe('off');
+	});
+
+	it('takes the keyboard from an open reply, so Escape closes only the picture', async () => {
+		await render();
+		await receive({ text: 'look', images: [image('img-1')] });
+		await openReply();
+		await advance(100);
+		let focused = 0;
+		node.focus = () => {
+			focused += 1;
+		};
+		await openImage();
+		expect(focused).toBe(1);
+		expect(lightbox()[0]!.props.tabIndex).toBe(-1);
+		expect(capturedTypes.has('keydown')).toBe(true);
+		expect(await key('Escape')).toBe(true);
+		expect(lightbox()).toHaveLength(0);
+		expect(replyIsOpen()).toBe(true);
+		await advance(100);
+		expect(focused).toBe(2);
 	});
 
 	it('closes the lightbox when another window takes the focus', async () => {

@@ -15,6 +15,7 @@ export interface ReplyDraft {
 
 export interface UseNotchReplyReturn {
 	draftFor: (entry: NotchHistoryEntry) => ReplyDraft;
+	hasText: (entryId: string) => boolean;
 	setText: (entry: NotchHistoryEntry, text: string) => void;
 	togglePrivate: (entry: NotchHistoryEntry) => void;
 	send: (entry: NotchHistoryEntry) => Promise<void>;
@@ -22,7 +23,6 @@ export interface UseNotchReplyReturn {
 	clearSent: () => void;
 }
 
-/** Drafts belong to the message they answer and live exactly as long as it does. */
 export function useNotchReply(options: {
 	history: NotchHistoryEntry[];
 	sendChat: (code: string, text: string, to?: string) => Promise<SendResult>;
@@ -104,6 +104,7 @@ export function useNotchReply(options: {
 
 	return {
 		draftFor,
+		hasText: (entryId) => !!draftsRef.current.get(entryId)?.text.trim(),
 		setText: (entry, text) => update(entry, { text: clampMessageText(text), error: null }),
 		togglePrivate: (entry) => update(entry, { isPrivate: !draftFor(entry).isPrivate }),
 		send,

@@ -1,6 +1,5 @@
 import { clampMessageText } from '@munkel/shared-wire/message-limits';
 
-/** A 2048×2048 image is the largest Munkel sends; uncompressed RGBA is the worst case for its PNG. */
 export const MAX_COPY_PNG_BYTES = 2048 * 2048 * 4 + 64 * 1024;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 

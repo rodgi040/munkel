@@ -21,7 +21,9 @@ export function LeaveDialog({ code, onConfirm, onCancel }: LeaveDialogProps) {
 	const titleId = `leave-dialog-title-${code}`;
 
 	useEffect(() => {
+		const opener = document.activeElement as HTMLElement | null;
 		cancelRef.current?.focus();
+		return () => opener?.focus();
 	}, []);
 
 	function handleKeyDown(e: KeyboardEvent) {

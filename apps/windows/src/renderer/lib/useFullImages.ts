@@ -9,7 +9,6 @@ import {
 } from './full-image-cache';
 import type { NotchHistoryEntry } from './useNotchLifecycle';
 
-/** `null` marks a failed download; a missing key means it is still loading. */
 export type FullImages = ReadonlyMap<string, FullImageCacheEntry | null>;
 
 export interface UseFullImagesReturn {
@@ -17,7 +16,6 @@ export interface UseFullImagesReturn {
 	retry: (group: string, image: IncomingImage) => void;
 }
 
-/** Loads the full-resolution images of the live history and forgets them with it. */
 export function useFullImages(history: NotchHistoryEntry[]): UseFullImagesReturn {
 	const [fullImages, setFullImages] = useState<FullImages>(new Map());
 	const requested = useRef(new Set<string>());

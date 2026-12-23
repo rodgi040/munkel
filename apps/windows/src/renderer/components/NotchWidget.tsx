@@ -15,19 +15,16 @@ import { NotchReply } from './NotchReply';
 
 const TAB = { width: 64, height: 26 };
 const CARD_WIDTH = 340;
-/** Matches the collapse transition in notch.css: the content stays until the shape has shrunk. */
 export const NOTCH_COLLAPSE_MS = 320;
 
 const HOVER_COPY_PING_THROTTLE_MS = 1_000;
 const REPLY_FOCUS_DELAY_MS = 80;
-/** Pointer jitter from fractional display scaling that does not count as movement. */
 const STILL_POINTER_PX = 2;
 
 const RING_SIZE = 11;
 const RING_STROKE = 2.5;
 const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
 
-/** Drains over the 60 seconds the newest message has left, however often the card opens. */
 function CountdownRing({ receivedAt }: { receivedAt: string }) {
 	const [elapsedMs] = useState(() => Math.max(0, Date.now() - Date.parse(receivedAt)));
 	const circle = { cx: RING_SIZE / 2, cy: RING_SIZE / 2, r: RING_RADIUS, strokeWidth: RING_STROKE };
@@ -43,7 +40,6 @@ function CountdownRing({ receivedAt }: { receivedAt: string }) {
 	);
 }
 
-/** Height of the card's content, so the shape can animate to it instead of jumping. */
 function useMeasuredHeight(mounted: boolean) {
 	const ref = useRef<HTMLDivElement>(null);
 	const [height, setHeight] = useState<number>(TAB.height);
@@ -78,7 +74,12 @@ export default function NotchWidget() {
 		clearPreview();
 	}, [clearPreview]);
 
-	const lifecycle = useNotchLifecycle({ onNotchHide: reset, held: lightboxId !== null });
+	const hasDraft = useRef<(entryId: string) => boolean>(() => false);
+	const lifecycle = useNotchLifecycle({
+		onNotchHide: reset,
+		held: lightboxId !== null,
+		hasDraft: (entryId) => hasDraft.current(entryId),
+	});
 	const { history, newest, featured, phase, ui, pointerInside, replyOpen, replyingTo, unread } = lifecycle;
 	const { openReply: beginReply, closeReply, onNotchMessage, pointerEntered, pointerLeft } = lifecycle;
 	const { fullImages, retry } = useFullImages(history);
@@ -97,6 +98,7 @@ export default function NotchWidget() {
 		},
 	});
 	const { sent, clearSent } = reply;
+	hasDraft.current = reply.hasText;
 
 	const lightbox = findHistoryImage(history, lightboxId);
 	const hoveredPreview = findHistoryImage(history, previewImageID);
@@ -143,7 +145,6 @@ export default function NotchWidget() {
 		}
 	}, [cardOpen, clearPreview]);
 
-	// Focus belongs to the open reply as a whole; switching targets must not hand it back in between.
 	useEffect(() => {
 		if (!replyOpen) return;
 		void window.electronAPI.beginNotchReply();
@@ -196,6 +197,11 @@ export default function NotchWidget() {
 		onNotchMessage(message);
 	};
 
+	const checkPointer = useRef<Parameters<typeof window.electronAPI.onNotchPointerCheck>[0]>(() => {});
+	checkPointer.current = ({ x, y }) => {
+		if (pointerInside && !widgetRef.current?.contains(document.elementFromPoint(x, y))) leaveNotch();
+	};
+
 	const closeOnBlur = useRef(() => {});
 	closeOnBlur.current = () => {
 		closeReply();
@@ -207,12 +213,13 @@ export default function NotchWidget() {
 		window.addEventListener('blur', onBlur);
 		const removeMessage = window.electronAPI.onNotchMessage((message) => onIncoming.current(message));
 		const removeCopy = window.electronAPI.onNotchCopyHovered(() => copyHovered.current());
-		// Last, because the main process releases the waiting messages on this signal.
-		void window.electronAPI.notchReady();
+		const removePointerCheck = window.electronAPI.onNotchPointerCheck((pointer) => checkPointer.current(pointer));
+		void window.electronAPI.rendererReady();
 		return () => {
 			window.removeEventListener('blur', onBlur);
 			removeMessage();
 			removeCopy();
+			removePointerCheck();
 		};
 	}, []);
 
@@ -233,15 +240,10 @@ export default function NotchWidget() {
 	useEffect(() => {
 		if (previewMode === 'off') return;
 		const onKeyDown = (e: KeyboardEvent) => onOverlayKey.current(e);
-		window.addEventListener('keydown', onKeyDown);
-		return () => window.removeEventListener('keydown', onKeyDown);
+		window.addEventListener('keydown', onKeyDown, { capture: true });
+		return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
 	}, [previewMode]);
 
-	/**
-	 * Resizing the window for a preview makes Chromium report enters and leaves
-	 * although the pointer never moved, and acting on them would flap the
-	 * preview open and shut. Only real movement counts.
-	 */
 	const lastPointer = useRef<{ x: number; y: number } | null>(null);
 	const pointerStoodStill = (e: MouseEvent) =>
 		lastPointer.current !== null &&

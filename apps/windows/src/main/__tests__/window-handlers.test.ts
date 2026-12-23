@@ -57,7 +57,7 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean; openEx
 			hiddenCalls.palette += 1;
 		},
 		quitApp: () => bump(IPC_CHANNELS.QUIT_APP),
-		notchReady: () => bump(IPC_CHANNELS.NOTCH_READY),
+		rendererReady: () => bump(IPC_CHANNELS.RENDERER_READY),
 		beginNotchReply: () => bump(IPC_CHANNELS.NOTCH_BEGIN_REPLY),
 		endNotchReply: () => bump(IPC_CHANNELS.NOTCH_END_REPLY),
 		setNotchInteractive: () => bump(IPC_CHANNELS.NOTCH_SET_INTERACTIVE),
@@ -197,7 +197,7 @@ interface ChannelCase {
 const CHANNEL_MATRIX: ChannelCase[] = [
 	{ channel: IPC_CHANNELS.SHOW_PALETTE, args: [], allowedRoles: ['menu'] },
 	{ channel: IPC_CHANNELS.QUIT_APP, args: [], allowedRoles: ['menu'] },
-	{ channel: IPC_CHANNELS.NOTCH_READY, args: [], allowedRoles: ['notch'] },
+	{ channel: IPC_CHANNELS.RENDERER_READY, args: [], allowedRoles: ['menu', 'notch'] },
 	{ channel: IPC_CHANNELS.NOTCH_BEGIN_REPLY, args: [], allowedRoles: ['notch'] },
 	{ channel: IPC_CHANNELS.NOTCH_END_REPLY, args: [], allowedRoles: ['notch'] },
 	{ channel: IPC_CHANNELS.NOTCH_SET_INTERACTIVE, args: [true], allowedRoles: ['notch'] },

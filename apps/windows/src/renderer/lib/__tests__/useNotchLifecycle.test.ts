@@ -7,10 +7,9 @@ import { FakeTimers } from '../../../test-support/fake-timers';
 import { NOTCH_AFTER_READ_MS, NOTCH_HISTORY_MS, notchDisplayMs } from '../notch-phase';
 
 function createElectronApi() {
-	const push: Record<'hide' | 'reopen' | 'pointerLeft', () => void> = {
+	const push: Record<'hide' | 'reopen', () => void> = {
 		hide: () => {},
 		reopen: () => {},
-		pointerLeft: () => {},
 	};
 	const subscribe = (name: keyof typeof push) => (cb: () => void) => {
 		push[name] = cb;
@@ -22,7 +21,6 @@ function createElectronApi() {
 		notchEmpty: (_receivedCount: number) => Promise.resolve(),
 		onNotchHide: subscribe('hide'),
 		onNotchReopen: subscribe('reopen'),
-		onNotchPointerLeft: subscribe('pointerLeft'),
 	};
 }
 
@@ -246,15 +244,6 @@ describe('useNotchLifecycle', () => {
 			await run(() => result.current.pointerLeft());
 			expect(interactive).toHaveBeenLastCalledWith(false);
 			expect(result.current.replyOpen).toBe(true);
-		});
-
-		it('closes when the main process finds the pointer gone without a mouse-leave', async () => {
-			const { result } = renderHook(useNotchLifecycle);
-			await receive(result);
-			await run(() => result.current.pointerEntered());
-			await run(() => electronApi.push.pointerLeft());
-			await advance(NOTCH_AFTER_READ_MS);
-			expect(result.current.ui).toBe('collapsed');
 		});
 
 		it('forgets the pointer when the history runs empty, so the next card is not held open', async () => {

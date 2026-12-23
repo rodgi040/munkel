@@ -4,7 +4,6 @@ import { copyImageAsPng } from './copy-image-to-clipboard';
 const COPY_FEEDBACK_MS = 1_500;
 
 export interface UseNotchCopyReturn {
-	/** Entry or image id that was just copied; set only once the clipboard write succeeded. */
 	copiedId: string | null;
 	copyText: (id: string, text: string) => Promise<void>;
 	copyImage: (id: string, base64: string, mime?: string) => Promise<void>;

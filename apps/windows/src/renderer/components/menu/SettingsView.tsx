@@ -13,7 +13,6 @@ interface SettingsViewProps {
 	showOwnMessages: PreferenceToggle;
 	launchAtLogin: PreferenceToggle;
 	autoUpdateCheck: PreferenceToggle;
-	/** Null outside development builds. */
 	allowInScreenshots: PreferenceToggle | null;
 }
 

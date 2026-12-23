@@ -335,6 +335,28 @@ describe('PaletteWindow remembered target (issue #125)', () => {
 		expect(selectedTarget(root)).toBe('blue-table-42/*');
 	});
 
+	it('still picks a target when the remembered one cannot be read', async () => {
+		electronApi.getLastPaletteTarget = () => Promise.reject(new Error('unreadable'));
+		let root: ReturnType<typeof create>;
+		await act(async () => {
+			root = mountTree(
+				<AppProvider>
+					<PaletteWindow />
+				</AppProvider>,
+			);
+			await flush();
+		});
+		expect(selectedTarget(root!)).toBe('blue-table-42/*');
+	});
+
+	it('announces the target to screen readers, because the focus stays in the field', async () => {
+		const root = await renderPalette({ channel: 'blue-table-42', member: null });
+		const announcement = () => textOf(root.root.findByProps({ 'data-testid': 'palette-announcement' }));
+		expect(announcement()).toBe('To everyone in blue-table-42');
+		await press(root, 'ArrowDown');
+		expect(announcement()).not.toBe('To everyone in blue-table-42');
+	});
+
 	it('persists the target on every arrow key navigation', async () => {
 		const setSpy = spyOn(electronApi, 'setLastPaletteTarget');
 		const root = await renderPalette({ channel: null, member: null });
@@ -549,9 +571,64 @@ describe('PaletteWindow selection persistence and reopen (issue #125 review)', (
 			await flush();
 		});
 		expect(messageInput(root).props.value).toBe('next message');
-		expect(root.root.findAllByProps({ 'data-testid': 'send-error' })).toHaveLength(0);
+		expect(textOf(root.root.findByProps({ 'data-testid': 'send-error' }))).toContain('was not sent');
 		expect(hideSpy).not.toHaveBeenCalled();
 		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\clip.png');
+	});
+
+	it('never turns a returned private message into one for everyone', async () => {
+		let finish: ((result: { ok: boolean; error?: string }) => void) | undefined;
+		electronApi.sendChat = () => new Promise((resolve) => (finish = resolve as typeof finish));
+		const root = await renderPalette({ channel: 'red-door-7', member: 'c1' });
+		await type(root, 'only for you');
+		await press(root, 'Enter');
+		await act(async () => {
+			electronApi.simulatePaletteHide();
+		});
+		await act(async () => {
+			finish?.({ ok: false, error: 'Offline' });
+			stateCallback?.(makeState(circles.map((c) => ({ ...c, members: [] }))));
+			await flush();
+		});
+		await act(async () => {
+			showCallback?.();
+			await flush();
+		});
+		expect(messageInput(root).props.value).toBe('only for you');
+		expect(root.root.findAllByProps({ 'data-testid': 'recipient-left' })).toHaveLength(1);
+		expect(root.root.findByProps({ 'data-testid': 'send-button' }).props.disabled).toBe(true);
+	});
+
+	it('brings a message back that failed after quick send had closed', async () => {
+		let finish: ((result: { ok: boolean; error?: string }) => void) | undefined;
+		electronApi.saveClipboardImage = () => Promise.resolve('C:\\temp\\clip.png');
+		electronApi.sendImages = () => new Promise((resolve) => (finish = resolve as typeof finish));
+		const discardSpy = spyOn(electronApi, 'discardClipboardImage');
+		const root = await renderPalette({ channel: null, member: null });
+		await act(async () => {
+			messageInput(root).props.onPaste({
+				clipboardData: { types: ['image/png'], getData: () => '' },
+				preventDefault: () => {},
+			});
+			await flush();
+		});
+		await type(root, 'look at this');
+		await press(root, 'Enter');
+		await act(async () => {
+			electronApi.simulatePaletteHide();
+		});
+		expect(messageInput(root).props.value).toBe('');
+		await act(async () => {
+			finish?.({ ok: false, error: 'Offline' });
+			await flush();
+		});
+		await act(async () => {
+			showCallback?.();
+			await flush();
+		});
+		expect(messageInput(root).props.value).toBe('look at this');
+		expect(textOf(root.root.findByProps({ 'data-testid': 'send-error' }))).toBe('Offline');
+		expect(discardSpy).not.toHaveBeenCalled();
 	});
 
 	it('closes after sending and on a click next to the panel', async () => {

@@ -23,7 +23,6 @@ import {
 	repositionNotchWindow,
 	requestNotchHide,
 	resolveNotchDisplay,
-	resolveTargetDisplay,
 	setNotchPreviewMode,
 	showNotch,
 	type NotchWindowDeps,
@@ -66,6 +65,7 @@ function fakeWindow(options: { visible?: boolean; bounds?: Electron.Rectangle } 
 	let bounds = options.bounds ?? getNotchBounds(primary);
 	let destroyed = false;
 	let focusable = false;
+	let focused = false;
 	const win = {
 		isDestroyed: () => destroyed,
 		destroy: () => {
@@ -74,6 +74,10 @@ function fakeWindow(options: { visible?: boolean; bounds?: Electron.Rectangle } 
 		},
 		isVisible: () => options.visible ?? true,
 		isFocusable: () => focusable,
+		isFocused: () => focused,
+		loseFocus: () => {
+			focused = false;
+		},
 		setFocusable: (value: boolean) => {
 			focusable = value;
 			calls.push(`setFocusable:${value}`);
@@ -84,8 +88,14 @@ function fakeWindow(options: { visible?: boolean; bounds?: Electron.Rectangle } 
 		show: () => calls.push('show'),
 		showInactive: () => calls.push('showInactive'),
 		hide: () => calls.push('hide'),
-		focus: () => calls.push('focus'),
-		blur: () => calls.push('blur'),
+		focus: () => {
+			focused = true;
+			calls.push('focus');
+		},
+		blur: () => {
+			focused = false;
+			calls.push('blur');
+		},
 		getBounds: () => ({ ...bounds }),
 		setBounds: (next: Electron.Rectangle) => {
 			bounds = { ...next };
@@ -153,6 +163,15 @@ describe('notch-focus', () => {
 		expect(calls).toEqual(['blur', 'setFocusable:false']);
 	});
 
+	it('releaseNotchFocus activates no other window when the user already clicked elsewhere', () => {
+		const { win, calls } = fakeWindow();
+		focusNotch(win);
+		win.loseFocus();
+		calls.length = 0;
+		releaseNotchFocus(win);
+		expect(calls).toEqual(['setFocusable:false']);
+	});
+
 	it('releaseNotchFocus leaves a window alone that never took the focus', () => {
 		const { win, calls } = fakeWindow();
 		releaseNotchFocus(win);
@@ -208,13 +227,6 @@ describe('notch bounds', () => {
 });
 
 describe('display choice', () => {
-	it('resolveTargetDisplay returns the preferred display and falls back to the primary one', () => {
-		expect(resolveTargetDisplay(2, deps)).toBe(secondary);
-		expect(resolveTargetDisplay(999, deps)).toBe(primary);
-		expect(resolveTargetDisplay(null, deps)).toBe(primary);
-		expect(resolveTargetDisplay(undefined, deps)).toBe(primary);
-	});
-
 	it('"Auto" follows the pointer, a chosen display wins over it', () => {
 		cursor = { x: 2500, y: 300 };
 		expect(resolveNotchDisplay(null, deps)).toBe(secondary);

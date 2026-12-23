@@ -395,6 +395,10 @@
 	padding: 0;
 }
 
+.send-button:disabled {
+	opacity: 0.45;
+}
+
 /* Attachments, shared by the channel cards and quick send */
 .image-attachments {
 	flex-wrap: wrap;
@@ -887,6 +891,10 @@
 	font-size: 13px;
 	text-align: left;
 	cursor: pointer;
+}
+
+.settings-option[aria-checked='true'] {
+	color: var(--munkel-text-primary);
 }
 
 .settings-option:first-child {

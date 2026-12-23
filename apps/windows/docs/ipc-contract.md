@@ -40,7 +40,7 @@ the calling `BrowserWindow` against its allowed window scope.
 | `cancel-install-update` | `() => Promise<{ ok: boolean }>` | `main.ts` | **Menu-only.** Cancels the `confirm` prompt and returns to `downloaded`. |
 | `get-launch-at-login` | `() => Promise<boolean>` | `main.ts` | **Menu-only.** Returns persisted opt-in autostart preference (`default false`). |
 | `set-launch-at-login` | `(enabled: boolean) => Promise<boolean>` | `main.ts` (`login-item.ts`) | **Menu-only.** Applies `app.setLoginItemSettings` (skipped in dev) and persists on success. |
-| `notch-ready` | `() => Promise<void>` | `main.ts` | **Notch-only.** The renderer is listening. Messages are held back until then (`createRendererReadyGate`). |
+| `renderer-ready` | `() => Promise<void>` | `main.ts` | **Menu and notch.** The renderer is listening. The first `menu-show` and all notch messages are held back until then (`createRendererReadyGate`). |
 | `notch-begin-reply` | `() => Promise<void>` | `main.ts` | **Notch-only.** Makes the notch window focusable (without a taskbar entry) and focuses it for the reply field. |
 | `notch-end-reply` | `() => Promise<void>` | `main.ts` | **Notch-only.** Gives the focus back and restores `focusable: false`, unless the lightbox is open. |
 | `notch-set-interactive` | `(interactive: boolean) => Promise<void>` | `main.ts` | **Notch-only.** Updates `notchInteractive` via `syncNotchMouseInteractiveState`; `false` force-disarms hover-"C" copy. |
@@ -60,7 +60,7 @@ the calling `BrowserWindow` against its allowed window scope.
 | `get-show-own-messages` | `() => Promise<boolean>` | `main.ts` | **Menu-only.** Returns `"Show sent messages in notch"` (`showOwnNotchMessages`, default `true`). |
 | `set-show-own-messages` | `(enabled: boolean) => Promise<boolean>` | `main.ts` | **Menu-only.** Persists `"Show sent messages in notch"` preference. |
 | `get-displays` | `() => Promise<DisplayInfo[]>` | `main.ts` | **Menu-only.** Lists connected displays (`id`, `label`, `isPrimary`). |
-| `get-preferred-display` | `() => Promise<number \| null>` | `main.ts` | **Menu-only.** Returns persisted `preferredDisplayId` (`null` = primary display). |
+| `get-preferred-display` | `() => Promise<number \| null>` | `main.ts` | **Menu-only.** Returns persisted `preferredDisplayId` (`null` = automatic: the display with the mouse pointer). |
 | `set-preferred-display` | `(displayId: number \| null) => Promise<boolean>` | `main.ts` | **Menu-only.** Validates numeric `displayId` or `null`, persists it, and repositions notch and palette windows. |
 | `show-about` | `() => Promise<void>` | `main.ts` | **Menu-only.** Hides `menuWindow` and shows the native About Munkel `dialog.showMessageBox`. |
 | `get-is-dev` | `() => Promise<boolean>` | `main.ts` | Returns `!app.isPackaged` (unspoofable dev gate). |
@@ -81,7 +81,7 @@ renderer registers listeners through `window.electronAPI`.
 | `notch-hide` | *none* | Tell the notch window to animate out. |
 | `notch-reopen` | *none* | Reserved fallback channel for cursor-polling reopen logic. Keep wired even if currently idle. |
 | `notch-copy-hovered` | *none* | Fired when the hover-"C" `globalShortcut` triggers while armed; `NotchWidget` copies the lightbox image, the hovered image, the hovered row, or the newest message. |
-| `notch-pointer-left` | *none* | The cursor is outside the notch window although no mouse-leave arrived; the card may close. |
+| `notch-pointer-check` | `{ x, y }` | Cursor position inside the notch window, every 400 ms while the notch is hovered. The card closes if that point is not on the shape. |
 | `relay-error` | `string` | Relay or session error message pushed to menu and palette windows. `MenuWindow` shows a plain offline notice instead of the raw text; `app-store.tsx` clears it once every channel is connected again. |
 | `menu-show` | `MenuAnchor` | Pushed to `menuWindow` before it is shown. Names the taskbar corner the panel hangs from and resets the menu to its main view. |
 | `displays-changed` | *none* | Pushed to `menuWindow` when a display is added, removed, or changed, so an open settings view reloads its list. |

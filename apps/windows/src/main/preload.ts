@@ -41,7 +41,7 @@ const api: IpcApi = {
 	getLaunchAtLogin: () => ipcRenderer.invoke(IPC_CHANNELS.GET_LAUNCH_AT_LOGIN),
 	setLaunchAtLogin: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.SET_LAUNCH_AT_LOGIN, enabled),
 
-	notchReady: () => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_READY),
+	rendererReady: () => ipcRenderer.invoke(IPC_CHANNELS.RENDERER_READY),
 	beginNotchReply: () => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_BEGIN_REPLY),
 	endNotchReply: () => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_END_REPLY),
 	notchSetInteractive: (interactive) => ipcRenderer.invoke(IPC_CHANNELS.NOTCH_SET_INTERACTIVE, interactive),
@@ -89,7 +89,7 @@ const api: IpcApi = {
 	onNotchHide: (callback) => subscribe(PUSH_CHANNELS.NOTCH_HIDE, callback),
 	onNotchReopen: (callback) => subscribe(PUSH_CHANNELS.NOTCH_REOPEN, callback),
 	onNotchCopyHovered: (callback) => subscribe(PUSH_CHANNELS.NOTCH_COPY_HOVERED, callback),
-	onNotchPointerLeft: (callback) => subscribe(PUSH_CHANNELS.NOTCH_POINTER_LEFT, callback),
+	onNotchPointerCheck: (callback) => subscribe(PUSH_CHANNELS.NOTCH_POINTER_CHECK, callback),
 };
 
 contextBridge.exposeInMainWorld('electronAPI', api);

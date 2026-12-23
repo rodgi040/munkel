@@ -29,7 +29,6 @@ export interface NotchEntryProps {
 	onCopy: () => void;
 	onReply: () => void;
 	onHoverChange: (hovered: boolean) => void;
-	/** The reply field, kept in the same place for both variants so it survives a switch while typing. */
 	children?: ReactNode;
 }
 
@@ -130,7 +129,6 @@ function ImageGrid({ entry, copiedId, images }: Pick<NotchEntryProps, 'entry' | 
 	);
 }
 
-/** Globe: everyone in the channel saw this. Lock: only you did. */
 function AudienceIcon({ entry, size }: { entry: NotchHistoryEntry; size: number }) {
 	return (
 		<span className="audience" role="img" aria-label={entry.isDirect ? 'Private' : 'To everyone'}>

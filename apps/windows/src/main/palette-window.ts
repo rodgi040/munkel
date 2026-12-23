@@ -5,7 +5,7 @@ import { getWindowUrl } from './window-url';
 import { applyBounds } from './window-bounds';
 import { hardenWindowNavigation } from './window-security';
 import {
-	resolveTargetDisplay,
+	resolveNotchDisplay,
 	type NotchWindowDeps,
 	type NotchWindowDisplay,
 } from './notch-window';
@@ -15,15 +15,9 @@ export type PaletteWindowDeps = NotchWindowDeps;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/** 420px panel plus 32px on each side for its shadow. */
 export const PALETTE_WINDOW_WIDTH = 484;
 export const PALETTE_WINDOW_HEIGHT = 600;
-/** Room above the panel, matches the top padding of `.palette-stage`. */
 const PALETTE_TOP_GUTTER = 24;
-/**
- * The panel hangs from a fixed line instead of being centered: its height
- * follows the content, and a centered panel would jump while you type.
- */
 const PANEL_TOP_SHARE = 0.32;
 
 function createElectronWindow(
@@ -51,7 +45,7 @@ export function positionPaletteWindow(
 	deps: Pick<PaletteWindowDeps, 'screen'>,
 ): void {
 	if (!win || win.isDestroyed()) return;
-	applyBounds(win, getPaletteBounds(resolveTargetDisplay(preferredDisplayId, deps)));
+	applyBounds(win, getPaletteBounds(resolveNotchDisplay(preferredDisplayId, deps)));
 }
 
 export function createPaletteWindow(
@@ -70,7 +64,6 @@ export function createPaletteWindow(
 			alwaysOnTop: true,
 			skipTaskbar: true,
 			resizable: false,
-			// The panel is smaller than the window, so it draws its own shadow.
 			hasShadow: false,
 			thickFrame: false,
 			webPreferences: {

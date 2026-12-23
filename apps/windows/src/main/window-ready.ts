@@ -40,11 +40,6 @@ export interface RendererReadyGate {
 	markReady(win: BrowserWindow | null): void;
 }
 
-/**
- * `did-finish-load` fires before React has attached its IPC listeners, so
- * anything pushed at that moment is lost. This gate holds work back until the
- * renderer itself reports that it is listening.
- */
 export function createRendererReadyGate(): RendererReadyGate {
 	const ready = new WeakSet<BrowserWindow>();
 	const pending = new WeakMap<BrowserWindow, Array<() => void>>();

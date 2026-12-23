@@ -140,6 +140,18 @@ describe('palette-window', () => {
 		expect(applied).toHaveLength(1);
 	});
 
+	it('opens on the display with the mouse pointer when no display is preferred', () => {
+		const applied: unknown[] = [];
+		const win = { isDestroyed: () => false, setResizable: () => {}, setBounds: (bounds: unknown) => applied.push(bounds) };
+		const screen = {
+			...paletteDeps.screen,
+			getCursorScreenPoint: () => ({ x: secondaryDisplay.workArea.x + 5, y: secondaryDisplay.workArea.y + 5 }),
+			getDisplayNearestPoint: () => secondaryDisplay,
+		};
+		positionPaletteWindow(win as unknown as BrowserWindow, null, { ...paletteDeps, screen });
+		expect(applied).toEqual([getPaletteBounds(secondaryDisplay)]);
+	});
+
 	it('closes on focus loss, but not while its file dialog is open', () => {
 		const listeners = new Map<string, () => void>();
 		let dialogOpen = true;

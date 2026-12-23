@@ -33,7 +33,7 @@ export interface WindowHandlersDeps {
 	showPalette: () => void;
 	hidePalette: () => void;
 	quitApp: () => void;
-	notchReady: () => void;
+	rendererReady: (win: BrowserWindow | null) => void;
 	beginNotchReply: () => void;
 	endNotchReply: () => void;
 	setNotchInteractive: (interactive: boolean) => void;
@@ -99,9 +99,9 @@ export function registerWindowHandlers(deps: WindowHandlersDeps): void {
 		if (!isMenu(event)) return;
 		deps.quitApp();
 	});
-	ipcMain.handle(IPC_CHANNELS.NOTCH_READY, (event) => {
-		if (!isNotch(event)) return;
-		deps.notchReady();
+	ipcMain.handle(IPC_CHANNELS.RENDERER_READY, (event: IpcMainInvokeEvent) => {
+		if (!isNotch(event) && !isMenu(event)) return;
+		deps.rendererReady(resolveWindow(event.sender));
 	});
 	ipcMain.handle(IPC_CHANNELS.NOTCH_BEGIN_REPLY, (event) => {
 		if (!isNotch(event)) return;
