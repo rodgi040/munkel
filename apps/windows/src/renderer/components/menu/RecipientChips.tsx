@@ -9,7 +9,7 @@ const TOOLTIP_DELAY_MS = 120;
 const CHIP_SIZE = 26;
 
 interface Tooltip {
-	label: string;
+	value: string;
 	top: number;
 	left: number;
 	align: 'start' | 'center' | 'end';
@@ -34,6 +34,8 @@ export function RecipientChips({ members, recipient, cardRef, onRecipientChange,
 	const chipRefs = useRef(new Map<string, HTMLButtonElement>());
 	const [tooltip, setTooltip] = useState<Tooltip | null>(null);
 	const tooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	// A chip that disappears under the pointer never reports mouseleave.
+	const tooltipTarget = targets.find((target) => target.value === tooltip?.value);
 
 	function hideTooltip() {
 		if (tooltipTimerRef.current) clearTimeout(tooltipTimerRef.current);
@@ -47,7 +49,7 @@ export function RecipientChips({ members, recipient, cardRef, onRecipientChange,
 		};
 	}, []);
 
-	function scheduleTooltip(e: MouseEvent<HTMLButtonElement>, label: string) {
+	function scheduleTooltip(e: MouseEvent<HTMLButtonElement>, value: string) {
 		const card = cardRef.current?.getBoundingClientRect();
 		const chip = e.currentTarget.getBoundingClientRect();
 		if (!card) return;
@@ -57,7 +59,7 @@ export function RecipientChips({ members, recipient, cardRef, onRecipientChange,
 		const left = align === 'start' ? chip.left - card.left : align === 'end' ? chip.right - card.left : center;
 		if (tooltipTimerRef.current) clearTimeout(tooltipTimerRef.current);
 		tooltipTimerRef.current = setTimeout(
-			() => setTooltip({ label, left, align, top: chip.top - card.top - 5 }),
+			() => setTooltip({ value, left, align, top: chip.top - card.top - 5 }),
 			TOOLTIP_DELAY_MS,
 		);
 	}
@@ -97,7 +99,7 @@ export function RecipientChips({ members, recipient, cardRef, onRecipientChange,
 								onPick();
 							}}
 							onKeyDown={(e) => handleKeyDown(e, value)}
-							onMouseEnter={(e) => scheduleTooltip(e, label)}
+							onMouseEnter={(e) => scheduleTooltip(e, value)}
 							onMouseLeave={hideTooltip}
 						>
 							{member ? (
@@ -118,13 +120,13 @@ export function RecipientChips({ members, recipient, cardRef, onRecipientChange,
 				})}
 				{members.length === 0 && <p className="caption recipient-empty">No one else online</p>}
 			</div>
-			{tooltip && (
+			{tooltip && tooltipTarget && (
 				<span
 					className={`chip-tooltip chip-tooltip-${tooltip.align}`}
 					role="tooltip"
 					style={{ top: tooltip.top, left: tooltip.left }}
 				>
-					{tooltip.label}
+					{tooltipTarget.label}
 				</span>
 			)}
 		</>

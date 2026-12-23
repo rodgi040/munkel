@@ -2069,6 +2069,42 @@ describe('MenuWindow recipient avatar chips (P2.4)', () => {
 		}
 	});
 
+	it('drops the name tooltip when the hovered member leaves, since no mouseleave follows', async () => {
+		const timers = new FakeTimers();
+		timers.install();
+		try {
+			const box = { left: 10, right: 36, top: 40, width: 26 };
+			let root: ReturnType<typeof create>;
+			await act(async () => {
+				root = create(
+					<AppProvider>
+						<MenuWindow />
+					</AppProvider>,
+					{ createNodeMock: () => ({ getBoundingClientRect: () => box, focus: () => {} }) },
+				);
+				mountedRoots.add(root);
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			await act(async () => {
+				root!.root
+					.findByProps({ 'data-testid': 'recipient-chip-member-1' })
+					.props.onMouseEnter({ currentTarget: { getBoundingClientRect: () => box } });
+				timers.advance(120);
+			});
+			expect(root!.root.findAllByProps({ role: 'tooltip' })).toHaveLength(1);
+
+			const alone = stateWithMembers();
+			alone.circles[0].members = [];
+			await act(async () => {
+				electronApi.simulateStateUpdate(alone);
+			});
+			expect(root!.root.findAllByProps({ role: 'tooltip' })).toHaveLength(0);
+		} finally {
+			timers.restore();
+		}
+	});
+
 	it('blocks sending a draft when its recipient goes offline instead of rerouting it to everyone', async () => {
 		const sendChatSpy = spyOn(electronApi, 'sendChat');
 		const root = await renderMenu();
