@@ -1,91 +1,60 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useAppStore } from '../store/app-store';
-import { Avatar } from './Avatar';
-import { clipboardEventHasImage, pasteClipboardImage } from '../lib/clipboard-image';
-import { formatSkippedImages } from '../../shared/send-result';
-import { memberLabel } from '../../shared/member-label';
-import type { LastPaletteTarget, PresenceStatus } from '../../shared/types';
-import { resolvePaletteStartIndex } from '../lib/resolve-palette-start-index';
+import type { ClipboardEvent, KeyboardEvent } from 'react';
 import { MAX_MESSAGE_CHARS, clampMessageText } from '@munkel/shared-wire/message-limits';
 import { MAX_IMAGES_PER_MESSAGE } from '@munkel/shared-wire/wire-constants';
+import { AttachmentStrip } from './AttachmentStrip';
+import { Avatar } from './Avatar';
+import { Icon } from './Icon';
+import { useAppStore } from '../store/app-store';
+import { clipboardEventHasImage, pasteClipboardImage } from '../lib/clipboard-image';
+import { buildPaletteRecipients, type PaletteRecipient } from '../lib/palette-recipients';
+import { resolvePaletteStartIndex } from '../lib/resolve-palette-start-index';
+import { formatSkippedImages } from '../../shared/send-result';
+import type { LastPaletteTarget } from '../../shared/types';
 
-interface Recipient {
-	id: string;
-	label: string;
-	circle: string;
-	isEveryone: boolean;
-	memberId?: string;
-	circleCode: string;
-	imageBase64?: string;
-	imageURL?: string;
-	status?: PresenceStatus;
-}
+const OFFLINE_ERROR = 'Channel offline — message not sent.';
+const NOTHING_REMEMBERED: LastPaletteTarget = { channel: null, member: null };
 
+/** Pick a target chip and type, all in one step. The field always has the focus. */
 export default function PaletteWindow() {
 	const { state, sendChat, sendImages, selectImages } = useAppStore();
-	const [query, setQuery] = useState('');
-	const [selectedIndex, setSelectedIndex] = useState(0);
-	const [target, setTarget] = useState<Recipient | null>(null);
+	const [remembered, setRemembered] = useState<LastPaletteTarget | null>(null);
+	const [selected, setSelected] = useState<PaletteRecipient | null>(null);
 	const [message, setMessage] = useState('');
 	const [imagePaths, setImagePaths] = useState<string[]>([]);
-	const imagePathsRef = useRef<string[]>([]);
 	const [sending, setSending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [remembered, setRemembered] = useState<LastPaletteTarget | null>(null);
+	const [closing, setClosing] = useState(false);
 	const [openToken, setOpenToken] = useState(0);
 	const selectionPendingRef = useRef(true);
+	const imagePathsRef = useRef<string[]>([]);
+	const sendingRef = useRef(false);
 	const composeEpochRef = useRef(0);
-	const selectedRowRef = useRef<HTMLDivElement | null>(null);
+	const inputRef = useRef<HTMLInputElement>(null);
+	const selectedChipRef = useRef<HTMLButtonElement | null>(null);
+
+	const recipients = useMemo(
+		() => buildPaletteRecipients(state.circles, state.identity?.memberId),
+		[state.circles, state.identity?.memberId],
+	);
+	const target = recipients.find((r) => r.id === selected?.id) ?? null;
+	const hasDraft = message.trim().length > 0 || imagePaths.length > 0;
+	const targetLeft = selected !== null && target === null && hasDraft;
+	const canSend = target !== null && hasDraft && !sending;
 
 	useEffect(() => {
 		imagePathsRef.current = imagePaths;
 	}, [imagePaths]);
 
-	const recipients = useMemo<Recipient[]>(() => {
-		const out: Recipient[] = [];
-		const selfMemberId = state.identity?.memberId;
-		for (const c of state.circles) {
-			out.push({
-				id: `all-${c.code}`,
-				label: `Everyone in ${c.code}`,
-				circle: c.code,
-				isEveryone: true,
-				circleCode: c.code,
-			});
-			for (const m of c.members) {
-				if (selfMemberId && m.memberId === selfMemberId) continue;
-				out.push({
-					id: m.memberId,
-					label: memberLabel(m),
-					circle: c.code,
-					isEveryone: false,
-					memberId: m.memberId,
-					circleCode: c.code,
-					imageBase64: m.avatar,
-					imageURL: m.avatarURL,
-					status: m.status,
-				});
-			}
-		}
-		return out;
-	}, [state.circles, state.identity?.memberId]);
-
-	const filtered = useMemo(() => {
-		const q = query.toLowerCase();
-		return recipients.filter(
-			(r) => r.label.toLowerCase().includes(q) || r.circle.toLowerCase().includes(q)
-		);
-	}, [recipients, query]);
-
-	const safeSelectedIndex = filtered.length === 0 ? -1 : Math.min(selectedIndex, filtered.length - 1);
-
 	function clearCompose() {
 		composeEpochRef.current += 1;
-		for (const imgPath of imagePathsRef.current) {
-			void window.electronAPI.discardClipboardImage(imgPath);
+		// A running send still reads its files; it cleans them up itself.
+		if (!sendingRef.current) {
+			for (const path of imagePathsRef.current) void window.electronAPI.discardClipboardImage(path);
 		}
+		sendingRef.current = false;
+		setSending(false);
 		imagePathsRef.current = [];
-		setTarget(null);
 		setMessage('');
 		setImagePaths([]);
 		setError(null);
@@ -95,10 +64,11 @@ export default function PaletteWindow() {
 		void window.electronAPI.getLastPaletteTarget().then(setRemembered);
 		const removeShow = window.electronAPI.onPaletteShow(() => {
 			selectionPendingRef.current = true;
-			setQuery('');
+			setClosing(false);
 			setOpenToken((n) => n + 1);
 		});
 		const removeHide = window.electronAPI.onPaletteHide(() => {
+			setClosing(true);
 			clearCompose();
 		});
 		return () => {
@@ -108,73 +78,106 @@ export default function PaletteWindow() {
 	}, []);
 
 	useEffect(() => {
-		if (!selectionPendingRef.current || remembered === null || recipients.length === 0) return;
-		selectionPendingRef.current = false;
-		setSelectedIndex(resolvePaletteStartIndex(recipients, remembered));
-	}, [openToken, remembered, recipients]);
+		inputRef.current?.focus();
+	}, [openToken]);
 
 	useEffect(() => {
-		if (target || safeSelectedIndex < 0) return;
-		selectedRowRef.current?.scrollIntoView?.({ block: 'nearest' });
-	}, [target, safeSelectedIndex]);
-
-	function rememberRecipient(r: Recipient) {
+		if (!selectionPendingRef.current || remembered === null || recipients.length === 0) return;
 		selectionPendingRef.current = false;
-		const next: LastPaletteTarget = { channel: r.circleCode, member: r.isEveryone ? null : (r.memberId ?? null) };
+		setSelected(recipients[resolvePaletteStartIndex(recipients, remembered)]);
+	}, [openToken, remembered, recipients]);
+
+	// Someone leaving must never turn a private draft into a broadcast, so the
+	// selection only moves on by itself while nothing is typed.
+	useEffect(() => {
+		if (!selected || target || hasDraft || recipients.length === 0) return;
+		setSelected(recipients[resolvePaletteStartIndex(recipients, { channel: selected.circleCode, member: null })]);
+	}, [selected, target, hasDraft, recipients]);
+
+	useEffect(() => {
+		selectedChipRef.current?.scrollIntoView?.({ block: 'nearest' });
+	}, [target?.id, openToken]);
+
+	function select(recipient: PaletteRecipient) {
+		selectionPendingRef.current = false;
+		setSelected(recipient);
+		setError(null);
+		const next: LastPaletteTarget = { channel: recipient.circleCode, member: recipient.memberId ?? null };
 		setRemembered(next);
-		window.electronAPI.setLastPaletteTarget(next);
+		void window.electronAPI.setLastPaletteTarget(next);
 	}
 
-	function moveSelection(index: number) {
-		setSelectedIndex(index);
-		const r = filtered[index];
-		if (r) rememberRecipient(r);
+	function moveSelection(delta: number) {
+		if (recipients.length === 0) return;
+		const current = target
+			? recipients.indexOf(target)
+			: resolvePaletteStartIndex(recipients, selected ? { channel: selected.circleCode, member: null } : NOTHING_REMEMBERED);
+		const next = target ? Math.min(Math.max(current + delta, 0), recipients.length - 1) : current;
+		select(recipients[next]);
 	}
 
-	function handleKeyDown(e: React.KeyboardEvent) {
-		if (target) {
-			if (e.key === 'Escape') {
-				clearCompose();
-			}
-			return;
-		}
+	function close() {
+		void window.electronAPI.hideWindow();
+	}
 
-		if (e.key === 'ArrowDown') {
-			e.preventDefault();
-			moveSelection(Math.min(safeSelectedIndex + 1, Math.max(filtered.length - 1, 0)));
-		} else if (e.key === 'ArrowUp') {
-			e.preventDefault();
-			moveSelection(Math.max(safeSelectedIndex - 1, 0));
-		} else if (e.key === 'Enter') {
-			const selected = filtered[safeSelectedIndex];
-			if (selected) {
-				rememberRecipient(selected);
-				setTarget(selected);
-				setQuery('');
-				setSelectedIndex(0);
-			}
-		} else if (e.key === 'Escape') {
-			window.electronAPI.hideWindow();
+	function handleInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+		if (e.nativeEvent?.isComposing) return;
+		const hasModifier = e.ctrlKey || e.metaKey || e.altKey || e.shiftKey;
+		switch (e.key) {
+			case 'Escape':
+				close();
+				return;
+			case 'Enter':
+				void handleSend();
+				return;
+			case 'ArrowDown':
+			case 'ArrowUp':
+				if (hasModifier) return;
+				e.preventDefault();
+				moveSelection(e.key === 'ArrowDown' ? 1 : -1);
+				return;
+			case 'ArrowRight':
+			case 'ArrowLeft':
+				if (hasModifier || message !== '') return;
+				e.preventDefault();
+				moveSelection(e.key === 'ArrowRight' ? 1 : -1);
 		}
+	}
+
+	/** Tab still reaches the buttons; typing from there goes back into the field. */
+	function handlePanelKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+		if (e.target === inputRef.current) return;
+		if (e.key === 'Escape') close();
+		else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) inputRef.current?.focus();
 	}
 
 	async function handleAttachImages() {
+		const epoch = composeEpochRef.current;
 		setError(null);
 		try {
 			const paths = await selectImages();
-			if (paths && paths.length > 0) {
+			if (paths && paths.length > 0 && composeEpochRef.current === epoch) {
 				setImagePaths((prev) => [...prev, ...paths].slice(0, MAX_IMAGES_PER_MESSAGE));
 			}
 		} catch (err) {
 			console.error('[palette] select images failed', err);
+		} finally {
+			inputRef.current?.focus();
 		}
 	}
 
-	async function handleMessagePaste(e: React.ClipboardEvent<HTMLInputElement>) {
+	function handleRemoveImage(index: number) {
+		const path = imagePaths[index];
+		if (path) void window.electronAPI.discardClipboardImage(path);
+		setImagePaths((prev) => prev.filter((_, i) => i !== index));
+		inputRef.current?.focus();
+	}
+
+	async function handlePaste(e: ClipboardEvent<HTMLInputElement>) {
 		if (!clipboardEventHasImage(e) || imagePaths.length >= MAX_IMAGES_PER_MESSAGE || sending) return;
 		const fallbackText = e.clipboardData?.getData('text/plain') ?? '';
-		const selStart = e.currentTarget?.selectionStart ?? null;
-		const selEnd = e.currentTarget?.selectionEnd ?? selStart;
+		const start = e.currentTarget?.selectionStart ?? null;
+		const end = e.currentTarget?.selectionEnd ?? start;
 		const epoch = composeEpochRef.current;
 		e.preventDefault();
 		const path = await pasteClipboardImage();
@@ -185,199 +188,191 @@ export default function PaletteWindow() {
 			}
 			setImagePaths((prev) => [...prev, path].slice(0, MAX_IMAGES_PER_MESSAGE));
 		} else if (fallbackText) {
-			setMessage((prev) => {
-				const next =
-					selStart === null
-						? prev + fallbackText
-						: prev.slice(0, selStart) + fallbackText + prev.slice(selEnd ?? selStart);
-				return clampMessageText(next);
-			});
+			setMessage((prev) =>
+				clampMessageText(
+					start === null ? prev + fallbackText : prev.slice(0, start) + fallbackText + prev.slice(end ?? start),
+				),
+			);
 		}
 	}
 
 	async function handleSend() {
-		if (!target || sending) return;
+		if (!canSend || !target) return;
 		const text = message.trim();
-		if (!text && imagePaths.length === 0) return;
-
+		const paths = imagePaths;
+		const epoch = composeEpochRef.current;
+		select(target);
+		sendingRef.current = true;
 		setSending(true);
-		setError(null);
-		try {
-			const to = target.isEveryone ? undefined : target.memberId;
-			if (imagePaths.length > 0) {
-				const result = await sendImages(target.circleCode, imagePaths, text, to);
-				if (!result.ok) {
-					setError(result.error ?? 'Channel offline — message not sent.');
-					return;
-				}
-				imagePathsRef.current = [];
-				setMessage('');
-				setImagePaths([]);
-				if (result.skipped?.length) {
-					setError(formatSkippedImages(result.skipped));
-					return;
-				}
-			} else {
-				const result = await sendChat(target.circleCode, text, to);
-				if (!result.ok) {
-					setError(result.error ?? 'Channel offline — message not sent.');
-					return;
-				}
-				imagePathsRef.current = [];
-				setMessage('');
-				setImagePaths([]);
-			}
-			clearCompose();
-			setQuery('');
-			setSelectedIndex(0);
-			window.electronAPI.hideWindow();
-		} finally {
-			setSending(false);
+		const result =
+			paths.length > 0
+				? await sendImages(target.circleCode, paths, text, target.memberId)
+				: await sendChat(target.circleCode, text, target.memberId);
+
+		// Closed meanwhile: whatever is on screen now belongs to a newer message.
+		if (composeEpochRef.current !== epoch) {
+			if (!result.ok) for (const path of paths) void window.electronAPI.discardClipboardImage(path);
+			return;
 		}
+		sendingRef.current = false;
+		setSending(false);
+		if (!result.ok) {
+			setError(result.error ?? OFFLINE_ERROR);
+			return;
+		}
+		imagePathsRef.current = [];
+		clearCompose();
+		if (result.skipped?.length) setError(formatSkippedImages(result.skipped));
+		else close();
 	}
 
-	const canSend = (message.trim().length > 0 || imagePaths.length > 0) && !sending;
+	const targetName = target === null ? null : target.isEveryone ? `everyone in ${target.circleCode}` : target.label;
 
-	if (target) {
-		return (
-			<div className="palette glass">
-				<div className="palette-header">
-					<button className="icon-button" onClick={clearCompose} title="Back">
-						←
-					</button>
-					<Avatar
-						name={target.label}
-						size={22}
-						isEveryone={target.isEveryone}
-						imageBase64={target.imageBase64}
-						imageURL={target.imageURL}
-						status={target.status}
-					/>
-					<span className="target-name">{target.label}</span>
-					<span className="circle-name">{target.circle}</span>
-				</div>
-				<div className="palette-divider" />
-				<div className="compose-row">
-					<button
-						className="icon-button"
-						onClick={() => void handleAttachImages()}
-						title="Attach images"
-						disabled={imagePaths.length >= MAX_IMAGES_PER_MESSAGE || sending}
-					>
-						🖼️
-					</button>
-					<input
-						className="frosted-field"
-						placeholder={
-							imagePaths.length > 0
-								? `Caption ${imagePaths.length} image${imagePaths.length === 1 ? '' : 's'}…`
-								: `Message ${target.label}…`
-						}
-						value={message}
-						maxLength={MAX_MESSAGE_CHARS}
-						onChange={(e) => {
-							setMessage(clampMessageText(e.target.value));
-							if (error) setError(null);
-						}}
-						onKeyDown={(e) => {
-							if (e.key === 'Enter' && canSend) {
-								void handleSend();
-							}
-							if (e.key === 'Escape') clearCompose();
-						}}
-						onPaste={(e) => void handleMessagePaste(e)}
-						autoFocus
-					/>
-					<button
-						className="icon-button"
-						disabled={!canSend}
-						onClick={() => void handleSend()}
-						title="Send"
-					>
-						➤
-					</button>
-				</div>
-				{imagePaths.length > 0 && (
-					<div className="image-attachments">
-						{imagePaths.map((path, i) => (
-							<span key={`${path}-${i}`} className="image-attachment-chip">
-								<span>{path.split(/[/\\]/).pop()}</span>
-								<button
-									className="icon-button"
-									onClick={() => {
-										void window.electronAPI.discardClipboardImage(path);
-										setImagePaths((prev) => prev.filter((_, idx) => idx !== i));
-									}}
-									title="Remove"
-									disabled={sending}
-								>
-									×
-								</button>
-							</span>
+	return (
+		<div
+			className="palette-stage"
+			data-testid="palette-stage"
+			onMouseDown={(e) => {
+				if (e.target === e.currentTarget) close();
+			}}
+		>
+			<div
+				// Restarts the entrance on every open; the window itself is reused.
+				key={openToken}
+				className={`palette glass${closing ? ' palette-closing' : ''}`}
+				data-testid="palette"
+				onKeyDown={handlePanelKeyDown}
+				onMouseDown={(e) => {
+					if (e.target !== inputRef.current) e.preventDefault();
+				}}
+			>
+				{recipients.length === 0 ? (
+					<p className="palette-empty">Join a channel in the Munkel menu to send.</p>
+				) : (
+					<div className="palette-list" role="radiogroup" aria-label="Recipient">
+						{state.circles.map((circle) => (
+							<section key={circle.code} role="group" className="palette-channel" aria-label={circle.code}>
+								<header className="palette-channel-header">
+									<span
+										className={`status-dot ${circle.isConnected ? 'status-dot-online' : 'status-dot-connecting'}`}
+										role="img"
+										aria-label={circle.isConnected ? 'Connected' : 'Connecting…'}
+									/>
+									<span className="palette-channel-code">{circle.code}</span>
+								</header>
+								<div className="palette-targets">
+									{recipients
+										.filter((r) => r.circleCode === circle.code)
+										.map((r) => (
+											<TargetChip
+												key={r.id}
+												recipient={r}
+												selected={r.id === target?.id}
+												chipRef={(node) => {
+													if (r.id === target?.id) selectedChipRef.current = node;
+												}}
+												onSelect={() => {
+													select(r);
+													inputRef.current?.focus();
+												}}
+											/>
+										))}
+								</div>
+							</section>
 						))}
 					</div>
 				)}
-				{error && <p className="compose-error">{error}</p>}
-			</div>
-		);
-	}
 
-	return (
-		<div className="palette glass">
-			<div className="palette-search">
-				<span className="search-icon">➤</span>
-				<input
-					className="frosted-field"
-					placeholder="Send to… (name or channel)"
-					value={query}
-					onChange={(e) => {
-						setQuery(e.target.value);
-						selectionPendingRef.current = false;
-						setSelectedIndex(0);
-					}}
-					onKeyDown={handleKeyDown}
-					autoFocus
-				/>
-			</div>
-			<div className="palette-divider" />
-			<div className="recipient-list">
-				{state.circles.length === 0 ? (
-					<div className="empty-state">
-						<span className="caption">
-							No channels joined yet. Open the Munkel menu and join or create one.
-						</span>
-					</div>
-				) : filtered.length === 0 ? (
-					<div className="empty-state">
-						<span className="caption">No matches.</span>
-					</div>
-				) : (
-					filtered.map((r, i) => (
-						<div
-							key={r.id}
-							ref={i === safeSelectedIndex ? selectedRowRef : undefined}
-							className={`recipient-row ${i === safeSelectedIndex ? 'selected' : ''}`}
-							onClick={() => {
-								rememberRecipient(r);
-								setSelectedIndex(i);
-								setTarget(r);
-							}}
-							onMouseEnter={() => setSelectedIndex(i)}
+				<div className="palette-composer">
+					<AttachmentStrip paths={imagePaths} disabled={sending} onRemove={handleRemoveImage} />
+					<div className="palette-compose-row">
+						<button
+							type="button"
+							className="icon-button"
+							data-testid="attach-images-button"
+							aria-label="Attach images"
+							disabled={imagePaths.length >= MAX_IMAGES_PER_MESSAGE || sending || target === null}
+							onClick={() => void handleAttachImages()}
 						>
-							<Avatar
-								name={r.label}
-								size={24}
-								isEveryone={r.isEveryone}
-								imageBase64={r.imageBase64}
-								imageURL={r.imageURL}
-								status={r.status}
-							/>
-							<span className="recipient-label">{r.label}</span>
-							<span className="recipient-circle">{r.circle}</span>
-						</div>
-					))
-				)}
+							<Icon name="paperclip" size={17} />
+						</button>
+						<input
+							ref={inputRef}
+							className="palette-input"
+							data-testid="message-input"
+							aria-label={targetName ? `Message ${targetName}` : 'Message'}
+							placeholder={targetName ? `Message ${targetName}…` : 'Message…'}
+							value={message}
+							maxLength={MAX_MESSAGE_CHARS}
+							autoFocus
+							onChange={(e) => {
+								setMessage(clampMessageText(e.target.value));
+								if (error) setError(null);
+							}}
+							onKeyDown={handleInputKeyDown}
+							onPaste={(e) => void handlePaste(e)}
+						/>
+						<button
+							type="button"
+							className="icon-button palette-send"
+							data-testid="send-button"
+							aria-label="Send"
+							disabled={!canSend}
+							onClick={() => void handleSend()}
+						>
+							<Icon name="send" size={18} />
+						</button>
+					</div>
+					{targetLeft && (
+						<p className="field-error" role="alert" data-testid="recipient-left">
+							{selected.label} went offline. Choose who gets this message.
+						</p>
+					)}
+					{error && (
+						<p className="field-error" role="alert" data-testid="send-error">
+							{error}
+						</p>
+					)}
+				</div>
 			</div>
 		</div>
+	);
+}
+
+interface TargetChipProps {
+	recipient: PaletteRecipient;
+	selected: boolean;
+	chipRef: (node: HTMLButtonElement | null) => void;
+	onSelect: () => void;
+}
+
+function TargetChip({ recipient, selected, chipRef, onSelect }: TargetChipProps) {
+	return (
+		<button
+			ref={chipRef}
+			type="button"
+			role="radio"
+			aria-checked={selected}
+			// The field keeps the focus: arrow keys reach every chip from there.
+			tabIndex={-1}
+			className={`palette-target${selected ? ' selected' : ''}`}
+			data-testid={`palette-target-${recipient.id}`}
+			onClick={onSelect}
+		>
+			{recipient.member ? (
+				<Avatar
+					name={recipient.label}
+					size={18}
+					imageBase64={recipient.member.avatar}
+					imageURL={recipient.member.avatarURL}
+					status={recipient.member.status}
+				/>
+			) : (
+				<span className="palette-target-globe">
+					<Icon name="globe" size={14} weight={1.8} />
+				</span>
+			)}
+			<span className="palette-target-label">{recipient.label}</span>
+		</button>
 	);
 }

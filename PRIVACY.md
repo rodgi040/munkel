@@ -60,8 +60,8 @@ unavailable or fails), locally salted `HMAC-SHA256` `codeTag`s, per-channel
 `relayUrl`, `launchAtLogin`, `autoUpdateCheck`, `paletteHotkey` (default
 `Ctrl+Shift+M`), `allowInScreenshots` (effective in dev builds only),
 `showOwnNotchMessages` (default `true`), `preferredDisplayId`, and
-`lastPaletteChannel` / `lastPaletteMember`. If `state.json` is unreadable on
-startup, it is preserved as `state.json.corrupt` (or a timestamped
+`lastPaletteChannelTag` (a `codeTag`, not the code) / `lastPaletteMember`. If
+`state.json` is unreadable on startup, it is preserved as `state.json.corrupt` (or a timestamped
 `state.json.corrupt-<timestamp>` backup so existing backups are never
 overwritten) before resetting to defaults.
 

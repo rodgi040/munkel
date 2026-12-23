@@ -512,61 +512,71 @@ describe('IdentityStore last palette target (issue #125)', () => {
 		fs.rmSync(dir, { recursive: true, force: true });
 	});
 
-	it('defaults lastPaletteChannel and lastPaletteMember to null for a fresh store', () => {
-		const state = new IdentityStore(dir).load();
-		expect(state.lastPaletteChannel).toBeNull();
-		expect(state.lastPaletteMember).toBeNull();
+	function storeWithChannel(): IdentityStore {
+		const store = new IdentityStore(dir);
+		store.addCircle('blue-table-42', 'wss://relay.example');
+		return store;
+	}
+
+	function rawFile(): string {
+		return fs.readFileSync(path.join(dir, 'state.json'), 'utf8');
+	}
+
+	it('remembers nothing for a fresh store', () => {
+		expect(new IdentityStore(dir).getLastPaletteTarget()).toEqual({ channel: null, member: null });
 	});
 
 	it('persists the last palette target across a reload', () => {
-		new IdentityStore(dir).patch({ lastPaletteChannel: 'blue-table-42', lastPaletteMember: 'bob-uuid' });
+		storeWithChannel().setLastPaletteTarget({ channel: 'blue-table-42', member: 'bob-uuid' });
 
-		const reloaded = new IdentityStore(dir).load();
-		expect(reloaded.lastPaletteChannel).toBe('blue-table-42');
-		expect(reloaded.lastPaletteMember).toBe('bob-uuid');
+		expect(new IdentityStore(dir).getLastPaletteTarget()).toEqual({ channel: 'blue-table-42', member: 'bob-uuid' });
 	});
 
-	it('persists a null member (Everyone row) after a member was remembered', () => {
-		const store = new IdentityStore(dir);
-		store.patch({ lastPaletteChannel: 'blue-table-42', lastPaletteMember: 'bob-uuid' });
-		store.patch({ lastPaletteChannel: 'blue-table-42', lastPaletteMember: null });
-
-		expect(store.load().lastPaletteMember).toBeNull();
-	});
-
-	it('setLastPaletteTarget persists a valid channel and member', () => {
-		const store = new IdentityStore(dir);
+	it('persists a null member (Everyone) after a member was remembered', () => {
+		const store = storeWithChannel();
 		store.setLastPaletteTarget({ channel: 'blue-table-42', member: 'bob-uuid' });
+		store.setLastPaletteTarget({ channel: 'blue-table-42', member: null });
 
-		expect(new IdentityStore(dir).load().lastPaletteChannel).toBe('blue-table-42');
-		expect(new IdentityStore(dir).load().lastPaletteMember).toBe('bob-uuid');
+		expect(store.getLastPaletteTarget()).toEqual({ channel: 'blue-table-42', member: null });
 	});
 
-	it('setLastPaletteTarget sanitizes a malformed payload to null', () => {
-		const store = new IdentityStore(dir);
-		store.setLastPaletteTarget({ channel: 7, member: '' } as unknown as { channel: string; member: string });
-		store.setLastPaletteTarget(null as unknown as { channel: string; member: string });
-
-		expect(store.load().lastPaletteChannel).toBeNull();
-		expect(store.load().lastPaletteMember).toBeNull();
+	it('ignores malformed payloads and channels that are not joined', () => {
+		const store = storeWithChannel();
+		for (const target of [{ channel: 7, member: '' }, null, { channel: 'other-room-1', member: 'bob-uuid' }]) {
+			store.setLastPaletteTarget(target);
+			expect(store.getLastPaletteTarget()).toEqual({ channel: null, member: null });
+		}
 	});
 
-	it('sanitizes a hand-edited non-string or empty palette target back to null', () => {
-		const filePath = path.join(dir, 'state.json');
-		fs.writeFileSync(
-			filePath,
-			JSON.stringify({
-				version: 2,
-				memberId: 'self-member',
-				displayName: 'Self',
-				circles: [],
-				lastPaletteChannel: 42,
-				lastPaletteMember: '',
-			}),
-		);
+	it('forgets the target when its channel is left', () => {
+		const store = storeWithChannel();
+		store.setLastPaletteTarget({ channel: 'blue-table-42', member: 'bob-uuid' });
+		store.removeCircle('blue-table-42');
 
 		const state = new IdentityStore(dir).load();
-		expect(state.lastPaletteChannel).toBeNull();
+		expect(state.lastPaletteChannelTag).toBeNull();
 		expect(state.lastPaletteMember).toBeNull();
+	});
+
+	it('converts a plain channel code left by older versions into its tag on load', () => {
+		storeWithChannel();
+		const filePath = path.join(dir, 'state.json');
+		const legacy = JSON.parse(rawFile());
+		delete legacy.lastPaletteChannelTag;
+		fs.writeFileSync(filePath, JSON.stringify({ ...legacy, lastPaletteChannel: 'blue-table-42', lastPaletteMember: 'bob-uuid' }));
+
+		expect(new IdentityStore(dir).getLastPaletteTarget()).toEqual({ channel: 'blue-table-42', member: 'bob-uuid' });
+		expect(JSON.parse(rawFile())).not.toHaveProperty('lastPaletteChannel');
+	});
+
+	it('drops a legacy value that is malformed or belongs to no joined channel', () => {
+		for (const lastPaletteChannel of [42, '', 'long-gone-room-9']) {
+			fs.writeFileSync(
+				path.join(dir, 'state.json'),
+				JSON.stringify({ version: 2, memberId: 'self-member', displayName: 'Self', circles: [], lastPaletteChannel, lastPaletteMember: '' }),
+			);
+			expect(new IdentityStore(dir).getLastPaletteTarget()).toEqual({ channel: null, member: null });
+			expect(rawFile()).not.toContain('long-gone-room-9');
+		}
 	});
 });

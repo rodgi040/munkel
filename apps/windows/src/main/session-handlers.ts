@@ -81,8 +81,7 @@ function isPresenceStatus(value: unknown): value is PresenceStatus {
 }
 
 export function isMainFrameSender(event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>): boolean {
-	if (!event.senderFrame) return true;
-	return event.senderFrame === event.sender.mainFrame;
+	return !!event.senderFrame && event.senderFrame === event.sender.mainFrame;
 }
 
 export interface SessionHandlerOptions {
@@ -96,8 +95,11 @@ export interface SessionHandlerOptions {
 		on: (event: 'will-quit', listener: () => void) => void;
 	};
 	dialog: {
-		showOpenDialog: (options: OpenDialogOptions) => Promise<OpenDialogReturnValue>;
+		/** `owner` is the window that asked, so the dialog opens on top of it. */
+		showOpenDialog: (owner: BrowserWindow | null, options: OpenDialogOptions) => Promise<OpenDialogReturnValue>;
 	};
+	/** Small data-URL thumbnail, or null when the file can't be decoded. */
+	createImagePreview?: (filePath: string) => Promise<string | null>;
 	clipboard: {
 		readImage: () => NativeImage | Promise<NativeImage>;
 	};
@@ -120,6 +122,8 @@ export function registerSessionHandlers(
 	const clipboardImpl = options.clipboard;
 
 	const ownedClipboardTempPaths = new Set<string>();
+	/** Only files this process handed out itself can be previewed. */
+	const previewablePaths = new Set<string>();
 	const clipboardTempDir = createClipboardTempDir({ tmpdir: () => os.tmpdir(), join: path.join, mkdtemp });
 
 	appImpl.on('will-quit', () => {
@@ -249,14 +253,26 @@ export function registerSessionHandlers(
 			console.warn('[munkel] rejected select-images from unauthorized sender');
 			return undefined;
 		}
-		const result = await dialogImpl.showOpenDialog({
+		const owner = options.windows?.fromWebContents(event.sender) ?? null;
+		const result = await dialogImpl.showOpenDialog(owner, {
 			properties: ['openFile', 'multiSelections'],
 			filters: [
 				{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp'] },
 				{ name: 'All files', extensions: ['*'] },
 			],
 		});
-		return result.canceled ? undefined : result.filePaths;
+		if (result.canceled) return undefined;
+		for (const filePath of result.filePaths) previewablePaths.add(filePath);
+		return result.filePaths;
+	});
+
+	ipcMainImpl.handle(IPC_CHANNELS.GET_IMAGE_PREVIEW, async (event, filePath: unknown) => {
+		if (!isMainFrameSender(event) || !isImagePasteSender(event.sender)) {
+			console.warn('[munkel] rejected get-image-preview from unauthorized sender');
+			return null;
+		}
+		if (typeof filePath !== 'string' || !previewablePaths.has(filePath)) return null;
+		return (await options.createImagePreview?.(filePath)) ?? null;
 	});
 
 	ipcMainImpl.handle(IPC_CHANNELS.SAVE_CLIPBOARD_IMAGE, async (event) => {
@@ -270,7 +286,10 @@ export function registerSessionHandlers(
 			join: path.join,
 			writeFile: (file, data) => writeFile(file, data, { mode: 0o600 }),
 		});
-		if (tempPath) addOwnedClipboardTempPath(ownedClipboardTempPaths, tempPath);
+		if (tempPath) {
+			addOwnedClipboardTempPath(ownedClipboardTempPaths, tempPath);
+			previewablePaths.add(tempPath);
+		}
 		return tempPath;
 	});
 

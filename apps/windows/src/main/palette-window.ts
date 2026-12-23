@@ -1,7 +1,8 @@
-import type { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
+import type { BrowserWindow, BrowserWindowConstructorOptions, Rectangle } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getWindowUrl } from './window-url';
+import { applyBounds } from './window-bounds';
 import { hardenWindowNavigation } from './window-security';
 import {
 	resolveTargetDisplay,
@@ -14,8 +15,16 @@ export type PaletteWindowDeps = NotchWindowDeps;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const PALETTE_WIDTH = 640;
-const PALETTE_HEIGHT = 440;
+/** 420px panel plus 32px on each side for its shadow. */
+export const PALETTE_WINDOW_WIDTH = 484;
+export const PALETTE_WINDOW_HEIGHT = 600;
+/** Room above the panel, matches the top padding of `.palette-stage`. */
+const PALETTE_TOP_GUTTER = 24;
+/**
+ * The panel hangs from a fixed line instead of being centered: its height
+ * follows the content, and a centered panel would jump while you type.
+ */
+const PANEL_TOP_SHARE = 0.32;
 
 function createElectronWindow(
 	options: BrowserWindowConstructorOptions,
@@ -24,11 +33,15 @@ function createElectronWindow(
 	return deps.createWindow(options);
 }
 
-export function getPalettePosition(display: NotchWindowDisplay): { x: number; y: number } {
-	const { x: workX, y: workY, width, height } = display.workArea;
+export function getPaletteBounds({ workArea }: NotchWindowDisplay): Rectangle {
+	const width = Math.min(PALETTE_WINDOW_WIDTH, workArea.width);
+	const height = Math.min(PALETTE_WINDOW_HEIGHT, workArea.height);
+	const preferredTop = Math.round(workArea.height * PANEL_TOP_SHARE) - PALETTE_TOP_GUTTER;
 	return {
-		x: Math.round(workX + (width - PALETTE_WIDTH) / 2),
-		y: Math.round(workY + (height - PALETTE_HEIGHT) / 2),
+		x: Math.round(workArea.x + (workArea.width - width) / 2),
+		y: workArea.y + Math.max(0, Math.min(preferredTop, workArea.height - height)),
+		width,
+		height,
 	};
 }
 
@@ -38,19 +51,18 @@ export function positionPaletteWindow(
 	deps: Pick<PaletteWindowDeps, 'screen'>,
 ): void {
 	if (!win || win.isDestroyed()) return;
-	const display = resolveTargetDisplay(preferredDisplayId, deps);
-	const { x, y } = getPalettePosition(display);
-	win.setPosition(x, y);
+	applyBounds(win, getPaletteBounds(resolveTargetDisplay(preferredDisplayId, deps)));
 }
 
 export function createPaletteWindow(
 	getPreferredDisplayId: (() => number | null) | undefined,
 	deps: PaletteWindowDeps,
+	opts: { isDismissSuppressed?: () => boolean } = {},
 ): BrowserWindow {
 	const win = createElectronWindow(
 		{
-			width: PALETTE_WIDTH,
-			height: PALETTE_HEIGHT,
+			width: PALETTE_WINDOW_WIDTH,
+			height: PALETTE_WINDOW_HEIGHT,
 			show: false,
 			frame: false,
 			transparent: true,
@@ -58,8 +70,9 @@ export function createPaletteWindow(
 			alwaysOnTop: true,
 			skipTaskbar: true,
 			resizable: false,
-			hasShadow: true,
-			thickFrame: true,
+			// The panel is smaller than the window, so it draws its own shadow.
+			hasShadow: false,
+			thickFrame: false,
 			webPreferences: {
 				preload: path.join(__dirname, 'preload.cjs'),
 				contextIsolation: true,
@@ -76,6 +89,10 @@ export function createPaletteWindow(
 	const windowUrl = getWindowUrl('/palette');
 	hardenWindowNavigation(win, windowUrl);
 	win.loadURL(windowUrl);
+	win.on('blur', () => {
+		if (win.isDestroyed() || !win.isVisible() || opts.isDismissSuppressed?.()) return;
+		hidePalette(win);
+	});
 	return win;
 }
 

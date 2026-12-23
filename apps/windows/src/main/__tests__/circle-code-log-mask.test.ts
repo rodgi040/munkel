@@ -12,10 +12,6 @@ const LOCALHOST_CODE = 'secret-localhost-repair-jkl';
 const RELAY_URL = 'wss://relay.invalid/ws';
 const LOCALHOST_RELAY = 'ws://127.0.0.1:8787/ws';
 
-function masked(code: string): string {
-	return `${normalizeCircleCode(code).slice(0, 4)}…`;
-}
-
 function stubIdentityStore(overrides?: Partial<PersistedState>): IdentityStore {
 	const state: PersistedState = {
 		version: 1,
@@ -54,12 +50,14 @@ function stubSession(code: string): GroupSession {
 	} as unknown as GroupSession;
 }
 
-function assertLogsMaskCodes(errorLogs: unknown[][], codes: string[]): void {
+/** A single word of a code already narrows it down, so no part of it may appear. */
+function assertLogsOmitCodes(errorLogs: unknown[][], codes: string[]): void {
 	const serialized = JSON.stringify(errorLogs);
 	for (const code of codes) {
 		const normalized = normalizeCircleCode(code);
 		expect(serialized).not.toContain(normalized);
-		expect(serialized).toContain(masked(code));
+		expect(serialized).not.toContain(`${normalized.slice(0, 4)}…`);
+		expect(serialized).not.toContain('"code"');
 	}
 }
 
@@ -79,7 +77,7 @@ describe('circle code log masking (#84)', () => {
 		console.error = originalConsoleError;
 	});
 
-	it('joinCircle logs only the 4-character mask in console.error', async () => {
+	it('joinCircle never logs any part of the code', async () => {
 		console.error = (...args: unknown[]) => {
 			errorLogs.push(args);
 		};
@@ -94,11 +92,11 @@ describe('circle code log masking (#84)', () => {
 		const joinLog = errorLogs.find((args) => args[0] === '[session] joinCircle');
 		expect(joinLog).toBeDefined();
 		const payload = JSON.parse(String(joinLog![1]));
-		expect(payload.code).toBe(masked(JOIN_CODE));
-		assertLogsMaskCodes(errorLogs, [JOIN_CODE]);
+		expect(payload.relayUrl).toBe(RELAY_URL);
+		assertLogsOmitCodes(errorLogs, [JOIN_CODE]);
 	});
 
-	it('restoreCircles summary and join diagnostics never log full codes', async () => {
+	it('restoreCircles summary and join diagnostics never log any part of a code', async () => {
 		console.error = (...args: unknown[]) => {
 			errorLogs.push(args);
 		};
@@ -118,14 +116,11 @@ describe('circle code log masking (#84)', () => {
 		const summaryLog = errorLogs.find((args) => args[0] === '[session] restoreCircles');
 		expect(summaryLog).toBeDefined();
 		const summary = JSON.parse(String(summaryLog![1]));
-		expect(summary.circles).toEqual([
-			{ code: masked(RESTORE_ONE), relayUrl: RELAY_URL },
-			{ code: masked(RESTORE_TWO), relayUrl: RELAY_URL },
-		]);
-		assertLogsMaskCodes(errorLogs, [RESTORE_ONE, RESTORE_TWO]);
+		expect(summary).toEqual({ count: 2, relayUrls: [RELAY_URL, RELAY_URL] });
+		assertLogsOmitCodes(errorLogs, [RESTORE_ONE, RESTORE_TWO]);
 	});
 
-	it('restoreCircles localhost relay repair logs a masked code', async () => {
+	it('restoreCircles localhost relay repair logs the position, not the code', async () => {
 		console.error = (...args: unknown[]) => {
 			errorLogs.push(args);
 		};
@@ -148,11 +143,11 @@ describe('circle code log masking (#84)', () => {
 		const repairLog = errorLogs.find((args) => args[0] === '[session] repair localhost relayUrl → default');
 		expect(repairLog).toBeDefined();
 		const payload = JSON.parse(String(repairLog![1]));
-		expect(payload.code).toBe(masked(LOCALHOST_CODE));
-		assertLogsMaskCodes(errorLogs, [LOCALHOST_CODE]);
+		expect(payload.index).toBe(0);
+		assertLogsOmitCodes(errorLogs, [LOCALHOST_CODE]);
 	});
 
-	it('restoreCircles join failure logs a masked code', async () => {
+	it('restoreCircles join failure logs the position, not the code', async () => {
 		class RestoreFailureAppState extends AppState {
 			override async joinCircle(code: string, relayUrl?: string): Promise<void> {
 				if (normalizeCircleCode(code) === normalizeCircleCode(FAIL_CODE)) {
@@ -178,8 +173,8 @@ describe('circle code log masking (#84)', () => {
 		const failureLog = errorLogs.find((args) => args[0] === '[session] restoreCircle failed');
 		expect(failureLog).toBeDefined();
 		const payload = JSON.parse(String(failureLog![1]));
-		expect(payload.code).toBe(masked(FAIL_CODE));
+		expect(payload.index).toBe(0);
 		expect(payload.error).toBe('injected failure');
-		assertLogsMaskCodes(errorLogs, [FAIL_CODE]);
+		assertLogsOmitCodes(errorLogs, [FAIL_CODE]);
 	});
 });

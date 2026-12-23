@@ -279,10 +279,10 @@ the UI spec is in [`apps/windows/docs/ui-spec.md`](../apps/windows/docs/ui-spec.
 
 - The palette is shown through `showPalette`
   ([`palette-window.ts`](../apps/windows/src/main/palette-window.ts)), which
-  pushes `palette-show` so the renderer resets search and re-resolves the
+  pushes `palette-show` so the renderer focuses the field and re-resolves the
   pre-selected recipient; `hidePalette` pushes `palette-hide` so `PaletteWindow`
   runs `clearCompose()`.
-- Each navigation calls `rememberRecipient` in
+- Each selection calls `select` in
   [`PaletteWindow.tsx`](../apps/windows/src/renderer/components/PaletteWindow.tsx),
   which invokes `set-last-palette-target`. The target is saved even without a
   send. The "Everyone" row is stored as `member: null`.
@@ -290,8 +290,11 @@ the UI spec is in [`apps/windows/docs/ui-spec.md`](../apps/windows/docs/ui-spec.
   [`resolve-palette-start-index.ts`](../apps/windows/src/renderer/lib/resolve-palette-start-index.ts):
   exact channel and member match first, then the first row of the same channel,
   then index 0.
-- Storage: `lastPaletteChannel` and `lastPaletteMember` in `state.json`
-  ([`identity-store.ts`](../apps/windows/src/main/identity-store.ts)).
+- Storage: `lastPaletteChannelTag` (the channel's salted `codeTag`, never its
+  code) and `lastPaletteMember` in `state.json`
+  ([`identity-store.ts`](../apps/windows/src/main/identity-store.ts)). A plaintext
+  `lastPaletteChannel` from older versions is converted on load and removed.
+  Leaving the channel clears both.
 
 ### Own messages
 
@@ -323,7 +326,7 @@ All own sends route through `GroupSession.sendChat` / `GroupSession.sendImages`
   It holds `memberId`, `displayName`, `avatar`, `githubLogin`, `presenceStatus`,
   `localSaltEnc` (or `localSalt` fallback), `circles`, and user preferences
   (`launchAtLogin`, `autoUpdateCheck`, `paletteHotkey`, `allowInScreenshots`,
-  `showOwnNotchMessages`, `preferredDisplayId`, `lastPaletteChannel`,
+  `showOwnNotchMessages`, `preferredDisplayId`, `lastPaletteChannelTag`,
   `lastPaletteMember`).
 - Windows generates 4-word+2-digit channel codes (`w1-w2-w3-w4-NN`, ≥ 48 bits
   via `crypto.getRandomValues`, join-compatible with macOS `word-word-NN` codes).

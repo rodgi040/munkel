@@ -29,6 +29,7 @@ const api: IpcApi = {
 	githubLogout: () => ipcRenderer.invoke(IPC_CHANNELS.GITHUB_LOGOUT),
 
 	selectImages: () => ipcRenderer.invoke(IPC_CHANNELS.SELECT_IMAGES),
+	getImagePreview: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.GET_IMAGE_PREVIEW, filePath),
 	saveClipboardImage: () => ipcRenderer.invoke(IPC_CHANNELS.SAVE_CLIPBOARD_IMAGE),
 	discardClipboardImage: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.DISCARD_CLIPBOARD_IMAGE, filePath),
 
@@ -58,6 +59,8 @@ const api: IpcApi = {
 
 	getLastPaletteTarget: () => ipcRenderer.invoke(IPC_CHANNELS.GET_LAST_PALETTE_TARGET),
 	setLastPaletteTarget: (target) => ipcRenderer.invoke(IPC_CHANNELS.SET_LAST_PALETTE_TARGET, target),
+	onMenuShow: (callback) => subscribe(PUSH_CHANNELS.MENU_SHOW, callback),
+	onDisplaysChanged: (callback) => subscribe(PUSH_CHANNELS.DISPLAYS_CHANGED, callback),
 	onPaletteShow: (callback) => subscribe(PUSH_CHANNELS.PALETTE_SHOW, callback),
 	onPaletteHide: (callback) => subscribe(PUSH_CHANNELS.PALETTE_HIDE, callback),
 

@@ -32,7 +32,7 @@ describe('global.css recipient dropdown and M3 visual parity rules', () => {
 		expect(unreadDot![1]).toMatch(/border-radius\s*:\s*50%/);
 		expect(unreadDot![1]).toMatch(/background\s*:\s*#0a84ff/);
 
-		const relayError = css.match(/\.relay-error-banner\s*\{([^}]*)\}/);
+		const relayError = css.match(/\.relay-error-banner\s*(?:,[^{}]*)?\{([^}]*)\}/);
 		expect(relayError).not.toBeNull();
 		expect(relayError![1]).toMatch(/display\s*:\s*flex/);
 

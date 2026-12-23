@@ -726,7 +726,7 @@ describe('GroupSession', () => {
 
 		session.disconnect();
 		const result = await session.sendChat('hello');
-		expect(result).toEqual({ ok: false, error: 'Circle offline — message not sent.' });
+		expect(result).toEqual({ ok: false, error: 'Channel offline — message not sent.' });
 		expect(notches).toHaveLength(0);
 	});
 

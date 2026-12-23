@@ -31,6 +31,7 @@ export interface WindowHandlersDeps {
 	ipcMain: Pick<IpcMain, 'handle'>;
 	isDev: boolean;
 	showPalette: () => void;
+	hidePalette: () => void;
 	quitApp: () => void;
 	notchReady: () => void;
 	beginNotchReply: () => void;
@@ -87,7 +88,8 @@ export function registerWindowHandlers(deps: WindowHandlersDeps): void {
 
 	ipcMain.handle(IPC_CHANNELS.HIDE_WINDOW, (event: IpcMainInvokeEvent) => {
 		if (!isAppWindow(event)) return;
-		resolveWindow(event.sender)?.hide();
+		if (isPalette(event)) deps.hidePalette();
+		else resolveWindow(event.sender)?.hide();
 	});
 	ipcMain.handle(IPC_CHANNELS.SHOW_PALETTE, (event: IpcMainInvokeEvent) => {
 		if (!isMenu(event)) return;

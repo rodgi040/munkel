@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import type { BrowserWindow } from 'electron';
 import { FakeTimers } from '../../test-support/fake-timers';
-import { showPalette, hidePalette, getPalettePosition, positionPaletteWindow, type PaletteWindowDeps } from '../palette-window';
+import {
+	createPaletteWindow,
+	getPaletteBounds,
+	hidePalette,
+	PALETTE_WINDOW_WIDTH,
+	positionPaletteWindow,
+	showPalette,
+	type PaletteWindowDeps,
+} from '../palette-window';
 
 const mockDisplay = {
 	id: 1,
@@ -98,31 +106,65 @@ describe('palette-window', () => {
 		expect(win.calls).toEqual([]);
 	});
 
-	it('getPalettePosition centers 640x440 inside display.workArea', () => {
-		expect(getPalettePosition(mockDisplay)).toEqual({
-			x: Math.round(0 + (1920 - 640) / 2),
-			y: Math.round(0 + (1040 - 440) / 2),
-		});
-		expect(getPalettePosition(secondaryDisplay)).toEqual({
-			x: Math.round(1920 + (2560 - 640) / 2),
-			y: Math.round(40 + (1400 - 440) / 2),
-		});
+	it('centers the window and hangs the panel slightly above the middle', () => {
+		for (const { workArea } of [mockDisplay, secondaryDisplay]) {
+			const bounds = getPaletteBounds({ id: 1, workArea });
+			expect(bounds.x).toBe(Math.round(workArea.x + (workArea.width - PALETTE_WINDOW_WIDTH) / 2));
+			const panelTop = bounds.y - workArea.y + 24;
+			expect(panelTop).toBe(Math.round(workArea.height * 0.32));
+		}
+	});
+
+	it('keeps the whole window inside a small work area', () => {
+		const workArea = { x: 0, y: 40, width: 460, height: 640 };
+		expect(getPaletteBounds({ id: 1, workArea })).toEqual({ x: 0, y: 80, width: 460, height: 600 });
+		const tiny = { x: 0, y: 40, width: 460, height: 500 };
+		expect(getPaletteBounds({ id: 1, workArea: tiny })).toEqual(tiny);
 	});
 
 	it('positionPaletteWindow places the window on the preferred display or ignores null/destroyed windows', () => {
-		const positions: Array<[number, number]> = [];
+		const applied: unknown[] = [];
 		let destroyed = false;
 		const win = {
 			isDestroyed: () => destroyed,
-			setPosition: (x: number, y: number) => positions.push([x, y]),
+			setResizable: () => {},
+			setBounds: (bounds: unknown) => applied.push(bounds),
 		};
 
 		positionPaletteWindow(win as unknown as BrowserWindow, 2, paletteDeps);
-		expect(positions).toEqual([[Math.round(1920 + (2560 - 640) / 2), Math.round(40 + (1400 - 440) / 2)]]);
+		expect(applied).toEqual([getPaletteBounds(secondaryDisplay)]);
 
 		destroyed = true;
 		positionPaletteWindow(win as unknown as BrowserWindow, 1, paletteDeps);
 		positionPaletteWindow(null, 1, paletteDeps);
-		expect(positions).toHaveLength(1);
+		expect(applied).toHaveLength(1);
+	});
+
+	it('closes on focus loss, but not while its file dialog is open', () => {
+		const listeners = new Map<string, () => void>();
+		let dialogOpen = true;
+		const win = {
+			...createMockPaletteWindow(),
+			isVisible: () => true,
+			setContentProtection: () => {},
+			setResizable: () => {},
+			setBounds: () => {},
+			loadURL: () => {},
+			on: (event: string, listener: () => void) => listeners.set(event, listener),
+		};
+		Object.assign(win.webContents, { on: () => {}, setWindowOpenHandler: () => {} });
+		createPaletteWindow(
+			undefined,
+			{ ...paletteDeps, createWindow: () => win as unknown as BrowserWindow },
+			{ isDismissSuppressed: () => dialogOpen },
+		);
+
+		listeners.get('blur')!();
+		expect(win.calls).toEqual([]);
+
+		dialogOpen = false;
+		listeners.get('blur')!();
+		timers.advance(150);
+		expect(win.calls).toEqual(['send:palette-hide', 'hide']);
 	});
 });

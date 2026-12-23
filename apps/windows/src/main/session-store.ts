@@ -42,10 +42,6 @@ function isLoopbackRelayUrl(rawUrl: string): boolean {
 	}
 }
 
-function maskCircleCode(code: string): string {
-	return `${code.slice(0, 4)}…`;
-}
-
 export type { StateUpdate, CircleState } from '../shared/types';
 
 interface IdentityUpdate {
@@ -156,7 +152,6 @@ export class AppState {
 		console.error(
 			'[session] joinCircle',
 			JSON.stringify({
-				code: maskCircleCode(normalized),
 				relayUrl: url,
 				memberId: `${this.identity.memberId.slice(0, 8)}…`,
 			}),
@@ -206,7 +201,7 @@ export class AppState {
 		const normalized = normalizeCircleCode(code);
 		const session = this.sessions.get(normalized);
 		if (!session) {
-			return { ok: false, error: 'Circle offline — message not sent.' };
+			return { ok: false, error: 'Channel offline — message not sent.' };
 		}
 		return session.sendChat(text, to, source);
 	}
@@ -221,7 +216,7 @@ export class AppState {
 		const normalized = normalizeCircleCode(code);
 		const session = this.sessions.get(normalized);
 		if (!session) {
-			return { ok: false, error: 'Circle offline — message not sent.' };
+			return { ok: false, error: 'Channel offline — message not sent.' };
 		}
 		return session.sendImages(paths, caption, to, source);
 	}
@@ -233,7 +228,7 @@ export class AppState {
 		const normalized = normalizeCircleCode(code);
 		const session = this.sessions.get(normalized);
 		if (!session) {
-			return { ok: false, error: 'Circle offline' };
+			return { ok: false, error: 'Channel offline' };
 		}
 		const mime = normalizeSafeImageMime(session.findImageMime(r2Key));
 		try {
@@ -344,17 +339,17 @@ export class AppState {
 			'[session] restoreCircles',
 			JSON.stringify({
 				count: circles.length,
-				circles: circles.map((c) => ({ code: maskCircleCode(c.code), relayUrl: c.relayUrl })),
+				relayUrls: circles.map((c) => c.relayUrl),
 			}),
 		);
-		for (const circle of circles) {
+		for (const [index, circle] of circles.entries()) {
 			const relayUrl = isLoopbackRelayUrl(circle.relayUrl)
 				? DEFAULT_RELAY_URL
 				: circle.relayUrl;
 			if (relayUrl !== circle.relayUrl) {
 				console.error(
 					'[session] repair localhost relayUrl → default',
-					JSON.stringify({ code: maskCircleCode(circle.code), from: circle.relayUrl, to: relayUrl }),
+					JSON.stringify({ index, from: circle.relayUrl, to: relayUrl }),
 				);
 			}
 			try {
@@ -364,7 +359,7 @@ export class AppState {
 				console.error(
 					'[session] restoreCircle failed',
 					JSON.stringify({
-						code: maskCircleCode(circle.code),
+						index,
 						error: err instanceof Error ? err.message : String(err),
 					}),
 				);

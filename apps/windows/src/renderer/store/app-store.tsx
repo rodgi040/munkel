@@ -91,6 +91,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 			identity: update.identity,
 			circles: update.circles,
 		}));
+		if (update.circles.every((circle) => circle.isConnected)) setRelayError(null);
 	}, []);
 
 	const setGitHubLoginState = useCallback((githubLoginState: GitHubLoginState) => {

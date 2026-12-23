@@ -15,15 +15,15 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean; openEx
 		called.set(name, (called.get(name) ?? 0) + 1);
 	};
 
-	const menuSender = { id: 'menu-wc' } as unknown as WebContents;
-	const paletteSender = { id: 'palette-wc' } as unknown as WebContents;
-	const notchSender = { id: 'notch-wc' } as unknown as WebContents;
-	const foreignSender = { id: 'foreign-wc' } as unknown as WebContents;
-	const nullSender = { id: 'null-wc' } as unknown as WebContents;
+	const menuSender = { id: 'menu-wc', mainFrame: {} } as unknown as WebContents;
+	const paletteSender = { id: 'palette-wc', mainFrame: {} } as unknown as WebContents;
+	const notchSender = { id: 'notch-wc', mainFrame: {} } as unknown as WebContents;
+	const foreignSender = { id: 'foreign-wc', mainFrame: {} } as unknown as WebContents;
+	const nullSender = { id: 'null-wc', mainFrame: {} } as unknown as WebContents;
 
 	const hiddenCalls = { menu: 0, palette: 0, notch: 0, foreign: 0 };
 	const menuWindow = { hide: () => { hiddenCalls.menu += 1; } } as unknown as BrowserWindow;
-	const paletteWindow = { hide: () => { hiddenCalls.palette += 1; } } as unknown as BrowserWindow;
+	const paletteWindow = {} as unknown as BrowserWindow;
 	const notchWindow = { hide: () => { hiddenCalls.notch += 1; } } as unknown as BrowserWindow;
 	const foreignWindow = { hide: () => { hiddenCalls.foreign += 1; } } as unknown as BrowserWindow;
 
@@ -53,6 +53,9 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean; openEx
 		},
 		isDev: options.isDev ?? true,
 		showPalette: () => bump(IPC_CHANNELS.SHOW_PALETTE),
+		hidePalette: () => {
+			hiddenCalls.palette += 1;
+		},
 		quitApp: () => bump(IPC_CHANNELS.QUIT_APP),
 		notchReady: () => bump(IPC_CHANNELS.NOTCH_READY),
 		beginNotchReply: () => bump(IPC_CHANNELS.NOTCH_BEGIN_REPLY),
@@ -176,7 +179,8 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean; openEx
 	const invoke = (channel: string, role: SenderRole, ...args: unknown[]) => {
 		const handler = handlers.get(channel);
 		if (!handler) throw new Error(`Missing handler for ${channel}`);
-		return handler({ sender: senderFor(role) } as IpcMainInvokeEvent, ...args);
+		const sender = senderFor(role);
+		return handler({ sender, senderFrame: sender.mainFrame } as IpcMainInvokeEvent, ...args);
 	};
 
 	return { handlers, called, hiddenCalls, openedUrls, preferredDisplaysSet, senderFor, invoke };

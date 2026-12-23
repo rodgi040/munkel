@@ -63,6 +63,8 @@ function createAppElectronApi() {
 		onNotchReopen: () => () => {},
 		onNotchCopyHovered: () => () => {},
 		onNotchPointerLeft: () => () => {},
+		onMenuShow: () => () => {},
+		onDisplaysChanged: () => () => {},
 		onPaletteShow: () => () => {},
 		onPaletteHide: () => () => {},
 	};

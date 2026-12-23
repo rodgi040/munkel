@@ -243,3 +243,14 @@ describe('imageCodec sharp main-process pipeline (unmocked)', () => {
 		expect(await imageCodec.makeThumbnail(garbage, MAX_THUMB_BYTES)).toBeNull();
 	});
 });
+
+describe('image-size import', () => {
+	// The bundled main process loads image-size through require(), where a default
+	// import yields the module object. Calling that threw, was swallowed as
+	// "unreadable image" and made every image send fail in the built app. bun
+	// resolves the default itself, so only the import form can guard this here.
+	it('is imported by name', () => {
+		const source = readFileSync(resolve(import.meta.dir, '../image-codec.ts'), 'utf8');
+		expect(source).toContain("import { imageSize } from 'image-size';");
+	});
+});
