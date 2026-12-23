@@ -232,40 +232,48 @@ the UI spec is in [`apps/windows/docs/ui-spec.md`](../apps/windows/docs/ui-spec.
 
 ### Notch lifecycle & Multi-Monitor
 
-- Notch and palette positioning use `display.workArea` (`x`, `y`, `width`, `height`)
-  on the user's **Preferred Display** (default primary display) and update live
-  on `display-added`, `display-removed`, and `display-metrics-changed`
+- The palette opens on the user's **Preferred Display** (default primary display).
+  The notch uses it too; on Auto it follows the mouse pointer when a message
+  arrives. Both stay inside `display.workArea` and update live on
+  `display-added`, `display-removed`, and `display-metrics-changed`
   ([`notch-window.ts`](../apps/windows/src/main/notch-window.ts),
   [`palette-window.ts`](../apps/windows/src/main/palette-window.ts)).
+- The notch window is a fixed, click-through canvas. Only the black shape inside
+  it grows and shrinks, and only that shape takes the mouse.
 - An incoming or non-silent own message reaches the notch through
-  `showNotchMessage` in [`main.ts`](../apps/windows/src/main/main.ts), which
-  updates and shows the notch window and pushes `notch-message` to it. Silent
+  `showNotchMessage` in [`notch-dispatch.ts`](../apps/windows/src/main/notch-dispatch.ts),
+  which waits for the renderer's `notch-ready`, shows the notch window and pushes
+  `notch-message` to it. After a renderer crash the next message builds a new
+  window. Silent
   messages (DND/Away, CLI sends, inline notch replies, or GUI sends when
   `showOwnNotchMessages === false`) append to history without calling `showNotch`.
 - Messages are flagged `silent` while the local user is not Online (Do Not
-  Disturb or Away). A silent incoming message skips the full phase: the renderer
-  goes straight to `peek` and retracts after 30 s
+  Disturb or Away). A silent incoming message does not open the card; only the
+  small tab with its unread dot appears
   ([`useNotchLifecycle.ts`](../apps/windows/src/renderer/lib/useNotchLifecycle.ts)).
-- Otherwise the display phase comes from local receive time in
-  [`notch-phase.ts`](../apps/windows/src/renderer/lib/notch-phase.ts): full for
-  5 s, peek until 35 s, then retracted (displaying `.notch-unread-dot` until
-  hovered or replied to).
+- Otherwise the card opens for 4–8 s depending on the text length, 6 s with
+  images ([`notch-phase.ts`](../apps/windows/src/renderer/lib/notch-phase.ts)),
+  then shrinks to the tab, which shows the time left and `.notch-unread-dot`
+  until the message was hovered or answered.
 - History is kept in renderer memory by
   [`useNotchLifecycle.ts`](../apps/windows/src/renderer/lib/useNotchLifecycle.ts).
   Entries older than 60 s (`NOTCH_HISTORY_MS`, measured from `receivedAt`) are
-  pruned by [`prune-notch-history.ts`](../apps/windows/src/renderer/lib/prune-notch-history.ts).
+  pruned by [`prune-notch-history.ts`](../apps/windows/src/renderer/lib/prune-notch-history.ts),
+  except the one being answered.
 - Ordering is newest-first by `(min(sentAt, receivedAt), receivedAt)` in
   [`notch-order.ts`](../apps/windows/src/renderer/lib/notch-order.ts).
-- Reply draft & links: while a reply is open, incoming `notch-message` and
-  `notch-update` events preserve both the draft and the manual 🔒/🌐 toggle
-  (`replyingToRef.current`). Both [`TickerText.tsx`](../apps/windows/src/renderer/components/TickerText.tsx)
-  and history rows linkify `http://`/`https://` URLs via
-  [`url-tokens.ts`](../apps/windows/src/renderer/lib/url-tokens.ts) and open
+- Reply draft & links: incoming messages leave an open reply, its draft and its
+  audience alone. [`MessageText.tsx`](../apps/windows/src/renderer/components/MessageText.tsx)
+  linkifies `http://`/`https://` URLs via
+  [`url-tokens.ts`](../apps/windows/src/renderer/lib/url-tokens.ts) and opens
   them via `open-external-url` without triggering inline reply or drag-selection clicks.
 - Images: thumbnails render as AVIF (`data:image/avif`) while
   `fetch-full-image` + [`full-image-cache.ts`](../apps/windows/src/renderer/lib/full-image-cache.ts)
   cache `{ data, mime }` for both hover Quick-Look (`ImagePreviewOverlay`) and
-  click lightbox, supporting animated `image/gif` playback and PNG clipboard copy.
+  click lightbox, supporting animated `image/gif` playback.
+- Copying text or images goes through the main process
+  ([`notch-clipboard.ts`](../apps/windows/src/main/notch-clipboard.ts)), because
+  Chromium rejects clipboard access from a window without focus.
 
 ### Palette and last target
 

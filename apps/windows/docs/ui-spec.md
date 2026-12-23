@@ -9,7 +9,7 @@ mirroring the macOS Munkel UI (`apps/macos/Sources/MunkelApp/`).
   dark translucent regardless of Windows Light/Dark mode.
 - **Frosted glass.** Translucent panels with `backdrop-filter: blur(20px) saturate(180%)`
   sit on top of the desktop so wallpaper color shows through subtly.
-- **Rounded, pill-shaped containers.** The notch is a floating top-center tab;
+- **Rounded, pill-shaped containers.** The notch is a black tab hanging from the top edge;
   the menu is a rounded popover; the palette is a rounded spotlight.
 - **White text hierarchy.** Primary text at ~96% white, secondary at ~65%,
   tertiary at ~45%.
@@ -29,7 +29,7 @@ mirroring the macOS Munkel UI (`apps/macos/Sources/MunkelApp/`).
 | `--munkel-border` | `rgba(255, 255, 255, 0.10)` | Hairline borders |
 | `--munkel-accent` | `#0a84ff` | Primary action, selection, unread dot |
 | `--munkel-accent-soft` | `rgba(10, 132, 255, 0.25)` | Selected row / active display option fill |
-| `.notch-widget` fill | `rgba(8, 8, 10, 0.99)` | Notch pill fill |
+| `.notch-shape` fill | `#000` | Notch tab and card |
 
 ### Text
 
@@ -101,32 +101,38 @@ All text uses `-webkit-font-smoothing: antialiased`.
 
 ### Notch widget
 
-- **Compact Size:** `BrowserWindow` is **280px** wide (`NOTCH_WIDTH = 280`);
-  content-driven height clamped to **`40–480px`** (`NOTCH_MIN_HEIGHT`–`NOTCH_MAX_HEIGHT`)
-  via debounced (`80ms`) `ResizeObserver` → `notch-resize` IPC (±1px tolerance to
-  prevent DPI scaling oscillation). `notchHeight` is also stored in React state
-  for `ImagePreviewOverlay` gutter sizing.
-- **Expanded Preview Size:** When `hover-overlay` or `click-lightbox` is active,
-  `setNotchPreviewActive(win, true)` saves `compactBounds`, widens the same
-  `BrowserWindow` to `display.workArea`, and enables temporary focus (`Escape` /
-  click-out), restoring `compactBounds` and `focusable: false` when closed.
-- **Position:** horizontally centered at `display.workArea.y` on the user's
-  **Preferred Display** (default primary display; updated live on
-  `display-added`, `display-removed`, and `display-metrics-changed`).
-- **Frame:** none; transparent background outside the pill.
-- **Style:** black translucent pill (`rgba(8, 8, 10, 0.99)`), `blur(20px) saturate(180%)`,
-  rounded bottom corners (`20px`), CSS `::before` soft shadow.
-- **Lifecycle states:**
-  - **FULL** (`0–5s`): single active podium message visible and replyable.
-  - **PEEK** (`5–35s`): panel collapses upward so a sliver remains with a white
-    30s reverse progress ring.
-  - **RETRACTED** (`35s+`): ring disappears; minimal grabber tab remains, showing
-    the blue `.notch-unread-dot` (`10×10px`, `#0a84ff`) when `unread && !expanded`.
-  - **REOPENED** (hover): panel expands downward to show the rolling 60-second
-    `Ephemeral History` list (`8s` hover ceiling when collapsed/retracted).
-- **Hit testing:** collapsed states use `setIgnoreMouseEvents(true, { forward: true })`
-  (also force-disarming the hover-`"C"` global shortcut); expanded/reply/preview
-  states restore mouse interactivity via `syncNotchMouseInteractiveState`.
+- **Window:** a fixed, transparent **420 × 540px** canvas
+  (`NOTCH_WINDOW_WIDTH`/`HEIGHT`), limited to the work area on small screens.
+  It never follows the content; the card grows and shrinks inside it.
+- **Position:** centered on the physical display (`display.bounds`, so a side
+  taskbar does not shift it), kept inside `display.workArea`, top edge at
+  `workArea.y`. `main` always sets all four bounds values.
+- **Display:** the user's **Preferred Display**. On Auto it is the display with
+  the mouse pointer when the message arrives, unless the notch is in use.
+- **Click-through:** `setIgnoreMouseEvents(true, { forward: true })` everywhere
+  except while the pointer is on the black shape or the lightbox is open. While
+  the shape is hovered, `notch-pointer-watch.ts` compares the real cursor
+  position every 400 ms, because Windows can drop the mouse-leave event.
+- **Shape:** one `#000` element, flush with the top edge, 10px concave ears,
+  20px rounded bottom corners, `drop-shadow(0 0 10px rgba(0, 0, 0, 0.5))`.
+  Nothing is ever positioned above `y = 0`, where Windows would cut it off.
+- **States:**
+  - **REST:** 84 × 26px tab with an 11px ring showing the time the message
+    really has left, plus `.notch-unread-dot` (8px, `#0a84ff`) until the message
+    was seen.
+  - **NEW MESSAGE:** 340px card with the whole text. Stays 4–8 s depending on the
+    text length (`3 s + 40 ms` per character), 6 s with images. DND/Away messages
+    skip this and only light up the tab.
+  - **OPEN** (hover): the newest message in full, older ones of the last 60 s
+    below as single lines. Stays open while hovered, answered or behind the
+    lightbox, and closes 1 s after the pointer has left. Long content scrolls
+    inside the card.
+- **Previews:** `setNotchPreviewMode(win, mode)` enlarges the window to the work
+  area around the same center, so the card does not move under the pointer.
+  `hover` never takes focus or clicks; `lightbox` takes both and returns them on
+  close. The compact bounds are computed fresh each time.
+- **Renderer crash:** `render-process-gone` drops the window. The next message
+  builds a new one and waits for its `notch-ready`.
 
 ### Palette window
 
@@ -140,9 +146,10 @@ All text uses `-webkit-font-smoothing: antialiased`.
 
 ### Window shadow flags
 
-All frameless windows set `hasShadow: true` and `thickFrame: true`; visual
-shadows are rendered in CSS because transparent frameless Electron windows do
-not receive native DWM drop shadows.
+The menu and palette windows set `hasShadow: true` and `thickFrame: true`, the
+notch sets both to `false` so Windows draws no frame around its transparent
+canvas. Visual shadows are rendered in CSS because transparent frameless Electron
+windows do not receive native DWM drop shadows.
 
 ## Components
 
@@ -191,41 +198,27 @@ not receive native DWM drop shadows.
 
 ### Notch content (`NotchWidget.tsx`)
 
-- **Header:** Avatar + sender name (or `Me → <counterpart>` for own DMs) +
-  channel icon (`🔒` direct / `🌐` broadcast) + channel dot + channel name.
+- **Header:** 34px avatar (picture of `senderMemberId`) + sender name (or
+  `Me → <counterpart>` for own DMs) + lock/globe icon + channel in the mono font.
 - **Own-Message Echo:** Non-silent GUI Menu/Palette sends (`!entry.isOwn || !entry.silent`)
-  wake the notch and occupy the podium when no reply/confirmation is active.
-  Silent own sends (CLI or inline notch replies) append to 60s history without
-  waking the notch or cancelling `"Sent to …"`.
-- **Body:**
-  - Single-message podium view renders `TickerText` (`1.6s` standstill, `24px/s`
-    single scroll, `14px` trailing padding, edge fade only while moving,
-    `prefers-reduced-motion` static truncation).
-  - Reopened history rows default to single-line collapsed `<p>` with per-row
-    chevron (`▸`/`▾`) to expand/collapse.
-  - Both `TickerText` and history rows tokenize `http://`/`https://` URLs via
-    `url-tokens.ts` into clickable `<a class="message-link">` links that call
-    `openExternalUrl` (only when drag `<= 6px` and no text selection, without
-    opening inline reply).
-- **Images & Quick-Look:**
-  - Inline 72 × 72px AVIF thumbnails (`data:image/avif;base64,${img.thumb}`).
-  - Unified `fetchFullImage` + `full-image-cache.ts` (`{ data, mime }`) shared
-    between eager history preload and click lightbox, pruned at 1 Hz to live 60s
-    history.
-  - Hovering a thumbnail (`180ms` debounce, instant hand-off) opens
-    `ImagePreviewOverlay` (60% dimmed backdrop, native-capped `fittedPreviewSize`
-    cleared of `notchHeight` gutter, `pointer-events: none`). Click opens
-    `image-lightbox-overlay`. Both render animated `image/gif` when
-    `mime === 'image/gif'` and close on `Escape`.
-  - Per-thumbnail copy button (`📋`/`✓`) and hover-`"C"` global shortcut
-    (prioritizing `hoveredImageID`, then hovered history row, then podium)
-    copy full-res image via `copyAvifBase64ToClipboardAsPng(data, mime)` or fall
-    back to text.
-- **Inline reply:** Click message body (ignoring drag/text selection) or `↩` to
-  open; `80ms` focus delay; `🔒`/`🌐` toggle; `2048`-char clamp; `"Sent to <counterpart>"` /
-  `"Sent to all"` confirmation chip (`1.5s`). Open reply drafts and manual
-  `replyPrivate` toggles are preserved across incoming `notch-message` and
-  `notch-update` events (`replyingToRef.current`).
+  open the card. Silent own sends (CLI or inline notch replies) only join the
+  60s history, without opening the card or cancelling `"Sent to …"`.
+- **Body:** the text wraps and is never cut off. `url-tokens.ts` turns
+  `http://`/`https://` URLs into `<a class="message-link">` links that call
+  `openExternalUrl` (only when drag `<= 6px` and no text selection, without
+  opening the reply). Older rows expand and collapse on click.
+- **Images:** square grid of 1–4 columns. Hovering for `180ms` shows
+  `ImagePreviewOverlay` as a click-through glance; a click opens it as
+  `image-lightbox-overlay`, next to the card and not inside it. Any click,
+  `Escape` or a window blur closes the lightbox. Full images are loaded once into
+  `full-image-cache.ts` and dropped with their message.
+- **Copy:** round copy button on hover or focus, or `"C"` (without modifiers) for
+  the image or row under the pointer, otherwise the newest message. The main
+  process writes the clipboard; the check mark appears only after it succeeded.
+- **Inline reply:** click the message (ignoring drag/text selection) or the reply
+  button. Lock/globe toggle, `2048`-char clamp, `"Sent to …"` for `1.5s`. The
+  message being answered outlives the 60s cleanup. A window blur closes the field;
+  the draft stays with its message.
 - **History ordering & pruning:** Sorted newest-first by `(min(sentAt, receivedAt), receivedAt)`
   and pruned 60s after `receivedAt`.
 
@@ -245,17 +238,17 @@ not receive native DWM drop shadows.
 (`apps/windows/src/renderer/store/app-store.tsx`), fed by `get-state`,
 `state-update`, `github-login-state`, `update-state`, and `relay-error`.
 `NotchWidget` uses `useAppStore()` for `sendChat` and `state`, while its rolling
-60s history lives in `useNotchLifecycle` fed by `notch-message`, `notch-update`,
-`notch-show`, `notch-hide`, and `notch-reopen`.
+60s history lives in `useNotchLifecycle` fed by `notch-message`, `notch-hide`,
+`notch-reopen`, and `notch-pointer-left`.
 
 ## Animations
 
-- Notch enter: `translateY(-18px) scaleY(0.92) → translateY(0) scaleY(1)`,
-  0.45s ease-out.
-- Notch collapse: CSS `transform` only to peek sliver (`20px` offset) and
-  retracted sliver (`12px` offset).
-- Peek ring: `notch-ring-drain`, 30s linear, white stroke, reverse direction.
-- Reduced motion: `prefers-reduced-motion: reduce` disables notch/ticker/ring
+- Notch: one element animates `width` and `height` between tab and card, 0.5s
+  `--munkel-spring` to grow and 0.32s ease-out to shrink. The content stays
+  mounted until the shape has finished shrinking.
+- Notch ring: `notch-ring-drain` over 60s; a negative `animation-delay` starts it
+  at the real age of the message.
+- Reduced motion: `prefers-reduced-motion: reduce` disables notch and spinner
   transitions.
 - Palette enter: `scale(0.96) → scale(1)`, opacity 0 → 1, 0.2s.
 - Frosted field focus: 0.15s box-shadow transition; Spinner: 0.8s linear rotation.

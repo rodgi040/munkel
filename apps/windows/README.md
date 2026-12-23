@@ -69,9 +69,9 @@ Phase 1 + `v0.18.3` elaboration milestones (`M1`–`M4`) are complete for day-to
 
 - Join/create **channels** with spoken-friendly 4-word+2-digit codes (`w1-w2-w3-w4-NN`, ≥ 48 bits via `crypto.getRandomValues`, join-compatible with macOS `word-word-NN` codes), with channel codes (`codeEnc`) and `localSalt` (`localSaltEnc`) encrypted at rest in `state.json` v4 via DPAPI (`safeStorage`) when available (falling back to plaintext `code` / `localSalt` with a logged `[identity] encryption unavailable` warning if `safeStorage` is unavailable) + locally salted `codeTag`.
 - Send/receive text chats and image albums (up to 8 images per message), plus incoming animated `image/gif` playback and PNG clipboard copy.
-- System-tray menu (with update badge dot when an update is available/ready), frosted quick-send palette, and top-center `280px` notch (`display.workArea` + **Preferred Display** selector).
+- System-tray menu (with update badge dot when an update is available/ready), frosted quick-send palette, and a black notch tab at the top center that grows into a `340px` card (**Preferred Display** selector; Auto follows the mouse pointer).
 - Inline notch replies (direct or broadcast), preserving open drafts and manual 🔒/🌐 toggles across incoming updates.
-- Clickable `https?://` URLs in both notch ticker and history rows (guarded against drag-to-select and unsafe schemes).
+- Clickable `https?://` URLs in all notch messages (guarded against drag-to-select and unsafe schemes).
 - `munkel` CLI integration (`munkel channels`, `munkel dm`, `munkel image`) over a randomized per-launch Windows named pipe discovered via `control.pipe`.
 - Cross-platform crypto interop with the macOS app and server reference.
 - Menu: leaving a channel shows a confirmation dialog to prevent accidental exits; join/leave/status/relay errors surface inline or in a dismissible banner.
@@ -80,15 +80,15 @@ Phase 1 + `v0.18.3` elaboration milestones (`M1`–`M4`) are complete for day-to
 - Menu: "Check Automatically" toggle in Settings for auto-update checks (default on), plus **About Munkel** dialog.
 - Menu: **"Show sent messages in notch"** toggle in Settings (default **on**). GUI sends from Menu or Quick-Send Palette wake the notch (`Me → <counterpart>` for DMs); CLI sends and inline notch replies append silently to 60s history.
 - Notch: hover-"C" keyboard shortcut copies the hovered image (if hovering an album thumbnail), hovered history row, or newest message while the notch is hovered; each thumbnail also has a per-image copy button.
-- Notch: a blue unread-indicator dot appears in the retracted sliver for a message the user hasn't hovered or replied to.
+- Notch: a blue unread-indicator dot appears in the small tab for a message the user hasn't hovered or replied to.
 - Palette and menu: `Ctrl+V` attaches a clipboard image (PNG/JPEG/Bitmap) when present (falling through to normal text paste otherwise), and removing an attachment with `×` deletes owned clipboard temp files immediately.
 - Avatars slide/fade in on mount, with a one-time pulse-ring for the notch's newest message on arrival.
-- Notch: history rows (once reopened via hover) default to a single ellipsized line with a per-row chevron to expand/collapse and a per-row copy button; click-to-reply is unaffected.
+- Notch: hovering opens the last 60 seconds, the newest message in full and older ones as single lines that expand on click, with copy and reply buttons on hover.
 - Menu: the quick-send hotkey is rebindable in Settings via a key-combo recorder (default `Ctrl+Shift+M`), with a reset-to-default button and rollback if the new combo can't be registered.
 - Menu: each channel card has a "Copy code" button that copies the channel's code to the clipboard, with a brief checkmark confirmation.
 - Menu, palette, and notch: messages are capped at 2048 characters (matching the macOS app and the CLI), enforced on typed/pasted text and applied to incoming text as well.
 - Notch: sending an inline reply shows a brief "Sent to …" confirmation chip before the reply field closes.
-- Notch: long message text scrolls once as a single-line ticker (stands still, scrolls, stops) instead of wrapping; short text stays static.
+- Notch: message text wraps and is shown in full; very long messages scroll inside the card.
 - Dev builds only: Settings includes "Allow in screenshots" (default off) — never shown or persisted in a packaged build.
 
 GitHub login is optional. The app still works with a manual display name and

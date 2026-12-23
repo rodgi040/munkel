@@ -136,10 +136,9 @@ What exists today:
 - **Keyboard shortcuts & `Escape` dismissal.** Rebindable global palette hotkey
   (default `Ctrl+Shift+M`), `Escape` closes Quick-Look/click-lightbox image
   previews, reply fields, compose view, and dialogs.
-- **`prefers-reduced-motion`.** `TickerText` checks
-  `matchMedia('(prefers-reduced-motion: reduce)')` to replace scrolling with
-  static truncation, and `global.css` disables notch, ring, and spinner
-  animations under `@media (prefers-reduced-motion: reduce)`.
+- **`prefers-reduced-motion`.** The stylesheets
+  disable notch, spinner and avatar animations under
+  `@media (prefers-reduced-motion: reduce)`.
 - **Always-dark high-contrast theme.** `:root { color-scheme: dark; }` keeps
   surfaces dark across Windows Light/Dark personalization modes.
 

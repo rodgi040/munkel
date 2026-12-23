@@ -39,13 +39,15 @@ the calling `BrowserWindow` against its allowed window scope.
 | `cancel-install-update` | `() => Promise<{ ok: boolean }>` | `main.ts` | **Menu-only.** Cancels the `confirm` prompt and returns to `downloaded`. |
 | `get-launch-at-login` | `() => Promise<boolean>` | `main.ts` | **Menu-only.** Returns persisted opt-in autostart preference (`default false`). |
 | `set-launch-at-login` | `(enabled: boolean) => Promise<boolean>` | `main.ts` (`login-item.ts`) | **Menu-only.** Applies `app.setLoginItemSettings` (skipped in dev) and persists on success. |
-| `notch-begin-reply` | `() => Promise<void>` | `main.ts` | **Notch-only.** Promotes notch window to focusable and focuses it for inline reply input. |
-| `notch-end-reply` | `() => Promise<void>` | `main.ts` | **Notch-only.** Blurs the notch and restores `focusable: false`. |
+| `notch-ready` | `() => Promise<void>` | `main.ts` | **Notch-only.** The renderer is listening. Messages are held back until then (`createRendererReadyGate`). |
+| `notch-begin-reply` | `() => Promise<void>` | `main.ts` | **Notch-only.** Makes the notch window focusable (without a taskbar entry) and focuses it for the reply field. |
+| `notch-end-reply` | `() => Promise<void>` | `main.ts` | **Notch-only.** Gives the focus back and restores `focusable: false`, unless the lightbox is open. |
 | `notch-set-interactive` | `(interactive: boolean) => Promise<void>` | `main.ts` | **Notch-only.** Updates `notchInteractive` via `syncNotchMouseInteractiveState`; `false` force-disarms hover-"C" copy. |
-| `notch-empty` | `() => Promise<void>` | `main.ts` | **Notch-only.** Triggers `requestNotchHide` when history becomes empty. |
-| `notch-resize` | `(contentHeight: number) => Promise<void>` | `main.ts` | **Notch-only.** Resizes notch window height clamped to `[40, 480]` px (no-op while `previewActive`). |
+| `notch-empty` | `(receivedCount: number) => Promise<void>` | `main.ts` | **Notch-only.** The history is empty. Ignored when `receivedCount` is behind the number of messages sent, so a late call cannot hide a new message. |
+| `notch-copy-text` | `(text: string) => Promise<boolean>` | `main.ts` (`notch-clipboard.ts`) | **Notch-only.** Writes text, clamped to 2048 characters, to the clipboard. `true` only after the write succeeded. |
+| `notch-copy-image` | `(png: Uint8Array) => Promise<boolean>` | `main.ts` (`notch-clipboard.ts`) | **Notch-only.** Writes a PNG (signature and size checked) to the clipboard. `true` only after the write succeeded. |
 | `notch-set-hover-copy` | `(active: boolean) => Promise<boolean>` | `main.ts` (`hover-copy-shortcut.ts`) | **Notch-only.** Arms/disarms the OS-level `"C"` `globalShortcut` while hovering without active reply; `true` also acts as an activity ping (`15 s` idle disarm). |
-| `notch-set-preview-active` | `(active: boolean) => Promise<void>` | `main.ts` | **Notch-only.** Widens notch window to `display.workArea` and focuses for preview (`Escape`/click-out), or restores `compactBounds` and `focusable: false`. |
+| `notch-set-preview-mode` | `(mode: 'off' \| 'hover' \| 'lightbox') => Promise<void>` | `main.ts` | **Notch-only.** Enlarges the window around the same center for a preview. Only `lightbox` takes focus and clicks. |
 | `fetch-full-image` | `(code: string, r2Key: string) => Promise<{ ok: true; data: string; mime: string } \| { ok: false; error: string }>` | `session-handlers.ts` | **Menu, palette, or notch** (`isAppWindowSender`). Validates `BLOB_KEY_REGEX.test(r2Key)`, downloads & decrypts the blob, and returns base64 data + preserved `mime` (`'image/gif'` or `'image/avif'`). |
 | `open-external-url` | `(url: string) => Promise<boolean>` | `main.ts` | **Notch or menu only.** Parses `url` strictly (`http:`/`https:` only, no credentials, no control/whitespace chars, no UNC paths) and opens via `shell.openExternal`. |
 | `get-auto-update-check` | `() => Promise<boolean>` | `main.ts` | **Menu-only.** Returns persisted "Check Automatically" preference (default `true`). |
@@ -75,11 +77,10 @@ renderer registers listeners through `window.electronAPI`.
 | `github-login-state` | `GitHubLoginState` | Push the GitHub login UI state to the menu window only. |
 | `update-state` | `UpdateState` | Push auto-update phase/progress/errors to menu and palette windows (also updates tray badge). |
 | `notch-message` | `NotchMessage` | New incoming or own-echoed message for the notch widget (`isOwn?`, `silent?`, `senderMemberId?`, `recipientMemberId?`, `images?`, `sentAt?`). |
-| `notch-show` | *none* | Tell the notch window to animate in. |
 | `notch-hide` | *none* | Tell the notch window to animate out. |
-| `notch-update` | `NotchMessage` | Update the message shown by the notch widget (`NotchWidget` guards `replyingToRef.current` so incoming updates never flip `replyPrivate` mid-typing). |
 | `notch-reopen` | *none* | Reserved fallback channel for cursor-polling reopen logic. Keep wired even if currently idle. |
-| `notch-copy-hovered` | *none* | Fired when the hover-"C" `globalShortcut` triggers while armed; `NotchWidget` copies the hovered image (if `hoveredImageID` is set), hovered row, or newest message. |
+| `notch-copy-hovered` | *none* | Fired when the hover-"C" `globalShortcut` triggers while armed; `NotchWidget` copies the lightbox image, the hovered image, the hovered row, or the newest message. |
+| `notch-pointer-left` | *none* | The cursor is outside the notch window although no mouse-leave arrived; the card may close. |
 | `relay-error` | `string` | Relay or session error message pushed to menu and palette windows (`app-store.tsx` surfaces a dismissible banner in `MenuWindow`). |
 | `palette-show` | *none* | Pushed to `paletteWindow` each time it is shown so it resets search query and re-resolves the remembered target. |
 | `palette-hide` | *none* | Pushed to `paletteWindow` before hiding so it clears any active compose draft, attachments, and error (`clearCompose()`). |
