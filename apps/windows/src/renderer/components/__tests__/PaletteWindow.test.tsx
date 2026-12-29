@@ -29,6 +29,7 @@ function createMockElectronApi(initialState: StateUpdate) {
 		setPreferredDisplay: (_displayId: number | null) => Promise.resolve(true),
 		showAbout: () => Promise.resolve(),
 		getLastPaletteTarget: () => Promise.resolve({ channel: null, member: null } as LastPaletteTarget),
+		setWindowHeld: (_held: boolean) => Promise.resolve(),
 		setLastPaletteTarget: (_target: LastPaletteTarget) => Promise.resolve(),
 		onPaletteShow: (_cb: unknown) => () => {},
 		onPaletteHide: (cb: () => void) => {
@@ -596,6 +597,30 @@ describe('PaletteWindow selection persistence and reopen (issue #125 review)', (
 		expect(selectedTarget(root)).toBe('red-door-7/c1');
 		expect(messageInput(root).props.value).toBe('only for Carol');
 		expect(messageInput(root).props.readOnly).toBe(false);
+	});
+
+	it('keeps its window alive until a message sent before closing has an outcome', async () => {
+		const held: boolean[] = [];
+		electronApi.setWindowHeld = (value) => {
+			held.push(value);
+			return Promise.resolve();
+		};
+		let finish: ((result: { ok: boolean; error?: string }) => void) | undefined;
+		electronApi.sendChat = () => new Promise((resolve) => (finish = resolve as typeof finish));
+		const root = await renderPalette({ channel: 'red-door-7', member: 'c1' });
+		await type(root, 'only for Carol');
+		await press(root, 'Enter');
+		await act(async () => {
+			electronApi.simulatePaletteHide();
+		});
+		expect(held.at(-1)).toBe(true);
+		await act(async () => {
+			finish?.({ ok: false, error: 'Offline' });
+			await flush();
+		});
+		expect(held.at(-1)).toBe(true);
+		await type(root, '');
+		expect(held.at(-1)).toBe(false);
 	});
 
 	it('leaves a newly picked target alone when the last message to someone else fails', async () => {

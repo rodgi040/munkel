@@ -96,7 +96,7 @@ with anything sensitive.
   `BLOB_KEY_REGEX`, `open-external-url` permits `http:`/`https:` URLs only
   (rejecting credentials, control characters, and UNC paths), link previews are
   fetched from public hosts only, with size, time and redirect limits
-  (`apps/windows/src/main/link-preview.ts`), and the local
+  (`apps/windows/src/main/link-preview.ts`, `public-fetch.ts`), and the local
   CLI control pipe (pipe name published in `%LOCALAPPDATA%\Munkel\control.pipe`)
   uses a fail-closed per-launch randomized pipe name with a 64 KiB line cap.
 - **Ephemerality by design.** With no message history, no message persistence

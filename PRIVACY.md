@@ -80,8 +80,9 @@ updates.
 ## Link previews
 
 When you open a message that contains a link, the app loads the title and picture
-of the first link directly from the linked site, on macOS and on Windows. That site
-sees your IP address and that the link was looked at. Nothing is loaded while the
+of the first link directly from the linked site, on macOS and on Windows. That site,
+and the host of its picture if that is a different one, sees your IP address and that
+the link was looked at. Nothing is loaded while the
 message is only announced in the notch, and the relay is never involved. The Windows
 app sends no cookies, stores nothing on disk, and refuses addresses in your local
 network.

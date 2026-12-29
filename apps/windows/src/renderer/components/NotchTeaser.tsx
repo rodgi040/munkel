@@ -35,7 +35,7 @@ function ImageLine({ entry }: { entry: NotchHistoryEntry }) {
 export function NotchTeaser({ entry, name, avatar, opening, copied, onCopy, onOpen }: NotchTeaserProps) {
 	const [entrance] = useState(opening ? 'enter-open' : 'enter-message');
 	return (
-		<div className={`notch-teaser ${entrance}`} data-testid={`notch-teaser-${entry.id}`} onClick={onOpen}>
+		<div className={`notch-teaser ${entrance}${entry.images?.length ? ' with-images' : ''}`} data-testid={`notch-teaser-${entry.id}`} onClick={onOpen}>
 			<div className="teaser-avatar">
 				<span className="teaser-ping" style={{ borderColor: getAvatarPalette(name)[0] }} aria-hidden="true" />
 				<Avatar name={name} size={20} {...avatar} />

@@ -9,6 +9,7 @@ import { useAppStore } from '../store/app-store';
 import { clipboardEventHasImage, pasteClipboardImage } from '../lib/clipboard-image';
 import { buildPaletteRecipients, type PaletteRecipient } from '../lib/palette-recipients';
 import { resolvePaletteStartIndex } from '../lib/resolve-palette-start-index';
+import { useWindowHold } from '../lib/useWindowHold';
 import { formatSkippedImages } from '../../shared/send-result';
 import type { LastPaletteTarget } from '../../shared/types';
 
@@ -26,6 +27,7 @@ export default function PaletteWindow() {
 	const [message, setMessage] = useState('');
 	const [imagePaths, setImagePaths] = useState<string[]>([]);
 	const [sending, setSending] = useState(false);
+	const [sendsInFlight, setSendsInFlight] = useState(0);
 	const [error, setError] = useState<string | null>(null);
 	const [closing, setClosing] = useState(false);
 	const [openToken, setOpenToken] = useState(0);
@@ -44,6 +46,7 @@ export default function PaletteWindow() {
 	const hasDraft = message.trim().length > 0 || imagePaths.length > 0;
 	const targetLeft = selected !== null && target === null && hasDraft;
 	const canSend = target !== null && hasDraft && !sending;
+	useWindowHold(hasDraft || sendsInFlight > 0 || error !== null);
 	const hasDraftRef = useRef(hasDraft);
 	hasDraftRef.current = hasDraft;
 	const selectedIdRef = useRef<string | null>(null);
@@ -232,10 +235,12 @@ export default function PaletteWindow() {
 		unsentNoticeRef.current = null;
 		sendingRef.current = true;
 		setSending(true);
+		setSendsInFlight((count) => count + 1);
 		const result =
 			paths.length > 0
 				? await sendImages(target.circleCode, paths, text, target.memberId)
 				: await sendChat(target.circleCode, text, target.memberId);
+		setSendsInFlight((count) => count - 1);
 
 		if (composeEpochRef.current !== epoch) {
 			if (!result.ok) recoverFailedSend(target, text, paths, result.error ?? OFFLINE_ERROR);

@@ -4,6 +4,7 @@ import { clampMessageText } from '@munkel/shared-wire/message-limits';
 import { MAX_IMAGES_PER_MESSAGE } from '@munkel/shared-wire/wire-constants';
 import { useAppStore } from '../../store/app-store';
 import { clipboardEventHasImage, pasteClipboardImage } from '../../lib/clipboard-image';
+import { useWindowHold } from '../../lib/useWindowHold';
 import { formatSkippedImages } from '../../../shared/send-result';
 
 export const SENT_FEEDBACK_MS = 1_400;
@@ -46,6 +47,9 @@ export function useChannelComposers(): {
 	const sentTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const epochsRef = useRef<PerChannel<number>>({});
 	const sendingRef = useRef(new Set<string>());
+	const hasDraft =
+		Object.values(messages).some((text) => text.trim() !== '') || Object.values(images).some((paths) => paths.length > 0);
+	useWindowHold(hasDraft);
 
 	useEffect(() => {
 		return () => {

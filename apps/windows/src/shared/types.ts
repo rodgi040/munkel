@@ -150,6 +150,7 @@ export interface IpcApi {
 	>;
 	openExternalUrl: (url: string) => Promise<boolean>;
 	fetchLinkPreview: (url: string) => Promise<LinkPreview | null>;
+	setWindowHeld: (held: boolean) => Promise<void>;
 
 	checkForUpdates: () => Promise<{ ok: boolean }>;
 	installUpdate: () => Promise<{ ok: boolean }>;

@@ -39,7 +39,7 @@ export interface UseNotchLifecycleReturn {
 	replyOpen: boolean;
 	replyingTo: string | null;
 	openReply: (entry: NotchHistoryEntry) => void;
-	closeReply: () => void;
+	closeReply: (options?: { andCollapse: boolean }) => void;
 	onNotchMessage: (message: NotchMessage) => void;
 	pointerEntered: () => void;
 	pointerLeft: () => void;
@@ -65,6 +65,8 @@ export function useNotchLifecycle(options?: {
 	const parkedDraftsRef = useRef(new Map<string, number>());
 	const hasDraftRef = useRef(options?.hasDraft);
 	hasDraftRef.current = options?.hasDraft;
+	const uiRef = useRef(ui);
+	uiRef.current = ui;
 	const historyRef = useRef(history);
 	historyRef.current = history;
 
@@ -139,13 +141,13 @@ export function useNotchLifecycle(options?: {
 		[open, parkDraft],
 	);
 
-	const closeReply = useCallback(() => {
+	const closeReply = useCallback((closing?: { andCollapse: boolean }) => {
 		if (replyingToRef.current === null) return;
 		parkDraft();
 		replyingToRef.current = null;
 		setReplyingTo(null);
 		setFeaturedId(null);
-		collapseAfter(NOTCH_AFTER_READ_MS);
+		collapseAfter(closing?.andCollapse ? 0 : NOTCH_AFTER_READ_MS);
 	}, [collapseAfter, parkDraft]);
 
 	const onNotchMessage = useCallback(
@@ -164,7 +166,10 @@ export function useNotchLifecycle(options?: {
 			);
 			historyRef.current = next;
 			setHistory(next);
-			if (newestVisible(next)?.id !== entry.id) return;
+			const isNewest = newestVisible(next)?.id === entry.id;
+			const cardOpen = uiRef.current === 'open' || replyingToRef.current !== null;
+			if (!isNewest && (entry.silent || cardOpen)) return;
+			if (replyingToRef.current === null) setFeaturedId(isNewest ? null : entry.id);
 			if (entry.silent) return;
 			setPhase('full');
 			collapseAfter(notchDisplayMs(entry));

@@ -89,6 +89,7 @@ function createElectronApi() {
 			return Promise.resolve(true);
 		},
 		getImagePreview: (path: string) => Promise.resolve(`data:image/avif;base64,${path}`),
+		setWindowHeld: () => Promise.resolve(),
 		fetchLinkPreview: (_url: string): Promise<LinkPreview | null> => Promise.resolve(null),
 		fetchFullImage: (
 			_code: string,
@@ -280,7 +281,7 @@ const openReply = (scope: ReactTestInstance = root.root) => {
 const input = () => one('.reply-input');
 const type = (value: string) => run(() => input().props.onChange({ target: { value } }));
 const send = () => run(() => input().props.onKeyDown({ key: 'Enter' }));
-const escape = () => run(() => input().props.onKeyDown({ key: 'Escape' }));
+const escape = () => run(() => one('.reply').props.onKeyDown({ key: 'Escape' }));
 const toggleAudience = () => all('.reply-button')[0]!;
 const replyIsOpen = () => all('.reply-input').length === 1;
 const fireWindow = (type: string, event: object = {}) =>
@@ -922,6 +923,70 @@ describe('NotchWidget reply', () => {
 		expect(confirmation()).toHaveLength(1);
 	});
 
+	it('a click on a reply button never takes the focus from the field', async () => {
+		await render();
+		await receive();
+		await openReply();
+		const pressOn = (tagName: string) => {
+			let kept = false;
+			one('.reply').props.onMouseDown({ target: { tagName }, preventDefault: () => (kept = true) });
+			return kept;
+		};
+		expect(pressOn('BUTTON')).toBe(true);
+		expect(pressOn('INPUT')).toBe(false);
+	});
+
+	it('Enter waits for a picture that is still being pasted, and sends nothing if that fails', async () => {
+		let finish: (path: string | null) => void = () => {};
+		electron.api.saveClipboardImage = () => new Promise((resolve) => (finish = resolve));
+		const paste = () =>
+			run(() => input().props.onPaste({ clipboardData: { types: ['image/png'] }, preventDefault: () => {} }));
+		await render();
+		await receive();
+		await openReply();
+		await type('see this');
+		await paste();
+		await send();
+		await run(() => finish(null));
+		expect(electron.calls.sent).toEqual([]);
+		expect(input().props.value).toBe('see this');
+
+		await paste();
+		await send();
+		await run(() => finish('C:/temp/shot.png'));
+		expect(electron.calls.sent).toEqual([]);
+		expect(electron.calls.sentImages.map(([, paths]) => paths)).toEqual([['C:/temp/shot.png']]);
+	});
+
+	it('a message that arrives during a confirmation leaves a reply to someone else open', async () => {
+		let finish: (result: { ok: true }) => void = () => {};
+		electron.api.sendChat = () => new Promise((resolve) => (finish = resolve));
+		await render();
+		await receive({ text: 'message A' });
+		await openReply();
+		await type('slow answer');
+		await send();
+		await receive({ text: 'message B' });
+		await escape();
+		await openReply(entry('message B'));
+		await type('typing on');
+		await run(() => finish({ ok: true }));
+		await receive({ text: 'message C' });
+		expect(replyIsOpen()).toBe(true);
+		expect(input().props.value).toBe('typing on');
+	});
+
+	it('closes as soon as the confirmation ends when the pointer is elsewhere', async () => {
+		await render();
+		await receive();
+		await openReply();
+		await type('done');
+		await send();
+		await advance(SENT_CONFIRMATION_MS);
+		await advance(0);
+		expect(widget().props.className).toContain('is-strip');
+	});
+
 	it('removes a staged picture and discards its temporary file', async () => {
 		await render();
 		await receive();
@@ -1175,6 +1240,27 @@ describe('NotchWidget images', () => {
 		await hover();
 		await receive({ text: 'later' });
 		expect(fetches).toBe(1);
+	});
+
+	it('loads older pictures only once the history is unfolded', async () => {
+		const fetched: string[] = [];
+		electron.api.fetchFullImage = (_group: string, id: string) => {
+			fetched.push(id);
+			return Promise.resolve({ ok: true, data: 'FULL', mime: 'image/avif' });
+		};
+		await render();
+		await receive({ images: [image('old')] });
+		await receive({ images: [image('new')] });
+		await hover();
+		expect(fetched).toEqual(['new']);
+		await click(one('#history-toggle'));
+		expect(fetched).toEqual(['new', 'old']);
+	});
+
+	it('gives the teaser room for its thumbnails', async () => {
+		await render();
+		await receive({ images: [image('a')] });
+		expect(heightOf(widget())).toBe(`${NOTCH_HEIGHT.imageTeaser}px`);
 	});
 
 	it('forgets pictures with their message and closes the lightbox', async () => {

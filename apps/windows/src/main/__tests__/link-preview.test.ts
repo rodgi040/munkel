@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-import { createLinkPreviews, isPublicHttpUrl, parseLinkPreview } from '../link-preview';
+import { createLinkPreviews, parseLinkPreview } from '../link-preview';
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+const PNG_DATA_URL = 'data:image/avif;base64,iVBORw==';
 
 const html = (body: string, headers: Record<string, string> = {}) =>
 	new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
 
 function previews(pages: Record<string, () => Response>) {
-	const asked: Array<{ url: string; init: RequestInit }> = [];
+	const asked: Array<{ url: string; init: { headers: Record<string, string> } }> = [];
 	const preview = createLinkPreviews({
 		fetch: async (url, init) => {
 			asked.push({ url, init });
@@ -48,41 +51,17 @@ describe('parseLinkPreview with a hostile page', () => {
 	);
 });
 
-describe('isPublicHttpUrl', () => {
-	it.each([
-		'http://localhost/',
-		'http://127.0.0.1/',
-		'http://2130706433/',
-		'http://10.1.2.3/',
-		'http://172.20.0.1/',
-		'http://192.168.178.1/',
-		'http://169.254.169.254/latest/meta-data',
-		'http://100.64.0.1/',
-		'http://[::1]/',
-		'http://fritz.box.local/',
-		'http://router/',
-		'https://user:pw@example.com/',
-		'file:///C:/secret.txt',
-		'nonsense',
-	])('refuses %s', (url) => expect(isPublicHttpUrl(url)).toBe(false));
-
-	it('accepts ordinary sites', () => {
-		expect(isPublicHttpUrl('https://munkel.app/release')).toBe(true);
-		expect(isPublicHttpUrl('http://172.32.0.1/')).toBe(true);
-	});
-});
-
 describe('createLinkPreviews', () => {
-	it('loads page and picture once, without cookies or disk cache', async () => {
+	it('loads page and picture once, without cookies', async () => {
 		const { preview, asked } = previews({
 			'https://a.example/': () => html('<meta property="og:title" content="A"><meta property="og:image" content="/i.png">'),
-			'https://a.example/i.png': () => new Response(new Uint8Array([1, 2, 3])),
+			'https://a.example/i.png': () => new Response(PNG),
 		});
-		const expected = { url: 'https://a.example/', title: 'A', siteName: undefined, image: 'data:image/avif;base64,AQID' };
+		const expected = { url: 'https://a.example/', title: 'A', siteName: undefined, image: PNG_DATA_URL };
 		expect(await preview('https://a.example/')).toEqual(expected);
 		expect(await preview('https://a.example/')).toEqual(expected);
 		expect(asked).toHaveLength(2);
-		for (const { init } of asked) expect(init).toMatchObject({ credentials: 'omit', cache: 'no-store', redirect: 'manual' });
+		for (const { init } of asked) expect(Object.keys(init.headers)).toEqual(['User-Agent', 'Accept']);
 	});
 
 	it('follows redirects but never into the local network', async () => {
@@ -113,5 +92,13 @@ describe('createLinkPreviews', () => {
 				html(`<title>Big</title><meta property="og:image" content="/missing.png">${'x'.repeat(2_000_000)}`),
 		});
 		expect(await preview('https://big.example/')).toMatchObject({ title: 'Big', image: undefined });
+	});
+
+	it('hands only real picture files to the image library', async () => {
+		const { preview } = previews({
+			'https://a.example/': () => html('<title>A</title><meta property="og:image" content="/i.svg">'),
+			'https://a.example/i.svg': () => new Response('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+		});
+		expect(await preview('https://a.example/')).toMatchObject({ title: 'A', image: undefined });
 	});
 });

@@ -108,6 +108,7 @@ const allowFakeInjector = process.env.NODE_ENV === 'development' && !app.isPacka
 const NOTCH_IDLE_MS = 2 * 60_000;
 const PALETTE_IDLE_MS = 5 * 60_000;
 const MENU_IDLE_MS = 10 * 60_000;
+const NOTCH_HISTORY_KEPT_MS = 60_000;
 
 const notchWindowDeps = {
 	screen,
@@ -116,6 +117,8 @@ const notchWindowDeps = {
 const paletteWindowDeps = notchWindowDeps;
 const rendererReadyGate = createRendererReadyGate();
 const notchDelivery = createNotchDelivery();
+const heldWindows = new WeakSet<Electron.WebContents>();
+let lastNotchDeliveryAt = 0;
 const notchPointerWatch = createNotchPointerWatch({
 	getWindow: () => notchWindow,
 	getCursor: () => screen.getCursorScreenPoint(),
@@ -149,7 +152,7 @@ function makeMenuWindow(): BrowserWindow {
 	});
 	disposeWhenIdle(win, {
 		idleMs: MENU_IDLE_MS,
-		canDispose: () => !githubLoginActive && !fileDialogOpen,
+		canDispose: () => !githubLoginActive && !fileDialogOpen && !heldWindows.has(win.webContents),
 		onClosed: () => {
 			if (menuWindow === win) menuWindow = null;
 		},
@@ -186,7 +189,11 @@ function ensureNotchWindow(): BrowserWindow {
 			if (notchWindow === win) notchWindow = null;
 		};
 		onNotchRendererGone(win, forget);
-		disposeWhenIdle(win, { idleMs: NOTCH_IDLE_MS, onClosed: forget });
+		disposeWhenIdle(win, {
+			idleMs: NOTCH_IDLE_MS,
+			canDispose: () => Date.now() - lastNotchDeliveryAt > NOTCH_HISTORY_KEPT_MS,
+			onClosed: forget,
+		});
 		startupMark('window.notch.created');
 		reapplyPersistedContentProtection();
 	}
@@ -201,7 +208,7 @@ function ensurePaletteWindow(): BrowserWindow {
 		const win = paletteWindow;
 		disposeWhenIdle(win, {
 			idleMs: PALETTE_IDLE_MS,
-			canDispose: () => !fileDialogOpen,
+			canDispose: () => !fileDialogOpen && !heldWindows.has(win.webContents),
 			onClosed: () => {
 				if (paletteWindow === win) paletteWindow = null;
 			},
@@ -253,7 +260,10 @@ const notchDispatchDeps: NotchDispatchDeps = {
 		placeNotchForArrival(win, activeAppState?.getPreferredDisplayId() ?? null, notchWindowDeps);
 		showNotch(win);
 	},
-	sendNotchMessage: notchDelivery.send,
+	sendNotchMessage: (win, message) => {
+		lastNotchDeliveryAt = Date.now();
+		notchDelivery.send(win, message);
+	},
 };
 
 function dispatchNotchMessage(message: NotchMessage, opts?: { silent?: boolean }): void {
@@ -472,7 +482,11 @@ app.whenReady().then(async () => {
 		copyNotchText: (text) => copyNotchText(text, notchClipboard),
 		copyNotchImage: (png) => copyNotchImage(png, notchClipboard),
 		openExternal: (url) => shell.openExternal(url),
-		fetchLinkPreview: createLinkPreviews({ fetch: (url, init) => fetch(url, init) }),
+		fetchLinkPreview: createLinkPreviews(),
+		setWindowHeld: (contents, held) => {
+			if (held) heldWindows.add(contents);
+			else heldWindows.delete(contents);
+		},
 		startGitHubLogin: () => githubLoginService.startGitHubLogin(),
 		cancelGitHubLogin: () => githubLoginService.cancelGitHubLogin(),
 		checkForUpdates: () => updateService?.check() ?? { ok: false },

@@ -90,9 +90,10 @@ a mount-only entrance and pulse ring for a newly arrived message.
 
 `main.ts` creates each window when it is first needed and
 `idle-window-disposer.ts` destroys it after it has been hidden for a while: menu
-10 min, notch 2 min, palette 5 min. An open file dialog keeps the window, and so
-does a running GitHub login for the menu. While Munkel waits for messages there is
-no renderer process at all. A new menu receives the current update, login and
+10 min, notch 2 min, palette 5 min. An open file dialog, a running GitHub login, an
+unsent draft or a message still on its way (`set-window-held`) keeps the window, and
+the notch stays 60 s after its last message. After that there is no renderer process
+at all. A new menu receives the current update, login and
 relay state on `renderer-ready`.
 
 ## Window behaviors
@@ -118,7 +119,7 @@ relay state on `renderer-ready`.
 
 ### Notch widget
 
-- **Window:** a fixed, transparent **360 × 540px** canvas
+- **Window:** a fixed, transparent **360 × 680px** canvas
   (`NOTCH_WINDOW_WIDTH`/`HEIGHT`), limited to the work area on small screens.
   It never follows the content; the notch grows and shrinks inside it.
 - **Position:** centered on the physical display (`display.bounds`, so a side
@@ -142,15 +143,17 @@ relay state on `renderer-ready`.
   | State | Height | Shows |
   |-------|--------|-------|
   | `hidden` | −24px | nothing, the shadow is outside too |
-  | `strip` | 33px | the countdown ring at the right, once a message was shown |
-  | `teaser` | 58px | avatar and copy button beside the camera, one line of text below |
+  | `strip` | 33px | the countdown ring at the left |
+  | `teaser` | 58px, 69px with images | avatar and copy button beside the camera, one line of text below |
   | `card` | content | the message in full, its reply field, older messages |
 
   A new message shows the `teaser` for 4–8 s depending on the text length
   (`3 s + 40 ms` per character), 6 s with images. DND/Away messages go straight to
   the `strip`. Hovering opens the `card`; it stays open while hovered, answered or
-  behind the lightbox, and closes 1 s after the pointer has left. Long content
-  scrolls inside the card.
+  behind the lightbox, and closes 1 s after the pointer has left, or right after
+  `Sent to …` if the pointer is elsewhere. On a screen too low for the whole card, it
+  scrolls. A message is always announced, even if its sender's clock is slow; only
+  while the card is open does an older one just join the rows.
 - **Previews:** `setNotchPreviewMode(win, mode)` enlarges the window to the work
   area around the same center, so the card does not move under the pointer.
   `hover` never takes focus or clicks; `lightbox` takes both and returns them on
@@ -235,10 +238,10 @@ buttons carry an `aria-label` and never a native tooltip.
      until a new recipient is picked. A private draft never falls back to everyone.
 4. **Join area (`JoinForm`):** code input (`Your channel`), dice button
    (`generateWordCode()` via `crypto.getRandomValues`), `Join`, inline
-   `join-error`, and a `Custom relay` disclosure with the relay URL input.
+   `join-error`. `Custom Relay…` in the settings menu adds the relay URL field.
 5. **Quick send (`QuickSendRow`):** opens the palette. The shortcut capsule next
    to it records a new combination in place and shows the binding the OS
-   confirmed, or `Set shortcut`. A reset button appears when it differs from the
+   confirmed, or `Record Shortcut`. A reset button appears when it differs from the
    default.
 6. **Account (`AccountFooter`):** avatar, name, and `StatusPicker` when signed
    in; otherwise `Sign in with GitHub`, which is optional. The device flow
@@ -287,14 +290,14 @@ The gear opens a dropdown like the macOS gear menu, built with `PopupMenu.tsx`
   `image-lightbox-overlay`, next to the card and not inside it. Any click,
   `Escape` or a window blur closes the lightbox. It takes the keyboard focus, so
   `Escape` closes only the picture and not the reply behind it. Full images are
-  loaded once, when the card opens, into `full-image-cache.ts` and dropped with their
+  loaded once, when their message is shown in full, into `full-image-cache.ts` and dropped with their
   message.
 - **Copy:** round copy button, or `"C"` (without modifiers) for the image or row under
   the pointer, otherwise the message shown in full. The main process writes the
   clipboard; the check mark appears only after it succeeded.
 - **Inline reply:** click the message (ignoring drag/text selection) or its reply
   button. Lock/globe toggle, paperclip, `2048`-char clamp, `Ctrl+V` for images,
-  `Enter` sends, `Escape` closes, then `"Sent to …"` for `1.2s`. The message being
+  `Enter` sends (after a picture still being pasted has arrived), `Escape` closes, then `"Sent to …"` for `1.2s`. The message being
   answered outlives the 60s cleanup. A window blur closes the field; the draft stays
   with its message, which is then kept for another 60s. If a newer message arrives
   meanwhile, the older row shows a `Draft` button that returns to it.

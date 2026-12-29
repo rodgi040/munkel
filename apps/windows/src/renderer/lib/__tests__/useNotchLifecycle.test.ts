@@ -590,15 +590,27 @@ describe('useNotchLifecycle', () => {
 		expect(emptySpy).toHaveBeenCalledTimes(1);
 	});
 
-	it('an older message arriving late neither takes the top spot nor reopens the card', async () => {
+	it('a message whose sender has a slow clock is still announced', async () => {
 		const { result } = renderHook(useNotchLifecycle);
 		await advance(20_000);
 		await receive(result, { text: 'newer', sentAt: iso(20_000) });
 		await advance(SHOWN_MS);
 		await receive(result, { text: 'older', sentAt: iso(10_000) });
 		expect(result.current.history.map((entry) => entry.text)).toEqual(['newer', 'older']);
-		expect(result.current.newest?.text).toBe('newer');
-		expect(result.current.phase).toBe('rest');
+		expect(result.current.featured?.text).toBe('older');
+		expect(result.current.phase).toBe('full');
+
+		await receive(result, { text: 'newest', sentAt: iso(30_000) });
+		expect(result.current.featured?.text).toBe('newest');
+	});
+
+	it('a late older message joins an open card as a row only', async () => {
+		const { result } = renderHook(useNotchLifecycle);
+		await advance(20_000);
+		await receive(result, { text: 'newer', sentAt: iso(20_000) });
+		await run(() => result.current.pointerEntered());
+		await receive(result, { text: 'older', sentAt: iso(10_000) });
+		expect(result.current.featured?.text).toBe('newer');
 	});
 
 	it('the entry that moves up after the newest expires stays at rest', async () => {

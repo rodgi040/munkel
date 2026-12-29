@@ -68,7 +68,15 @@ export function NotchReply(props: NotchReplyProps) {
 	}
 
 	return (
-		<div className="reply">
+		<div
+			className="reply"
+			onMouseDown={(e) => {
+				if ((e.target as Element).tagName !== 'INPUT') e.preventDefault();
+			}}
+			onKeyDown={(e) => {
+				if (e.key === 'Escape' && !e.nativeEvent?.isComposing) props.onCancel();
+			}}
+		>
 			{draft.images.length > 0 && (
 				<div className="staged-images">
 					{draft.images.map((path) => (
@@ -109,7 +117,6 @@ export function NotchReply(props: NotchReplyProps) {
 					onKeyDown={(e) => {
 						if (e.nativeEvent?.isComposing) return;
 						if (e.key === 'Enter') props.onSend();
-						if (e.key === 'Escape') props.onCancel();
 					}}
 				/>
 			</div>

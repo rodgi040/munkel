@@ -239,10 +239,7 @@ describe('session-handlers sender guards & validation', () => {
 		expect(await h.invoke(IPC_CHANNELS.SEND_IMAGES, h.paletteSender, 'blue-table-42', ['C:/tmp/b.png'], 'yo')).toEqual({
 			ok: true,
 		});
-		expect(await h.invoke(IPC_CHANNELS.SEND_IMAGES, h.notchSender, 'blue-table-42', ['C:/tmp/c.png'], '')).toEqual({
-			ok: true,
-		});
-		expect(h.calls.sendImages).toHaveLength(3);
+		expect(h.calls.sendImages).toHaveLength(2);
 	});
 
 	it('saves a clipboard image and deletes it on authorized DISCARD_CLIPBOARD_IMAGE roundtrip', async () => {
@@ -362,6 +359,17 @@ describe('session-handlers sender guards & validation', () => {
 		expect(h.calls.sendImages).toHaveLength(0);
 		expect(h.calls.sendChat).toHaveLength(0);
 		expect(h.calls.fetchFullImage).toHaveLength(0);
+	});
+
+	it('sends only pictures from the notch that were picked or pasted there', async () => {
+		const h = createHarness({ pickedFiles: ['C:/pics/lunch.png'] });
+		const send = (imagePath: string) =>
+			h.invoke(IPC_CHANNELS.SEND_IMAGES, h.notchSender, 'blue-table-42', [imagePath], '');
+		expect(await send('C:/pics/lunch.png')).toEqual({ ok: false, error: 'Invalid image path' });
+		await h.invoke(IPC_CHANNELS.SELECT_IMAGES, h.notchSender);
+		expect(await send('C:/pics/lunch.png')).toEqual({ ok: true });
+		expect(await send('C:/pics/private.png')).toEqual({ ok: false, error: 'Invalid image path' });
+		expect(h.calls.sendImages).toHaveLength(1);
 	});
 
 	it('opens the file dialog on top of the window that asked for it', async () => {

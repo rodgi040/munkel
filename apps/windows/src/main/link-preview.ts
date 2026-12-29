@@ -1,5 +1,6 @@
 import type { LinkPreview } from '../shared/types';
 import { imageCodec, MAX_SOURCE_BYTES } from '../core/image-codec';
+import { isPublicHttpUrl, publicFetch } from './public-fetch';
 
 const TIMEOUT_MS = 8_000;
 const MAX_HTML_BYTES = 512 * 1024;
@@ -10,28 +11,22 @@ const MAX_REDIRECTS = 5;
 const MAX_CACHED = 20;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)';
 
-export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+export type FetchLike = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<Response>;
 
 export interface LinkPreviewDeps {
-	fetch: FetchLike;
+	fetch?: FetchLike;
 	makeThumbnail?: (bytes: Uint8Array, maxBytes: number) => Promise<{ data: Uint8Array } | null>;
 }
 
-const PRIVATE_IPV4 = /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./;
-
-export function isPublicHttpUrl(raw: string): boolean {
-	let url: URL;
-	try {
-		url = new URL(raw);
-	} catch {
-		return false;
-	}
-	if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
-	if (url.username || url.password) return false;
-	const host = url.hostname.toLowerCase().replace(/\.$/, '');
-	if (!host.includes('.') || host.startsWith('[')) return false;
-	if (/\.(local|localhost|internal|lan|home|arpa)$/.test(host)) return false;
-	return !PRIVATE_IPV4.test(host);
+function isPicture(bytes: Uint8Array): boolean {
+	const head = Buffer.from(bytes.subarray(0, 12)).toString('latin1');
+	return (
+		head.startsWith('\x89PNG') ||
+		head.startsWith('\xff\xd8\xff') ||
+		head.startsWith('GIF8') ||
+		(head.startsWith('RIFF') && head.endsWith('WEBP')) ||
+		head.endsWith('ftypavif')
+	);
 }
 
 async function readCapped(response: Response, maxBytes: number, truncate: boolean): Promise<Uint8Array | null> {
@@ -57,11 +52,8 @@ async function get(url: string, accept: string, deps: LinkPreviewDeps): Promise<
 	let current = url;
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 		if (!isPublicHttpUrl(current)) return null;
-		const response = await deps.fetch(current, {
+		const response = await (deps.fetch ?? publicFetch)(current, {
 			signal,
-			redirect: 'manual',
-			credentials: 'omit',
-			cache: 'no-store',
 			headers: { 'User-Agent': USER_AGENT, Accept: accept },
 		});
 		const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
@@ -123,7 +115,7 @@ async function loadImage(url: string, deps: LinkPreviewDeps): Promise<string | u
 	try {
 		const result = await get(url, 'image/*', deps);
 		const bytes = result && (await readCapped(result.response, MAX_IMAGE_BYTES, false));
-		if (!bytes) return undefined;
+		if (!bytes || !isPicture(bytes)) return undefined;
 		const thumb = await (deps.makeThumbnail ?? imageCodec.makeThumbnail)(bytes, MAX_THUMB_BYTES);
 		return thumb ? `data:image/avif;base64,${Buffer.from(thumb.data).toString('base64')}` : undefined;
 	} catch {
@@ -150,7 +142,7 @@ async function load(url: string, deps: LinkPreviewDeps): Promise<LinkPreview | n
 	}
 }
 
-export function createLinkPreviews(deps: LinkPreviewDeps): (url: string) => Promise<LinkPreview | null> {
+export function createLinkPreviews(deps: LinkPreviewDeps = {}): (url: string) => Promise<LinkPreview | null> {
 	const cache = new Map<string, Promise<LinkPreview | null>>();
 	return (url) => {
 		const cached = cache.get(url);

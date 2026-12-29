@@ -1222,7 +1222,6 @@ describe('GroupSession.fetchFullImage and own-send cache', () => {
 		const encodedFull = new Uint8Array([9, 8, 7, 6]);
 		const r2Key = 'own-sent-r2-key1';
 		stubs.push(
-			spyOn(core, 'isSourceSafe').mockImplementation(() => true),
 			spyOn(core.imageCodec, 'prepareFull').mockImplementation(async () => ({
 				data: encodedFull,
 				width: 100,

@@ -4,7 +4,6 @@ import { describe, it, expect } from 'bun:test';
 import sharp from 'sharp';
 import {
 	imageCodec,
-	isSourceSafe,
 	MAX_FULL_BYTES,
 	MAX_FULL_PIXELS,
 	MAX_THUMB_PIXELS,
@@ -121,29 +120,29 @@ describe('imageCodec.probe', () => {
 	});
 });
 
-describe('isSourceSafe', () => {
-	it('accepts a normal PNG within byte and pixel limits', () => {
-		const png = makeSolidPng(64, 64, 0xff, 0x00, 0x00);
-		expect(isSourceSafe(png)).toBe(true);
-	});
+describe('imageCodec.makeThumbnail limits', () => {
+	const thumbnail = (source: Uint8Array) => imageCodec.makeThumbnail(source, MAX_THUMB_BYTES);
 
-	it('rejects a PNG whose declared dimensions exceed MAX_DECODE_PIXELS', () => {
+	it('rejects a PNG whose declared dimensions exceed MAX_DECODE_PIXELS', async () => {
 		const side = Math.ceil(Math.sqrt(MAX_DECODE_PIXELS)) + 1;
-		const png = makeSolidPng(side, side, 0x00, 0x00, 0x00);
-		expect(isSourceSafe(png)).toBe(false);
+		expect(await thumbnail(makeSolidPng(side, side, 0x00, 0x00, 0x00))).toBeNull();
 	});
 
-	it('rejects an oversized byte buffer', () => {
-		const huge = new Uint8Array(MAX_SOURCE_BYTES + 1);
-		expect(isSourceSafe(huge)).toBe(false);
+	it('rejects empty, oversized and undecodable data', async () => {
+		expect(await thumbnail(new Uint8Array(0))).toBeNull();
+		expect(await thumbnail(new Uint8Array(MAX_SOURCE_BYTES + 1))).toBeNull();
+		expect(await thumbnail(new Uint8Array([0, 1, 2, 3]))).toBeNull();
 	});
 
-	it('rejects undecodable bytes', () => {
-		expect(isSourceSafe(new Uint8Array([0, 1, 2, 3]))).toBe(false);
-	});
-
-	it('rejects a zero-byte buffer', () => {
-		expect(isSourceSafe(new Uint8Array(0))).toBe(false);
+	it('survives files made to trap a size parser', async () => {
+		const endlessIcns = new Uint8Array(24);
+		endlessIcns.set(new TextEncoder().encode('icns'));
+		endlessIcns[7] = 24;
+		endlessIcns.set(new TextEncoder().encode('ic07'), 8);
+		expect(await thumbnail(endlessIcns)).toBeNull();
+		const zeroJpeg = new Uint8Array(256 * 1024);
+		zeroJpeg.set([0xff, 0xd8, 0xff, 0xe0]);
+		expect(await thumbnail(zeroJpeg)).toBeNull();
 	});
 });
 

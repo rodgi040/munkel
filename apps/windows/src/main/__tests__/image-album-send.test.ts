@@ -9,7 +9,6 @@ const installedStubs: Array<{ mockRestore(): void }> = [];
 function stubCoreForAlbum(): void {
 	let keySeq = 0;
 	installedStubs.push(
-		spyOn(core, 'isSourceSafe').mockImplementation(() => true),
 		spyOn(core.imageCodec, 'prepareFull').mockImplementation(async () => ({
 			data: new Uint8Array(8),
 			width: 1,

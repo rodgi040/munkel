@@ -43,6 +43,7 @@ export interface WindowHandlersDeps {
 	copyNotchText: (text: unknown) => Promise<boolean>;
 	copyNotchImage: (png: unknown) => Promise<boolean>;
 	openExternal: (url: string) => Promise<void>;
+	setWindowHeld: (contents: WebContents, held: boolean) => void;
 	fetchLinkPreview: (url: string) => Promise<LinkPreview | null>;
 	startGitHubLogin: () => void;
 	cancelGitHubLogin: () => void;
@@ -158,6 +159,9 @@ export function registerWindowHandlers(deps: WindowHandlersDeps): void {
 			console.error('[munkel] shell.openExternal failed:', err);
 			return false;
 		}
+	});
+	ipcMain.handle(IPC_CHANNELS.SET_WINDOW_HELD, (event, held: unknown) => {
+		if (isMenu(event) || isPalette(event)) deps.setWindowHeld(event.sender, held === true);
 	});
 	ipcMain.handle(IPC_CHANNELS.FETCH_LINK_PREVIEW, async (event: IpcMainInvokeEvent, rawUrl: unknown) => {
 		const url = isNotch(event) ? parseSafeExternalUrl(rawUrl) : null;

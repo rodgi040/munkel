@@ -101,6 +101,7 @@ function createMockElectronApi(initialState: StateUpdate) {
 		onNotchHide: (_cb: unknown) => () => {},
 		onNotchUpdate: (_cb: unknown) => () => {},
 		onNotchReopen: (_cb: unknown) => () => {},
+		setWindowHeld: (_held: boolean) => Promise.resolve(),
 		onMenuShow: (cb: (anchor: MenuAnchor) => void) => {
 			menuShowCb = cb;
 			return () => {
@@ -1345,6 +1346,31 @@ describe('MenuWindow M3 parity and hardening', () => {
 			await Promise.resolve();
 		});
 		expect(menu.root.findAllByProps({ 'data-testid': 'preferred-display-2' })).toHaveLength(1);
+	});
+
+	it('opens without the status list that was left open last time', async () => {
+		const menu = await renderMenu();
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'status-picker' }).props.onClick();
+		});
+		expect(menu.root.findAllByProps({ role: 'menu' })).toHaveLength(1);
+		await act(async () => {
+			electronApi.simulateMenuShow({ vertical: 'bottom', horizontal: 'right' });
+		});
+		expect(menu.root.findAllByProps({ role: 'menu' })).toHaveLength(0);
+	});
+
+	it('keeps its window alive while something is typed', async () => {
+		const heldSpy = spyOn(electronApi, 'setWindowHeld');
+		const menu = await renderMenu();
+		const typeCode = (value: string) =>
+			act(async () => {
+				menu.root.findByProps({ 'data-testid': 'join-code-input' }).props.onChange({ target: { value } });
+			});
+		await typeCode('red-door');
+		expect(heldSpy).toHaveBeenLastCalledWith(true);
+		await typeCode('');
+		expect(heldSpy).toHaveBeenLastCalledWith(false);
 	});
 
 	it('changes the presence status from the footer', async () => {

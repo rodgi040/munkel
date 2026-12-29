@@ -183,7 +183,11 @@ export function registerSessionHandlers(
 			return { ok: false, error: 'Invalid image path' };
 		}
 		const safePaths = paths as string[];
-		const source = isNotchSender(event.sender) ? 'notch-reply' : 'gui';
+		const fromNotch = isNotchSender(event.sender);
+		if (fromNotch && safePaths.some((imagePath) => !previewablePaths.has(imagePath))) {
+			return { ok: false, error: 'Invalid image path' };
+		}
+		const source = fromNotch ? 'notch-reply' : 'gui';
 		const result = await appState.sendImages(code, safePaths, caption, to, source);
 		if (result.ok) {
 			await cleanupClipboardTempPaths(safePaths, ownedClipboardTempPaths, {

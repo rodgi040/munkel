@@ -40,7 +40,7 @@ type ScreenDeps = Pick<NotchWindowDeps, 'screen'>;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export const NOTCH_WINDOW_WIDTH = 360;
-export const NOTCH_WINDOW_HEIGHT = 540;
+export const NOTCH_WINDOW_HEIGHT = 680;
 const NOTCH_HIDE_DELAY_MS = 250;
 
 let pendingHide: ReturnType<typeof setTimeout> | null = null;

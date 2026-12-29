@@ -8,7 +8,7 @@ import type { DisplayNameField } from './useDisplayNameField';
 const DEVICE_LOGIN_URL = 'https://github.com/login/device';
 const FOOTER_AVATAR_SIZE = 20;
 
-export function AccountFooter({ displayName }: { displayName: DisplayNameField }) {
+export function AccountFooter({ displayName, menuOpenings }: { displayName: DisplayNameField; menuOpenings: number }) {
 	const { state, setPresenceStatus, startGitHubLogin, cancelGitHubLogin } = useAppStore();
 	const { identity, circles, githubLoginState } = state;
 	const [codeCopied, copyCode] = useCopyFeedback();
@@ -125,7 +125,7 @@ export function AccountFooter({ displayName }: { displayName: DisplayNameField }
 						<Icon name="github" size={13} />
 						Sign in with GitHub
 					</button>
-					{circles.length > 0 && <StatusPicker identity={identity} onSelect={setPresenceStatus} />}
+					{circles.length > 0 && <StatusPicker key={menuOpenings} identity={identity} onSelect={setPresenceStatus} />}
 				</div>
 				{circles.length === 0 && <p className="caption">Optional. Adds your name and picture.</p>}
 			</div>
@@ -143,7 +143,7 @@ export function AccountFooter({ displayName }: { displayName: DisplayNameField }
 				status={identity.effectiveStatus}
 			/>
 			<span className="account-name">{name}</span>
-			<StatusPicker identity={identity} onSelect={setPresenceStatus} />
+			<StatusPicker key={menuOpenings} identity={identity} onSelect={setPresenceStatus} />
 		</div>
 	);
 }

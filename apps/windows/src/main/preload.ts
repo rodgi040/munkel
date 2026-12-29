@@ -80,6 +80,7 @@ const api: IpcApi = {
 
 	fetchFullImage: (code, r2Key) => ipcRenderer.invoke(IPC_CHANNELS.FETCH_FULL_IMAGE, code, r2Key),
 	openExternalUrl: (url) => ipcRenderer.invoke(IPC_CHANNELS.OPEN_EXTERNAL_URL, url),
+	setWindowHeld: (held) => ipcRenderer.invoke(IPC_CHANNELS.SET_WINDOW_HELD, held),
 	fetchLinkPreview: (url) => ipcRenderer.invoke(IPC_CHANNELS.FETCH_LINK_PREVIEW, url),
 
 	onStateUpdate: (callback) => subscribe(PUSH_CHANNELS.STATE_UPDATE, callback),

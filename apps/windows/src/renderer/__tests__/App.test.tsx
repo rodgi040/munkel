@@ -43,6 +43,7 @@ function createAppElectronApi() {
 		saveClipboardImage: () => Promise.resolve(null),
 		discardClipboardImage: () => Promise.resolve(),
 		getLastPaletteTarget: () => Promise.resolve({ channel: null, member: null }),
+		setWindowHeld: () => Promise.resolve(),
 		setLastPaletteTarget: () => Promise.resolve(),
 		rendererReady: () => Promise.resolve(),
 		beginNotchReply: () => Promise.resolve(),

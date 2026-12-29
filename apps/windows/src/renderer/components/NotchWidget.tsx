@@ -18,7 +18,7 @@ import { NotchTeaser } from './NotchTeaser';
 
 type NotchView = 'hidden' | 'strip' | 'teaser' | 'card';
 
-export const NOTCH_HEIGHT = { hidden: -24, strip: 33, teaser: 58 } as const;
+export const NOTCH_HEIGHT = { hidden: -24, strip: 33, teaser: 58, imageTeaser: 69 } as const;
 export const NOTCH_COLLAPSE_MS = 320;
 
 const HOVER_COPY_PING_THROTTLE_MS = 1_000;
@@ -84,7 +84,11 @@ export default function NotchWidget() {
 	const { history, newest, featured, phase, ui, pointerInside, replyOpen, replyingTo } = lifecycle;
 	const { openReply: beginReply, closeReply, onNotchMessage, pointerEntered, pointerLeft } = lifecycle;
 	const cardOpen = newest !== null && (ui === 'open' || replyOpen);
-	const { fullImages, retry } = useFullImages(history, cardOpen);
+	const shownEntries = useMemo(() => {
+		if (!cardOpen) return [];
+		return historyExpanded ? history : history.filter((entry) => entry === featured);
+	}, [cardOpen, historyExpanded, history, featured]);
+	const { fullImages, retry } = useFullImages(history, shownEntries);
 
 	const nameFor = (entry: NotchHistoryEntry) => resolveNotchSender(entry, state.circles, state.identity);
 	const recipientFor = (entry: NotchHistoryEntry) =>
@@ -104,7 +108,7 @@ export default function NotchWidget() {
 		counterpartFor,
 		inMultipleChannels: state.circles.length > 1,
 		onDone: (entryId) => {
-			if (replyingToRef.current === entryId) closeReply();
+			if (replyingToRef.current === entryId) closeReply({ andCollapse: true });
 		},
 	});
 	const { sent, clearSent } = reply;
@@ -184,7 +188,7 @@ export default function NotchWidget() {
 	onIncoming.current = (message) => {
 		if (sent && !message.isOwn) {
 			clearSent();
-			closeReply();
+			if (replyingTo === sent.entryId) closeReply();
 		}
 		onNotchMessage(message);
 	};
@@ -289,9 +293,23 @@ export default function NotchWidget() {
 		}
 	}
 
-	async function pasteImage(entry: NotchHistoryEntry) {
+	const pendingPaste = useRef<Promise<boolean> | null>(null);
+	async function attachClipboardImage(entry: NotchHistoryEntry): Promise<boolean> {
 		const path = await pasteClipboardImage();
 		if (path) reply.addImages(entry, [path]);
+		return path !== null;
+	}
+	function pasteImage(entry: NotchHistoryEntry) {
+		const paste = attachClipboardImage(entry);
+		pendingPaste.current = paste;
+		void paste.finally(() => {
+			if (pendingPaste.current === paste) pendingPaste.current = null;
+		});
+	}
+
+	async function sendReply(entry: NotchHistoryEntry) {
+		const imageArrived = pendingPaste.current ? await pendingPaste.current : true;
+		if (imageArrived) await reply.send(entry);
 	}
 
 	const imageHandlers = {
@@ -304,7 +322,8 @@ export default function NotchWidget() {
 		onCopy: copyFullImage,
 	};
 
-	const height = view === 'card' ? cardHeight : NOTCH_HEIGHT[view];
+	const teaserHeight = featured?.images?.length ? NOTCH_HEIGHT.imageTeaser : NOTCH_HEIGHT.teaser;
+	const height = view === 'card' ? cardHeight : view === 'teaser' ? teaserHeight : NOTCH_HEIGHT[view];
 	const content = shown.current;
 	const replyTarget = content && replyingTo === content.featured.id ? content.featured : null;
 
@@ -367,9 +386,12 @@ export default function NotchWidget() {
 											onText={(text) => reply.setText(replyTarget, text)}
 											onTogglePrivate={() => reply.togglePrivate(replyTarget)}
 											onPickImages={() => void pickImages(replyTarget)}
-											onPasteImage={() => void pasteImage(replyTarget)}
-											onRemoveImage={(path) => reply.removeImage(replyTarget, path)}
-											onSend={() => void reply.send(replyTarget)}
+											onPasteImage={() => pasteImage(replyTarget)}
+											onRemoveImage={(path) => {
+												reply.removeImage(replyTarget, path);
+												replyInputRef.current?.focus();
+											}}
+											onSend={() => void sendReply(replyTarget)}
 											onCancel={closeReply}
 										/>
 									)}

@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Icon } from '../Icon';
 import { useAppStore } from '../../store/app-store';
 import { formatIpcError } from '../../lib/ipc-error';
+import { useWindowHold } from '../../lib/useWindowHold';
 import { generateWordCode } from '../../lib/word-codes';
 
 interface JoinFormProps {
@@ -17,6 +18,7 @@ export function JoinForm({ relayFieldOpen, onRelayFieldClose }: JoinFormProps) {
 	const [error, setError] = useState<string | null>(null);
 	const [joining, setJoining] = useState(false);
 	const relayInputRef = useRef<HTMLInputElement>(null);
+	useWindowHold(code.trim() !== '' || relayUrl.trim() !== '');
 
 	useEffect(() => {
 		if (relayFieldOpen) relayInputRef.current?.focus();

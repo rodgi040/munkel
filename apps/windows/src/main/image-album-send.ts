@@ -1,7 +1,6 @@
 import { stat, readFile } from 'node:fs/promises';
 import {
 	imageCodec,
-	isSourceSafe,
 	MAX_SOURCE_BYTES,
 	perThumbBudget,
 	sealRaw,
@@ -120,10 +119,6 @@ async function prepareOneImage(
 				index,
 				skip: { path, reason: fileTooLargeReason(path, source.byteLength, MAX_SOURCE_BYTES) },
 			};
-		}
-
-		if (!isSourceSafe(source)) {
-			return { index, skip: { path, reason: `Could not encode ${path}` } };
 		}
 
 		const full = await imageCodec.prepareFull(source);

@@ -1,6 +1,7 @@
 export const IPC_CHANNELS = {
   HIDE_WINDOW: 'hide-window',
   SHOW_PALETTE: 'show-palette',
+  SET_WINDOW_HELD: 'set-window-held',
   QUIT_APP: 'quit-app',
 
   JOIN_CIRCLE: 'join-circle',

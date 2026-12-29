@@ -26,6 +26,7 @@ export default function MenuWindow() {
 	const { circles } = state;
 
 	const [anchor, setAnchor] = useState<MenuAnchor>({ vertical: 'bottom', horizontal: 'right' });
+	const [openings, setOpenings] = useState(0);
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [relayFieldOpen, setRelayFieldOpen] = useState(false);
 	const [confirmingLeave, setConfirmingLeave] = useState<string | null>(null);
@@ -49,6 +50,7 @@ export default function MenuWindow() {
 	useEffect(() => {
 		const removeShow = window.electronAPI.onMenuShow((nextAnchor) => {
 			setAnchor(nextAnchor);
+			setOpenings((count) => count + 1);
 			setSettingsOpen(false);
 			setConfirmingLeave(null);
 		});
@@ -149,7 +151,7 @@ export default function MenuWindow() {
 
 					<JoinForm relayFieldOpen={relayFieldOpen} onRelayFieldClose={() => setRelayFieldOpen(false)} />
 					<QuickSendRow hotkey={hotkey} />
-					<AccountFooter displayName={displayName} />
+					<AccountFooter displayName={displayName} menuOpenings={openings} />
 				</div>
 
 				{confirmingLeave && (

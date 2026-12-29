@@ -80,6 +80,7 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean; openEx
 			if (options.openExternalError) throw new Error('open failed');
 			openedUrls.push(url);
 		},
+		setWindowHeld: () => bump(IPC_CHANNELS.SET_WINDOW_HELD),
 		fetchLinkPreview: async (url) => {
 			bump(IPC_CHANNELS.FETCH_LINK_PREVIEW);
 			return { url, title: 'Munkel' };
@@ -234,6 +235,7 @@ const CHANNEL_MATRIX: ChannelCase[] = [
 		expectedAllowedResult: true,
 		expectedRejectedResult: false,
 	},
+	{ channel: IPC_CHANNELS.SET_WINDOW_HELD, args: [true], allowedRoles: ['menu', 'palette'] },
 	{
 		channel: IPC_CHANNELS.FETCH_LINK_PREVIEW,
 		args: ['https://munkel.app/'],
@@ -410,9 +412,9 @@ describe('parseSafeExternalUrl', () => {
 describe('window-handlers sender matrix', () => {
 	const roles: SenderRole[] = ['menu', 'palette', 'notch', 'foreign', 'null'];
 
-	it('registers all 37 window-scoped IPC channels', () => {
+	it('registers all 38 window-scoped IPC channels', () => {
 		const h = createHarness();
-		expect(h.handlers.size).toBe(37);
+		expect(h.handlers.size).toBe(38);
 	});
 
 	it.each(CHANNEL_MATRIX)(

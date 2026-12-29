@@ -55,14 +55,6 @@ export interface ProbeResult {
 	mime: string;
 }
 
-export function isSourceSafe(source: Uint8Array): boolean {
-	if (source.byteLength > MAX_SOURCE_BYTES) return false;
-	const info = probeSource(source);
-	if (!info) return false;
-	const pixels = info.width * info.height;
-	return pixels > 0 && pixels <= MAX_DECODE_PIXELS;
-}
-
 function probeSource(source: Uint8Array): ProbeResult | null {
 	try {
 		const info = imageSize(source);
@@ -80,7 +72,7 @@ async function encodeAvifWithinBudget(
 	qualitySteps: number[],
 	maxBytes: number,
 ): Promise<{ data: Uint8Array; width: number; height: number } | null> {
-	if (!isSourceSafe(source)) return null;
+	if (source.byteLength === 0 || source.byteLength > MAX_SOURCE_BYTES) return null;
 	let sharpFn: SharpFn;
 	try {
 		sharpFn = await getSharp();
