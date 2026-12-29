@@ -69,7 +69,7 @@ Phase 1 + `v0.18.3` elaboration milestones (`M1`–`M4`) are complete for day-to
 - Join/create **channels** with spoken-friendly 4-word+2-digit codes (`w1-w2-w3-w4-NN`, ≥ 48 bits via `crypto.getRandomValues`, join-compatible with macOS `word-word-NN` codes), with channel codes (`codeEnc`) and `localSalt` (`localSaltEnc`) encrypted at rest in `state.json` v4 via DPAPI (`safeStorage`) when available (falling back to plaintext `code` / `localSalt` with a logged `[identity] encryption unavailable` warning if `safeStorage` is unavailable) + locally salted `codeTag`.
 - Send/receive text chats and image albums (up to 8 images per message), plus incoming animated `image/gif` playback and PNG clipboard copy.
 - System-tray menu (with update badge dot when an update is available/ready), one-step quick-send palette, and a notch at the top center with the shape, sizes and motion of the macOS app (**Preferred Display** selector; Automatic follows the mouse pointer).
-- Idle: windows are freed a few minutes after their last use, so no renderer process runs while Munkel waits for messages.
+- Idle: windows are freed a few minutes after their last use, so no page is loaded while Munkel waits for messages.
 - Inline notch replies (direct or broadcast), preserving open drafts and manual 🔒/🌐 toggles across incoming updates.
 - Clickable `https?://` URLs in all notch messages (guarded against drag-to-select and unsafe schemes).
 - `munkel` CLI integration (`munkel channels`, `munkel dm`, `munkel image`) over a randomized per-launch Windows named pipe discovered via `control.pipe`.

@@ -92,8 +92,9 @@ a mount-only entrance and pulse ring for a newly arrived message.
 `idle-window-disposer.ts` destroys it after it has been hidden for a while: menu
 10 min, notch 2 min, palette 5 min. An open file dialog, a running GitHub login, an
 unsent draft or a message still on its way (`set-window-held`) keeps the window, and
-the notch stays 60 s after its last message. After that there is no renderer process
-at all. A new menu receives the current update, login and
+the notch stays 60 s after its last message. After that no page is
+loaded; Chromium only keeps one empty spare process, which makes the next window
+appear faster. A new menu receives the current update, login and
 relay state on `renderer-ready`.
 
 ## Window behaviors

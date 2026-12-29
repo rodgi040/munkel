@@ -186,7 +186,7 @@ the UI spec is in [`apps/windows/docs/ui-spec.md`](../apps/windows/docs/ui-spec.
   menu, notch, and palette windows when they are first needed and frees them again
   once they have been hidden for a while
   ([`idle-window-disposer.ts`](../apps/windows/src/main/idle-window-disposer.ts)),
-  so an idle app has no renderer process. It also owns the tray icon
+  so an idle app has no page loaded. It also owns the tray icon
   ([`tray.ts`](../apps/windows/src/main/tray.ts)), the palette hotkey
   ([`palette-hotkey.ts`](../apps/windows/src/main/palette-hotkey.ts)), the update
   service ([`update-service.ts`](../apps/windows/src/main/update-service.ts)),
