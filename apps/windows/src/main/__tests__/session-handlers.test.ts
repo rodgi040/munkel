@@ -217,10 +217,10 @@ describe('session-handlers sender guards & validation', () => {
 		expect(h.calls.logoutGitHub).toBe(1);
 	});
 
-	it('restricts SELECT_IMAGES, SEND_IMAGES, SAVE_CLIPBOARD_IMAGE, and DISCARD_CLIPBOARD_IMAGE to menuWindow and paletteWindow', async () => {
+	it('restricts SELECT_IMAGES, SEND_IMAGES, SAVE_CLIPBOARD_IMAGE, and DISCARD_CLIPBOARD_IMAGE to our own windows', async () => {
 		const h = createHarness();
 
-		for (const sender of [h.notchSender, h.foreignSender]) {
+		for (const sender of [h.foreignSender]) {
 			expect(await h.invoke(IPC_CHANNELS.SELECT_IMAGES, sender)).toBeUndefined();
 			expect(await h.invoke(IPC_CHANNELS.SAVE_CLIPBOARD_IMAGE, sender)).toBeNull();
 			expect(await h.invoke(IPC_CHANNELS.DISCARD_CLIPBOARD_IMAGE, sender, '/tmp/munkel-clipboard-1.png')).toBe(false);
@@ -239,7 +239,10 @@ describe('session-handlers sender guards & validation', () => {
 		expect(await h.invoke(IPC_CHANNELS.SEND_IMAGES, h.paletteSender, 'blue-table-42', ['C:/tmp/b.png'], 'yo')).toEqual({
 			ok: true,
 		});
-		expect(h.calls.sendImages).toHaveLength(2);
+		expect(await h.invoke(IPC_CHANNELS.SEND_IMAGES, h.notchSender, 'blue-table-42', ['C:/tmp/c.png'], '')).toEqual({
+			ok: true,
+		});
+		expect(h.calls.sendImages).toHaveLength(3);
 	});
 
 	it('saves a clipboard image and deletes it on authorized DISCARD_CLIPBOARD_IMAGE roundtrip', async () => {
@@ -368,7 +371,7 @@ describe('session-handlers sender guards & validation', () => {
 		expect(h.dialogOwners).toEqual([h.windows.getMenuWindow(), h.windows.getPaletteWindow()]);
 	});
 
-	it('previews only files this process handed out, and only to the menu and quick send', async () => {
+	it('previews only files this process handed out, and only to our own windows', async () => {
 		const h = createHarness({ pickedFiles: ['C:/pics/lunch.png'] });
 		expect(await h.invoke(IPC_CHANNELS.GET_IMAGE_PREVIEW, h.menuSender, 'C:/pics/lunch.png')).toBeNull();
 
@@ -377,7 +380,10 @@ describe('session-handlers sender guards & validation', () => {
 			'preview:C:/pics/lunch.png',
 		);
 		expect(await h.invoke(IPC_CHANNELS.GET_IMAGE_PREVIEW, h.menuSender, 'C:/pics/private.png')).toBeNull();
-		expect(await h.invoke(IPC_CHANNELS.GET_IMAGE_PREVIEW, h.notchSender, 'C:/pics/lunch.png')).toBeNull();
+		expect(await h.invoke(IPC_CHANNELS.GET_IMAGE_PREVIEW, h.notchSender, 'C:/pics/lunch.png')).toBe(
+			'preview:C:/pics/lunch.png',
+		);
+		expect(await h.invoke(IPC_CHANNELS.GET_IMAGE_PREVIEW, h.foreignSender, 'C:/pics/lunch.png')).toBeNull();
 	});
 
 	it('rejects IPC calls whose sender frame is gone', async () => {

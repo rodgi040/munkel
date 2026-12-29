@@ -57,9 +57,7 @@ export function createSessionSenderGuards(windows: SessionWindowGetters): Sessio
 	const isImagePasteSender = (sender: WebContents): boolean => {
 		const win = resolveWindow(sender);
 		if (win === null) return false;
-		const menu = windows.getMenuWindow();
-		const palette = windows.getPaletteWindow();
-		return (menu !== null && win === menu) || (palette !== null && win === palette);
+		return [windows.getMenuWindow(), windows.getPaletteWindow(), windows.getNotchWindow()].includes(win);
 	};
 	const isAppWindowSender = (sender: WebContents): boolean => {
 		const win = resolveWindow(sender);
@@ -185,7 +183,8 @@ export function registerSessionHandlers(
 			return { ok: false, error: 'Invalid image path' };
 		}
 		const safePaths = paths as string[];
-		const result = await appState.sendImages(code, safePaths, caption, to, 'gui');
+		const source = isNotchSender(event.sender) ? 'notch-reply' : 'gui';
+		const result = await appState.sendImages(code, safePaths, caption, to, source);
 		if (result.ok) {
 			await cleanupClipboardTempPaths(safePaths, ownedClipboardTempPaths, {
 				unlink,

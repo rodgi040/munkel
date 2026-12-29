@@ -93,6 +93,13 @@ export interface NotchMessage {
 	isOwn?: boolean;
 }
 
+export interface LinkPreview {
+	url: string;
+	title: string;
+	siteName?: string;
+	image?: string;
+}
+
 export type NotchPreviewMode = 'off' | 'hover' | 'lightbox';
 
 export interface IpcApi {
@@ -142,6 +149,7 @@ export interface IpcApi {
 		| { ok: false; error: string }
 	>;
 	openExternalUrl: (url: string) => Promise<boolean>;
+	fetchLinkPreview: (url: string) => Promise<LinkPreview | null>;
 
 	checkForUpdates: () => Promise<{ ok: boolean }>;
 	installUpdate: () => Promise<{ ok: boolean }>;

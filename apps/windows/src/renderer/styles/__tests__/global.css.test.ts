@@ -26,12 +26,7 @@ describe('global.css recipient dropdown and M3 visual parity rules', () => {
 		expect(body).toMatch(/color-scheme\s*:\s*dark\s*;/);
 	});
 
-	it('defines .notch-unread-dot, .relay-error-banner, and .message-link styles', () => {
-		const unreadDot = css.match(/\.notch-unread-dot\s*\{([^}]*)\}/);
-		expect(unreadDot).not.toBeNull();
-		expect(unreadDot![1]).toMatch(/border-radius\s*:\s*50%/);
-		expect(unreadDot![1]).toMatch(/background\s*:\s*#0a84ff/);
-
+	it('defines .relay-error-banner and .message-link styles', () => {
 		const relayError = css.match(/\.relay-error-banner\s*(?:,[^{}]*)?\{([^}]*)\}/);
 		expect(relayError).not.toBeNull();
 		expect(relayError![1]).toMatch(/display\s*:\s*flex/);
@@ -42,19 +37,53 @@ describe('global.css recipient dropdown and M3 visual parity rules', () => {
 		expect(messageLink![1]).toMatch(/cursor\s*:\s*pointer/);
 	});
 
-	it('anchors .leave-dialog-overlay to viewport', () => {
+	it('dims only the menu panel behind the leave dialog, not the transparent window around it', () => {
 		const leaveOverlay = css.match(/\.leave-dialog-overlay\s*\{([^}]*)\}/);
 		expect(leaveOverlay).not.toBeNull();
-		expect(leaveOverlay![1]).toMatch(/position\s*:\s*fixed\s*;/);
+		expect(leaveOverlay![1]).toMatch(/position\s*:\s*absolute\s*;/);
 	});
 
-	it('never moves or clips the notch above the top edge, and never clamps message text', () => {
+	it('switches to light colors on the menu and quick send only, so the notch stays dark', () => {
+		const light = css.slice(css.indexOf('@media (prefers-color-scheme: light)'));
+		const selector = light.match(/\{\s*([^{]*)\{/)![1];
+		expect(selector.split(',').map((part) => part.trim())).toEqual(['.menu-stage', '.palette-stage']);
+		expect(css.match(/prefers-color-scheme/g)).toHaveLength(1);
+	});
+
+	it('never blurs what is behind a transparent window', () => {
+		expect(css).not.toMatch(/backdrop-filter/);
+	});
+
+	describe('notch', () => {
 		const notch = readFileSync(path.join(__dirname, '../notch.css'), 'utf8');
-		expect(notch).not.toMatch(/translateY\(\s*(calc\(\s*)?-/);
-		expect(notch).not.toMatch(/translate(3d)?\([^)]*,\s*-/);
-		const shape = [...notch.matchAll(/\.notch-(?:root|shape|clip)\b[^{]*\{([^}]*)\}/g)].map((rule) => rule[1]).join();
-		expect(shape).toContain('height');
-		expect(shape).not.toMatch(/(top|margin|margin-top|bottom)\s*:\s*-/);
-		expect(notch).not.toMatch(/-webkit-line-clamp/);
+		const rule = (selector: string) => {
+			const found = [...notch.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(([, s]) => s!.trim().split(/,\s*/).includes(selector));
+			return found.map(([, , body]) => body).join('\n');
+		};
+
+		it('moves the slab and its content by the same amount, so the content stands still', () => {
+			expect(rule('.notch-widget')).toContain('translateY(calc(var(--notch-height) - var(--slab)))');
+			expect(rule('.notch-content')).toContain('translateY(calc(var(--slab) - var(--notch-height)))');
+			for (const prefix of ['is-strip', 'is-teaser', 'from-hidden', 'is-hidden']) {
+				const slab = rule(`.${prefix}.notch-widget`);
+				expect(slab).toMatch(/transition: transform/);
+				expect(rule(`.${prefix} .notch-content`)).toBe(slab);
+			}
+		});
+
+		it('resizes the notch without animating layout, filters or shadows', () => {
+			const transitions = [...notch.matchAll(/transition:\s*([^;]+);/g)].map(([, value]) => value!.replace(/\([^)]*\)/g, ''));
+			for (const value of transitions) expect(value).not.toMatch(/width|height|filter|shadow|radius/);
+		});
+
+		it('loops nothing but the loading spinners', () => {
+			const endless = [...notch.matchAll(/([^{}]+)\{[^}]*infinite[^}]*\}/g)].map(([, selector]) => selector!.trim());
+			expect(endless).toEqual(['.image-cell-spinner,\n.image-preview-spinner']);
+		});
+
+		it('clamps link titles only, never message text', () => {
+			expect(rule('.message-text')).not.toContain('clamp');
+			expect(notch.match(/-webkit-line-clamp/g)).toHaveLength(1);
+		});
 	});
 });

@@ -63,7 +63,7 @@ export function LeaveDialog({ code, onConfirm, onCancel }: LeaveDialogProps) {
 				<h3 id={titleId} className="leave-dialog-title" data-testid="leave-dialog-title">
 					Leave {code}?
 				</h3>
-				<p className="hint">You can join again with the same code.</p>
+				<p className="caption">You can join again with the same code.</p>
 				<div className="leave-dialog-actions">
 					<button
 						ref={cancelRef}

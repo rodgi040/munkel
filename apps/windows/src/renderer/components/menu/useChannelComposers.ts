@@ -18,7 +18,6 @@ export interface ChannelComposer {
 	setMessage: (text: string) => void;
 	setRecipient: (memberId: string) => void;
 	send: () => Promise<void>;
-	attachImages: () => Promise<void>;
 	removeImage: (index: number) => void;
 	paste: (e: ClipboardEvent<HTMLInputElement>) => Promise<void>;
 }
@@ -36,7 +35,7 @@ export function useChannelComposers(): {
 	invalidate: (code: string) => void;
 	discard: (code: string) => void;
 } {
-	const { state, sendChat, sendImages, selectImages } = useAppStore();
+	const { state, sendChat, sendImages } = useAppStore();
 	const circlesRef = useRef(state.circles);
 	circlesRef.current = state.circles;
 	const [messages, setMessages] = useState<PerChannel<string>>({});
@@ -95,21 +94,8 @@ export function useChannelComposers(): {
 		}
 	}
 
-	function addImages(code: string, paths: string[]) {
-		setImages((prev) => ({
-			...prev,
-			[code]: [...(prev[code] ?? []), ...paths].slice(0, MAX_IMAGES_PER_MESSAGE),
-		}));
-	}
-
-	async function attachImages(code: string) {
-		try {
-			const paths = await selectImages();
-			const stillJoined = circlesRef.current.some((circle) => circle.code === code);
-			if (paths && paths.length > 0 && stillJoined) addImages(code, paths);
-		} catch (err) {
-			console.error('[menu] select images failed', err);
-		}
+	function addImage(code: string, path: string) {
+		setImages((prev) => ({ ...prev, [code]: [...(prev[code] ?? []), path].slice(0, MAX_IMAGES_PER_MESSAGE) }));
 	}
 
 	function removeImage(code: string, index: number) {
@@ -128,11 +114,12 @@ export function useChannelComposers(): {
 		e.preventDefault();
 		const path = await pasteClipboardImage();
 		if (path) {
-			if ((epochsRef.current[code] ?? 0) !== epoch) {
+			const stillJoined = circlesRef.current.some((circle) => circle.code === code);
+			if (!stillJoined || (epochsRef.current[code] ?? 0) !== epoch) {
 				void window.electronAPI?.discardClipboardImage?.(path);
 				return;
 			}
-			addImages(code, [path]);
+			addImage(code, path);
 		} else if (fallbackText) {
 			setMessages((prev) => {
 				const existing = prev[code] ?? '';
@@ -171,7 +158,6 @@ export function useChannelComposers(): {
 				if (errors[code]) setError(code, '');
 			},
 			send: () => send(code),
-			attachImages: () => attachImages(code),
 			removeImage: (index) => removeImage(code, index),
 			paste: (e) => paste(code, e),
 		}),

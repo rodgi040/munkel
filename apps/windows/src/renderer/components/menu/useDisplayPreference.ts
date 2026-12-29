@@ -16,21 +16,28 @@ export function useDisplayPreference(settingsOpen: boolean): DisplayPreference {
 
 	useEffect(() => {
 		let mounted = true;
+		void getPreferredDisplay().then((id) => {
+			if (mounted) setPreferredDisplayId(id);
+		});
+		return () => {
+			mounted = false;
+		};
+	}, [getPreferredDisplay]);
+
+	useEffect(() => {
+		let mounted = true;
 		const refreshDisplays = () => {
 			void getDisplays().then((list) => {
 				if (mounted) setDisplays(list);
 			});
 		};
 		refreshDisplays();
-		void getPreferredDisplay().then((id) => {
-			if (mounted) setPreferredDisplayId(id);
-		});
 		const unsubscribe = settingsOpen ? window.electronAPI.onDisplaysChanged(refreshDisplays) : undefined;
 		return () => {
 			mounted = false;
 			unsubscribe?.();
 		};
-	}, [getDisplays, getPreferredDisplay, settingsOpen]);
+	}, [getDisplays, settingsOpen]);
 
 	async function select(displayId: number | null) {
 		if (inFlightRef.current || displayId === preferredDisplayId) return;

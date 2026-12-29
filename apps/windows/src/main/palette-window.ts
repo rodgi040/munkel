@@ -15,7 +15,7 @@ export type PaletteWindowDeps = NotchWindowDeps;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export const PALETTE_WINDOW_WIDTH = 484;
+export const PALETTE_WINDOW_WIDTH = 444;
 export const PALETTE_WINDOW_HEIGHT = 600;
 const PALETTE_TOP_GUTTER = 24;
 const PANEL_TOP_SHARE = 0.32;

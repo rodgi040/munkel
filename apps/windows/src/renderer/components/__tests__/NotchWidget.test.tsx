@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { AppProvider } from '../../store/app-store';
-import NotchWidget, { NOTCH_COLLAPSE_MS } from '../NotchWidget';
-import type { CircleState, IdentityState, NotchMessage, NotchPreviewMode, SendResult } from '../../../shared/types';
+import NotchWidget, { NOTCH_COLLAPSE_MS, NOTCH_HEIGHT } from '../NotchWidget';
+import type { CircleState, IdentityState, LinkPreview, NotchMessage, NotchPreviewMode, SendResult } from '../../../shared/types';
 import { PREVIEW_DEBOUNCE_MS } from '../../lib/image-preview-state';
+import { SENT_CONFIRMATION_MS } from '../../lib/useNotchReply';
 import { FakeTimers } from '../../../test-support/fake-timers';
 import { NOTCH_AFTER_READ_MS, NOTCH_HISTORY_MS, notchDisplayMs } from '../../lib/notch-phase';
 import { clearFullImageCache, fullImageCacheHas } from '../../lib/full-image-cache';
@@ -27,6 +28,8 @@ function createElectronApi() {
 		copiedText: [] as string[],
 		copiedPng: [] as Uint8Array[],
 		sent: [] as Array<[string, string, string | undefined]>,
+		sentImages: [] as Array<[string, string[], string, string | undefined]>,
+		discarded: [] as string[],
 		opened: [] as string[],
 		beginReply: 0,
 		endReply: 0,
@@ -75,6 +78,18 @@ function createElectronApi() {
 			calls.sent.push([code, text, to]);
 			return Promise.resolve({ ok: true });
 		},
+		sendImages: (code: string, paths: string[], caption: string, to?: string): Promise<SendResult> => {
+			calls.sentImages.push([code, paths, caption, to]);
+			return Promise.resolve({ ok: true });
+		},
+		selectImages: (): Promise<string[] | undefined> => Promise.resolve(['C:/pics/a.png']),
+		saveClipboardImage: (): Promise<string | null> => Promise.resolve('C:/temp/paste.png'),
+		discardClipboardImage: (path: string) => {
+			calls.discarded.push(path);
+			return Promise.resolve(true);
+		},
+		getImagePreview: (path: string) => Promise.resolve(`data:image/avif;base64,${path}`),
+		fetchLinkPreview: (_url: string): Promise<LinkPreview | null> => Promise.resolve(null),
 		fetchFullImage: (
 			_code: string,
 			_r2Key: string,
@@ -119,6 +134,8 @@ let node: {
 	contains: (element?: unknown) => boolean;
 	focus: () => void;
 	scrollIntoView?: (options: unknown) => void;
+	scrollWidth: number;
+	parentElement: { clientWidth: number };
 };
 let saved: Record<string, unknown>;
 
@@ -129,7 +146,7 @@ beforeEach(() => {
 	electron = createElectronApi();
 	windowListeners = new Map();
 	capturedTypes = new Set();
-	node = { offsetHeight: 66, contains: () => true, focus: () => {} };
+	node = { offsetHeight: 66, contains: () => true, focus: () => {}, scrollWidth: 0, parentElement: { clientWidth: 230 } };
 	saved = { ResizeObserver: g.ResizeObserver, document: g.document, Image: g.Image };
 	g.ResizeObserver = FakeResizeObserver;
 	FakeResizeObserver.live.clear();
@@ -226,6 +243,7 @@ function entry(text: string): ReactTestInstance {
 	return match;
 }
 
+const heightOf = (n: ReactTestInstance) => n.props.style['--notch-height'];
 const isFeatured = (n: ReactTestInstance) => n.props.className.includes('history-entry-featured');
 const widget = () => one('#notch-widget');
 const click = (n: ReactTestInstance, event: object = {}) =>
@@ -253,11 +271,18 @@ const move = (imageId: string | null = null, screen = { x: (pointerX += 10), y: 
 		}),
 	);
 
-const openReply = (scope: ReactTestInstance = root.root) => click(all('@Reply', scope).find((n) => n.type === 'button')!);
+const openReply = (scope: ReactTestInstance = root.root) => {
+	const resume = scope.findAll((n) => n.type === 'button' && String(n.props['aria-label']).startsWith('Continue reply to'));
+	if (scope !== root.root && resume.length === 1) return click(resume[0]!);
+	const button = all('@Reply', scope).find((n) => n.type === 'button');
+	return click(button ?? one('#notch-teaser-'));
+};
 const input = () => one('.reply-input');
 const type = (value: string) => run(() => input().props.onChange({ target: { value } }));
-const send = () => run(() => one('@Send').props.onClick());
-const replyIsOpen = () => all('@Send').length === 1;
+const send = () => run(() => input().props.onKeyDown({ key: 'Enter' }));
+const escape = () => run(() => input().props.onKeyDown({ key: 'Escape' }));
+const toggleAudience = () => all('.reply-button')[0]!;
+const replyIsOpen = () => all('.reply-input').length === 1;
 const fireWindow = (type: string, event: object = {}) =>
 	run(() => windowListeners.get(type)?.forEach((listener) => listener(event as never)));
 
@@ -284,27 +309,34 @@ const key = async (name: string, modifiers: object = {}) => {
 const SHOWN_MS = notchDisplayMs(message());
 
 describe('NotchWidget shape', () => {
-	it('is a small tab at rest and a 340px card for a new message', async () => {
+	it('drops down as a one-line teaser, rests as a strip and unfolds on hover', async () => {
 		await render();
 		await receive();
-		expect(widget().props.className).toContain('is-card');
-		expect(widget().props.style).toEqual({ width: 340, height: 66 });
+		expect(widget().props.className).toContain('is-teaser');
+		expect(heightOf(widget())).toBe(`${NOTCH_HEIGHT.teaser}px`);
+		expect(textOf(one('.ticker'))).toBe('Hello from Alice');
 
 		await advance(SHOWN_MS);
-		expect(widget().props.className).toContain('is-rest');
-		expect(widget().props.style).toEqual({ width: 64, height: 26 });
+		expect(widget().props.className).toContain('is-strip');
+		expect(heightOf(widget())).toBe(`${NOTCH_HEIGHT.strip}px`);
 
+		await hover();
+		expect(widget().props.className).toContain('is-card');
+		expect(heightOf(widget())).toBe('66px');
+
+		await leave();
 		await advance(NOTCH_HISTORY_MS);
 		expect(widget().props.className).toContain('is-hidden');
-		expect(widget().props.style.height).toBe(0);
+		expect(heightOf(widget())).toBe(`${NOTCH_HEIGHT.hidden}px`);
 	});
 
 	it('follows the content height and stops observing on unmount', async () => {
 		await render();
 		await receive();
+		await hover();
 		node.offsetHeight = 173;
 		await run(() => FakeResizeObserver.fire());
-		expect(widget().props.style.height).toBe(173);
+		expect(heightOf(widget())).toBe('173px');
 
 		await run(() => root.unmount());
 		expect(FakeResizeObserver.live.size).toBe(0);
@@ -314,14 +346,17 @@ describe('NotchWidget shape', () => {
 		delete g.ResizeObserver;
 		await render();
 		await receive();
-		expect(widget().props.style.height).toBe(66);
+		await hover();
+		expect(heightOf(widget())).toBe('66px');
 	});
 
 	it('keeps the content until the shape has finished shrinking', async () => {
 		await render();
 		await receive({ text: 'still here' });
-		await advance(SHOWN_MS);
-		expect(widget().props.className).toContain('is-rest');
+		await hover();
+		await leave();
+		await advance(NOTCH_AFTER_READ_MS);
+		expect(widget().props.className).toContain('is-strip');
 		expect(entry('still here')).toBeDefined();
 
 		await advance(NOTCH_COLLAPSE_MS);
@@ -337,28 +372,34 @@ describe('NotchWidget shape', () => {
 		expect(entry('last words')).toBeDefined();
 	});
 
-	it('shows the time the message really has left, and opening the card does not restart it', async () => {
+	it('shows the time the message really has left, one step per second', async () => {
 		await render();
 		await advance(30_000);
-		await receive({ receivedAt: new Date(Date.now() - 20_000).toISOString() });
-		const progress = () => one('.progress').props.style;
-		expect(progress()).toEqual({ animationDuration: '60000ms', animationDelay: '-20000ms' });
-
-		await advance(SHOWN_MS);
-		await hover();
-		await leave();
-		await advance(NOTCH_AFTER_READ_MS);
-		expect(progress().animationDelay).toBe('-20000ms');
+		await receive({ silent: true, receivedAt: new Date(Date.now() - 20_000).toISOString() });
+		const left = () => 1 - one('.progress').props.strokeDashoffset;
+		expect(left()).toBeCloseTo(40 / 60, 3);
+		await advance(999);
+		expect(left()).toBeCloseTo(40 / 60, 3);
+		await advance(1);
+		expect(left()).toBeCloseTo(39 / 60, 3);
 	});
 
-	it('M1: shows the unread dot at rest and clears it on hover', async () => {
+	it('runs no timer while there is nothing to show', async () => {
 		await render();
 		await receive();
-		expect(all('#notch-unread-dot')).toHaveLength(0);
-		await advance(SHOWN_MS);
-		expect(all('#notch-unread-dot')).toHaveLength(1);
-		await hover();
-		expect(all('#notch-unread-dot')).toHaveLength(0);
+		await advance(NOTCH_HISTORY_MS);
+		await advance(1_000);
+		expect(timers.pendingCount()).toBe(0);
+	});
+
+	it('scrolls only a teaser that is too long for its line', async () => {
+		await render();
+		await receive({ text: 'short' });
+		expect(one('.ticker').props.className).toBe('ticker');
+		node.scrollWidth = 326;
+		await receive({ text: 'a line that does not fit' });
+		expect(one('.ticker').props.className).toContain('is-long');
+		expect(one('.ticker-text').props.style).toMatchObject({ '--ticker-end': '-110px', animationTimingFunction: 'steps(220)' });
 	});
 
 	it('tells the main process it is listening only after the message listener exists', async () => {
@@ -391,10 +432,11 @@ describe('NotchWidget shape', () => {
 });
 
 describe('NotchWidget message', () => {
-	it('shows the whole text of a new message instead of a ticker', async () => {
+	it('shows the whole text once the notch is open', async () => {
 		await render();
 		const text = 'A long message that needs several lines. '.repeat(8).trim();
 		await receive({ text });
+		await hover();
 		expect(textOf(one('.message-text', entry(text)))).toBe(text);
 	});
 
@@ -426,6 +468,7 @@ describe('NotchWidget message', () => {
 	it('opens links through the main process', async () => {
 		await render();
 		await receive({ text: 'Visit https://munkel.app/release now!' });
+		await hover();
 		const link = one('.message-link');
 		expect(link.props.href).toBe('https://munkel.app/release');
 		await run(() => link.props.onPointerDown({ clientX: 10, clientY: 10 }));
@@ -437,6 +480,7 @@ describe('NotchWidget message', () => {
 	it('does not open a link at the end of a drag or while text is selected', async () => {
 		await render();
 		await receive({ text: 'https://munkel.app' });
+		await hover();
 		const link = one('.message-link');
 		await run(() => link.props.onPointerDown({ clientX: 0, clientY: 0 }));
 		await click(link, { clientX: 40, clientY: 0 });
@@ -445,30 +489,49 @@ describe('NotchWidget message', () => {
 		expect(electron.calls.opened).toEqual([]);
 	});
 
-	it('pulses the avatar of a fresh message once', async () => {
+	it('previews the first link of an open message and opens its final address', async () => {
+		const asked: string[] = [];
+		electron.api.fetchLinkPreview = (url) => {
+			asked.push(url);
+			return Promise.resolve({ url: 'https://munkel.app/en', title: 'Munkel', siteName: 'munkel.app' });
+		};
 		await render();
-		await receive();
-		expect(all('.avatar-pulse')).toHaveLength(1);
-		await openReply();
-		await advance(950);
-		expect(all('.avatar-pulse')).toHaveLength(0);
-		await advance(SHOWN_MS);
-		expect(all('.avatar-pulse')).toHaveLength(0);
+		await receive({ text: 'see https://munkel.app and https://example.com' });
+		expect(asked).toEqual([]);
+		await hover();
+		expect(asked).toEqual(['https://munkel.app']);
+		expect(textOf(one('#link-preview'))).toBe('Munkelmunkel.app');
+		await click(one('#link-preview'));
+		expect(electron.calls.opened).toEqual(['https://munkel.app/en']);
+		expect(replyIsOpen()).toBe(false);
 	});
 
-	it('does not pulse when the history is opened', async () => {
+	it('falls back to the host name when a link has no preview, after a short skeleton', async () => {
+		let finish: (preview: LinkPreview | null) => void = () => {};
+		electron.api.fetchLinkPreview = () => new Promise((resolve) => (finish = resolve));
 		await render();
-		await receive({ text: 'first' });
-		await advance(SHOWN_MS + NOTCH_COLLAPSE_MS);
+		await receive({ text: 'https://munkel.app/x' });
 		await hover();
-		expect(all('.avatar')).toHaveLength(1);
-		expect(all('.avatar-pulse')).toHaveLength(0);
+		expect(all('#link-preview')).toHaveLength(0);
+		await advance(400);
+		expect(all('#link-preview-loading')).toHaveLength(1);
+		await run(() => finish(null));
+		expect(textOf(one('#link-preview'))).toBe('munkel.app');
+	});
+
+	it('shows up to three pictures and a count in the teaser', async () => {
+		await render();
+		await receive({ text: '', images: ['a', 'b', 'c', 'd', 'e'].map((id) => image(id)) });
+		expect(all('.teaser-thumb')).toHaveLength(3);
+		expect(textOf(one('.teaser-more'))).toBe('+2');
+		expect(textOf(one('.teaser-label'))).toBe('5 images');
+		expect(all('@Copy message')).toHaveLength(0);
 	});
 });
 
 describe('NotchWidget history', () => {
-	const toggle = (text: string) => one('#history-expand-', entry(text));
-	const isCollapsed = (text: string) => all('.message-text-collapsed', entry(text)).length === 1;
+	const toggle = () => one('#history-toggle');
+	const isCollapsed = (text: string) => all('.history-line', entry(text)).length === 1;
 
 	async function renderTwo() {
 		await render();
@@ -494,16 +557,16 @@ describe('NotchWidget history', () => {
 		expect(isCollapsed('newest message')).toBe(true);
 	});
 
-	it('expands a row on click and collapses it again, without touching other rows or opening a reply', async () => {
+	it('a click anywhere in the history unfolds all rows and folds them again, without opening a reply', async () => {
 		await renderTwo();
-		expect(toggle('second message').props['aria-expanded']).toBe(false);
-		await click(toggle('second message'));
-		expect(toggle('second message').props['aria-expanded']).toBe(true);
+		expect(toggle().props['aria-expanded']).toBe(false);
+		await click(one('#notch-history'));
+		expect(toggle().props['aria-expanded']).toBe(true);
 		expect(isCollapsed('second message')).toBe(false);
-		expect(isCollapsed('first message')).toBe(true);
+		expect(isCollapsed('first message')).toBe(false);
 		expect(replyIsOpen()).toBe(false);
 
-		await click(toggle('second message'));
+		await click(toggle());
 		expect(isCollapsed('second message')).toBe(true);
 	});
 
@@ -512,27 +575,26 @@ describe('NotchWidget history', () => {
 		await receive({ text: '', images: [image('a'), image('b')] });
 		await receive({ text: 'newest' });
 		await hover();
-		expect(textOf(one('.message-text-collapsed'))).toBe('2 images');
+		expect(textOf(one('.history-line'))).toBe('📷 2 images');
 	});
 
 	it('starts with collapsed rows again after the card has closed', async () => {
 		await renderTwo();
-		await click(toggle('second message'));
+		await click(toggle());
 		await leave();
 		await advance(NOTCH_AFTER_READ_MS);
 		await hover();
 		expect(isCollapsed('second message')).toBe(true);
 	});
 
-	it('drops only the expired row and keeps the others expanded', async () => {
+	it('drops only the expired row and keeps the others unfolded', async () => {
 		await render();
 		await receive({ text: 'expire message', receivedAt: new Date(Date.now() - 59_700).toISOString() });
 		await receive({ text: 'keep message' });
 		await receive({ text: 'newest' });
 		await hover();
-		await click(toggle('expire message'));
-		await click(toggle('keep message'));
-		await advance(1_000);
+		await click(toggle());
+		await advance(300);
 		expect(() => entry('expire message')).toThrow();
 		expect(isCollapsed('keep message')).toBe(false);
 	});
@@ -551,6 +613,7 @@ describe('NotchWidget copy', () => {
 		await render();
 		await receive();
 		await hover();
+		await advance(NOTCH_COLLAPSE_MS);
 		await click(one('@Copy message'));
 		expect(all('@Copied')).toHaveLength(0);
 		await run(() => finish(false));
@@ -597,7 +660,7 @@ describe('NotchWidget copy', () => {
 		await hover();
 		await openReply();
 		expect(last()).toBe(false);
-		await run(() => input().props.onKeyDown({ key: 'Escape' }));
+		await escape();
 		expect(last()).toBe(true);
 		await run(() => electron.push.hide!());
 		expect(last()).toBe(false);
@@ -644,7 +707,8 @@ describe('NotchWidget reply', () => {
 	it('opens on a click on the message, but not after a drag', async () => {
 		await render();
 		await receive();
-		const body = one('.message-body');
+		await hover();
+		const body = one('.message');
 		await run(() => body.props.onPointerDown({ clientX: 0, clientY: 0 }));
 		await click(body, { clientX: 40 });
 		expect(replyIsOpen()).toBe(false);
@@ -677,7 +741,7 @@ describe('NotchWidget reply', () => {
 		expect(confirmation()[0]!.props['aria-live']).toBe('polite');
 		expect(replyIsOpen()).toBe(false);
 
-		await advance(1_500);
+		await advance(SENT_CONFIRMATION_MS);
 		expect(confirmation()).toHaveLength(0);
 		expect(replyIsOpen()).toBe(false);
 	});
@@ -707,7 +771,7 @@ describe('NotchWidget reply', () => {
 		electron.api.sendChat = () => Promise.reject(new Error('ipc gone'));
 		await send();
 		expect(textOf(one('.reply-error'))).toBe('Channel offline — reply not sent.');
-		expect(one('@Send').props.disabled).toBe(false);
+		expect(input().props.readOnly).toBe(false);
 	});
 
 	it('keeps draft and audience when a private message arrives while typing', async () => {
@@ -739,14 +803,14 @@ describe('NotchWidget reply', () => {
 		await receive({ text: 'question' });
 		await hover();
 		await openReply();
-		await run(() => one('.channel-toggle').props.onClick());
+		await run(() => toggleAudience().props.onClick());
 		await type('half written');
 		await fireWindow('blur');
 		expect(replyIsOpen()).toBe(false);
 
 		await openReply(entry('question'));
 		expect(input().props.value).toBe('half written');
-		expect(one('.channel-toggle').props['aria-label']).toBe('Private reply');
+		expect(toggleAudience().props['aria-label']).toBe('Private reply');
 	});
 
 	it('keeps an unfinished draft for another minute after a click into another window', async () => {
@@ -757,7 +821,7 @@ describe('NotchWidget reply', () => {
 		await advance(NOTCH_HISTORY_MS + 5_000);
 		await fireWindow('blur');
 		await advance(NOTCH_HISTORY_MS - 5_000);
-		expect(entry('question')).toBeDefined();
+		await hover();
 		await openReply(entry('question'));
 		expect(input().props.value).toBe('half written');
 
@@ -772,10 +836,12 @@ describe('NotchWidget reply', () => {
 		await openReply();
 		await type('answer to the first');
 		await advance(NOTCH_HISTORY_MS + 5_000);
+		await fireWindow('blur');
 		await receive({ text: 'second question' });
+		await hover();
 		await openReply(entry('second question'));
 		await type('answer to the second');
-		await run(() => input().props.onKeyDown({ key: 'Escape' }));
+		await escape();
 		await advance(5_000);
 		await hover();
 		await openReply(entry('first question'));
@@ -795,7 +861,7 @@ describe('NotchWidget reply', () => {
 		expect(widget().props.className).toContain('is-card');
 		await run(() => electron.push.pointerCheck!({ x: 210 + 190, y: 400 } as never));
 		await advance(1_000);
-		expect(widget().props.className).toContain('is-rest');
+		expect(widget().props.className).toContain('is-strip');
 	});
 
 	it('scrolls a failed reply into view', async () => {
@@ -810,31 +876,88 @@ describe('NotchWidget reply', () => {
 		expect(scrolled).toEqual([{ block: 'nearest' }]);
 	});
 
-	it('keeps drafts of different messages apart', async () => {
+	it('offers an unfinished reply on its row and brings that message back to the top', async () => {
 		await render();
 		await receive({ text: 'message A' });
+		await openReply();
+		await type('for A');
+		await escape();
 		await receive({ text: 'message B' });
 		await hover();
-		await openReply(entry('message A'));
-		await type('for A');
 		await openReply(entry('message B'));
 		expect(input().props.value).toBe('');
 		await type('for B');
 		await openReply(entry('message A'));
 		expect(input().props.value).toBe('for A');
+		expect(isFeatured(entry('message A'))).toBe(true);
+		expect(electron.calls.beginReply - electron.calls.endReply).toBe(1);
 	});
 
-	it('takes the window focus once per reply, not again when switching the target', async () => {
+	it('takes the window focus once per reply', async () => {
 		await render();
-		await receive({ text: 'message A' });
-		await receive({ text: 'message B' });
-		await hover();
-		await openReply(entry('message A'));
-		await openReply(entry('message B'));
+		await receive();
+		await openReply();
+		await type('x');
 		expect(electron.calls.beginReply).toBe(1);
 		expect(electron.calls.endReply).toBe(0);
-		await run(() => input().props.onKeyDown({ key: 'Escape' }));
+		await escape();
 		expect(electron.calls.endReply).toBe(1);
+	});
+
+	it('sends picked and pasted pictures with the text as caption', async () => {
+		await render();
+		await receive({ isDirect: true });
+		await openReply();
+		await click(one('@Attach images'));
+		await run(() =>
+			input().props.onPaste({ clipboardData: { types: ['image/png'] }, preventDefault: () => {} }),
+		);
+		expect(all('.staged-image')).toHaveLength(2);
+		await type('look');
+		await send();
+		expect(electron.calls.sentImages).toEqual([
+			['test-circle', ['C:/pics/a.png', 'C:/temp/paste.png'], 'look', 'alice-id'],
+		]);
+		expect(electron.calls.sent).toEqual([]);
+		expect(confirmation()).toHaveLength(1);
+	});
+
+	it('removes a staged picture and discards its temporary file', async () => {
+		await render();
+		await receive();
+		await openReply();
+		await click(one('@Attach images'));
+		await click(one('@Remove image'));
+		expect(all('.staged-image')).toHaveLength(0);
+		expect(electron.calls.discarded).toEqual(['C:/pics/a.png']);
+		await send();
+		expect(electron.calls.sentImages).toEqual([]);
+	});
+
+	it('discards staged pictures when their message disappears', async () => {
+		await render();
+		await receive();
+		await openReply();
+		await click(one('@Attach images'));
+		await fireWindow('blur');
+		await advance(2 * NOTCH_HISTORY_MS);
+		expect(widget().props.className).toContain('is-hidden');
+		expect(electron.calls.discarded).toEqual(['C:/pics/a.png']);
+	});
+
+	it('stays open while the file dialog has the focus', async () => {
+		let pick: (paths: string[]) => void = () => {};
+		electron.api.selectImages = () => new Promise((resolve) => (pick = resolve));
+		await render();
+		await receive();
+		await openReply();
+		await click(one('@Attach images'));
+		await fireWindow('blur');
+		expect(replyIsOpen()).toBe(true);
+		await run(() => pick(['C:/pics/b.png']));
+		expect(all('.staged-image')).toHaveLength(1);
+		await fireWindow('blur');
+		expect(replyIsOpen()).toBe(false);
 	});
 
 	it('a new message replaces the confirmation', async () => {
@@ -846,40 +969,34 @@ describe('NotchWidget reply', () => {
 		await receive({ text: 'second' });
 		expect(confirmation()).toHaveLength(0);
 		expect(replyIsOpen()).toBe(false);
-		expect(isFeatured(entry('second'))).toBe(true);
+		expect(one('#notch-widget').findAll((n) => n.type === 'span' && textOf(n) === 'second').length).toBeGreaterThan(0);
 	});
 
 	it('a finished confirmation never closes a reply opened on another message', async () => {
 		await render();
 		await receive({ text: 'message A' });
+		await openReply();
+		await type('to A');
+		await send();
+		expect(confirmation()).toHaveLength(1);
 		await receive({ text: 'message B' });
 		await hover();
 		await openReply(entry('message B'));
-		await type('to B');
-		await send();
-		expect(confirmation()).toHaveLength(1);
-		await openReply(entry('message A'));
 		expect(confirmation()).toHaveLength(0);
 		await advance(3_000);
 		expect(replyIsOpen()).toBe(true);
 	});
 
-	it('the confirmation of an expiring message ends normally and leaves later replies alone', async () => {
+	it('the confirmation of an expiring message ends normally', async () => {
 		await render();
 		await receive({ text: 'message A', receivedAt: new Date(Date.now() - 59_700).toISOString() });
-		await receive({ text: 'message B' });
-		await hover();
-		await openReply(entry('message A'));
+		await openReply();
 		await type('reply to A');
 		await send();
 		await advance(1_000);
 		expect(confirmation()).toHaveLength(1);
-		await advance(1_500);
-		expect(() => entry('message A')).toThrow();
-
-		await openReply(entry('message B'));
-		await advance(3_000);
-		expect(replyIsOpen()).toBe(true);
+		await advance(2_000);
+		expect(widget().props.className).toContain('is-hidden');
 	});
 });
 
@@ -888,11 +1005,13 @@ describe('NotchWidget images', () => {
 
 	it('lays images out in one to four columns', async () => {
 		await render();
-		const columns = () => one('.image-grid').props.style.gridTemplateColumns;
+		const columns = () => all('.image-grid', one('.history-entry-featured'))[0]!.props.style.gridTemplateColumns;
+		await receive();
+		await hover();
 		for (const [count, expected] of [[1, 1], [3, 3], [8, 4]] as const) {
 			await receive({ images: Array.from({ length: count }, (_, i) => image(`${count}-${i}`)) });
 			expect(columns()).toBe(`repeat(${expected}, minmax(0, 1fr))`);
-			expect(all('.image-open')).toHaveLength(count);
+			expect(all('.image-open', one('.history-entry-featured'))).toHaveLength(count);
 		}
 	});
 
@@ -955,6 +1074,7 @@ describe('NotchWidget images', () => {
 	it('a click anywhere closes the lightbox, also on the picture itself', async () => {
 		await render();
 		await receive({ images: [image('img-1')] });
+		await hover();
 		await openImage();
 		expect(lightbox()[0]!.findAll((n) => n !== lightbox()[0] && !!n.props.onClick)).toHaveLength(0);
 		await click(lightbox()[0]!);
@@ -999,6 +1119,7 @@ describe('NotchWidget images', () => {
 	it('closes the lightbox when another window takes the focus', async () => {
 		await render();
 		await receive({ images: [image('img-1')] });
+		await hover();
 		await openImage();
 		await fireWindow('blur');
 		expect(lightbox()).toHaveLength(0);
@@ -1011,6 +1132,7 @@ describe('NotchWidget images', () => {
 				: Promise.reject(new Error('network down'));
 		await render();
 		await receive({ images: [image('gif', { mime: 'image/gif' }), image('broken')] });
+		await hover();
 		const thumbs = all('.image-preview-thumb');
 		expect(thumbs[0]!.props.src).toBe('data:image/gif;base64,GIF_FULL');
 		expect(thumbs[1]!.props.src).toBe('data:image/avif;base64,THUMB_broken');
@@ -1026,6 +1148,7 @@ describe('NotchWidget images', () => {
 	it('tries a failed download again when the picture is opened', async () => {
 		await render();
 		await receive({ images: [image('late')] });
+		await hover();
 		electron.api.fetchFullImage = () => Promise.resolve({ ok: true, data: 'NOW_THERE', mime: 'image/avif' });
 		await openImage();
 		expect(lightbox()[0]!.findByType('img').props.src).toBe('data:image/avif;base64,NOW_THERE');
@@ -1035,11 +1158,12 @@ describe('NotchWidget images', () => {
 		electron.api.fetchFullImage = () => Promise.resolve({ ok: true, data: 'UNTRUSTED', mime: 'image/svg+xml' });
 		await render();
 		await receive({ images: [image('svg', { mime: 'image/svg+xml' })] });
+		await hover();
 		await openImage();
 		expect(lightbox()[0]!.findByType('img').props.src).toBe('data:image/avif;base64,UNTRUSTED');
 	});
 
-	it('loads each picture once, own messages included', async () => {
+	it('loads each picture once, and only when the notch is opened', async () => {
 		let fetches = 0;
 		electron.api.fetchFullImage = () => {
 			fetches += 1;
@@ -1047,6 +1171,8 @@ describe('NotchWidget images', () => {
 		};
 		await render();
 		await receive({ isOwn: true, silent: false, images: [image('own')] });
+		expect(fetches).toBe(0);
+		await hover();
 		await receive({ text: 'later' });
 		expect(fetches).toBe(1);
 	});
@@ -1058,6 +1184,7 @@ describe('NotchWidget images', () => {
 			images: [image('expire')],
 			receivedAt: new Date(Date.now() - NOTCH_HISTORY_MS + 300).toISOString(),
 		});
+		await hover();
 		await openImage();
 		expect(fullImageCacheHas('expire')).toBe(true);
 		expect(lightbox()).toHaveLength(1);
@@ -1118,6 +1245,7 @@ describe('NotchWidget images', () => {
 		it('"C" in the lightbox copies the picture, Ctrl+C and friends do not', async () => {
 			await render();
 			await receive({ images: [image('one')] });
+			await hover();
 			await openImage();
 			for (const modifier of ['ctrlKey', 'altKey', 'metaKey']) await key('c', { [modifier]: true });
 			expect(electron.calls.copiedPng).toHaveLength(0);
@@ -1161,16 +1289,17 @@ describe('NotchWidget own private messages (#123)', () => {
 		await receive({ sender: 'Bob', senderMemberId: 'bob', text: 'incoming' });
 	});
 
-	it('shows an own private message as "Me → Bob" with the lock', async () => {
+	it('shows an own private message as "Rodgi → Bob" with the lock', async () => {
 		await receive(own());
+		await hover();
 		const shown = entry('my private note');
-		expect(textOf(one('.sender', shown))).toBe('Me → Bob');
+		expect(all('.sender', shown).map(textOf)).toEqual(['Rodgi', 'Bob']);
 		expect(all('@Private', shown)).toHaveLength(1);
 	});
 
 	it('answers go to Bob, never to ourselves', async () => {
 		await receive(own());
-		await openReply(entry('my private note'));
+		await openReply();
 		expect(input().props.placeholder).toBe('Private to Bob…');
 		await type('hi bob');
 		await send();
@@ -1179,10 +1308,9 @@ describe('NotchWidget own private messages (#123)', () => {
 	});
 
 	it('an own message to everyone cannot be answered privately', async () => {
-		await receive(own({ text: 'hi all', isDirect: false, recipientMemberId: undefined, silent: true }));
-		await hover();
-		await openReply(entry('hi all'));
-		expect(one('.channel-toggle').props.disabled).toBe(true);
+		await receive(own({ text: 'hi all', isDirect: false, recipientMemberId: undefined }));
+		await openReply();
+		expect(toggleAudience().props.disabled).toBe(true);
 	});
 
 	for (const isDirect of [true, false]) {
@@ -1192,7 +1320,7 @@ describe('NotchWidget own private messages (#123)', () => {
 				return { ok: true };
 			};
 			await openReply();
-			if (isDirect) await run(() => one('.channel-toggle').props.onClick());
+			if (isDirect) await run(() => toggleAudience().props.onClick());
 			await type('my answer');
 			await send();
 			await hover();

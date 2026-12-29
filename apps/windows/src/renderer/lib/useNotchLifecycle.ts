@@ -11,7 +11,7 @@ export interface NotchHistoryEntry extends NotchMessage {
 type NotchUiState = 'collapsed' | 'open';
 
 const EMPTY_HIDE_DELAY_MS = 350;
-const PRUNE_INTERVAL_MS = 1_000;
+const KEPT_ENTRY_RECHECK_MS = 1_000;
 
 let notchIdCounter = 0;
 
@@ -23,6 +23,12 @@ function newestVisible(history: NotchHistoryEntry[]): NotchHistoryEntry | null {
 	return history.find((entry) => !entry.isOwn || !entry.silent) ?? null;
 }
 
+function nextPruneDelay(history: NotchHistoryEntry[], now: number): number {
+	const expiries = history.map((entry) => Date.parse(entry.receivedAt) + NOTCH_HISTORY_MS - now);
+	const next = Math.min(...expiries);
+	return next > 0 ? next : KEPT_ENTRY_RECHECK_MS;
+}
+
 export interface UseNotchLifecycleReturn {
 	history: NotchHistoryEntry[];
 	newest: NotchHistoryEntry | null;
@@ -32,7 +38,6 @@ export interface UseNotchLifecycleReturn {
 	pointerInside: boolean;
 	replyOpen: boolean;
 	replyingTo: string | null;
-	unread: boolean;
 	openReply: (entry: NotchHistoryEntry) => void;
 	closeReply: () => void;
 	onNotchMessage: (message: NotchMessage) => void;
@@ -51,7 +56,6 @@ export function useNotchLifecycle(options?: {
 	const [pointerInside, setPointerInside] = useState(false);
 	const [replyingTo, setReplyingTo] = useState<string | null>(null);
 	const [featuredId, setFeaturedId] = useState<string | null>(null);
-	const [interacted, setInteracted] = useState(false);
 
 	const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const receivedCountRef = useRef(0);
@@ -67,8 +71,6 @@ export function useNotchLifecycle(options?: {
 	const newest = newestVisible(history);
 	const featured = history.find((entry) => entry.id === featuredId) ?? newest;
 	const replyOpen = replyingTo !== null;
-	const cardOpen = phase === 'full' || ui === 'open' || replyOpen;
-	const unread = !!newest && !newest.isOwn && !interacted && !cardOpen;
 
 	const idsToKeep = useCallback((): ReadonlySet<string> => {
 		const ids = new Set<string>();
@@ -114,7 +116,6 @@ export function useNotchLifecycle(options?: {
 		if (historyRef.current.length === 0) return;
 		cancelCollapse();
 		setUi('open');
-		setInteracted(true);
 	}, [cancelCollapse]);
 
 	const pointerEntered = useCallback(() => {
@@ -129,7 +130,7 @@ export function useNotchLifecycle(options?: {
 
 	const openReply = useCallback(
 		(entry: NotchHistoryEntry) => {
-			if (replyingToRef.current === null) setFeaturedId(newestVisible(historyRef.current)?.id ?? null);
+			setFeaturedId(entry.id);
 			if (replyingToRef.current !== entry.id) parkDraft();
 			replyingToRef.current = entry.id;
 			setReplyingTo(entry.id);
@@ -164,7 +165,6 @@ export function useNotchLifecycle(options?: {
 			historyRef.current = next;
 			setHistory(next);
 			if (newestVisible(next)?.id !== entry.id) return;
-			setInteracted(pointerInsideRef.current);
 			if (entry.silent) return;
 			setPhase('full');
 			collapseAfter(notchDisplayMs(entry));
@@ -180,15 +180,24 @@ export function useNotchLifecycle(options?: {
 		else collapseAfter(NOTCH_AFTER_READ_MS);
 	}, [held, cancelCollapse, collapseAfter]);
 
+	const empty = history.length === 0;
 	useEffect(() => {
-		const pruneTimer = setInterval(() => {
-			setHistory((current) => {
-				const pruned = pruneNotchHistory(current, Date.now(), NOTCH_HISTORY_MS, idsToKeep());
-				return pruned.length === current.length ? current : pruned;
-			});
-		}, PRUNE_INTERVAL_MS);
-		return () => clearInterval(pruneTimer);
-	}, [idsToKeep]);
+		if (empty) return;
+		let timer: ReturnType<typeof setTimeout>;
+		const schedule = () => {
+			timer = setTimeout(prune, nextPruneDelay(historyRef.current, Date.now()));
+		};
+		const prune = () => {
+			const pruned = pruneNotchHistory(historyRef.current, Date.now(), NOTCH_HISTORY_MS, idsToKeep());
+			if (pruned.length !== historyRef.current.length) {
+				historyRef.current = pruned;
+				setHistory(pruned);
+			}
+			if (pruned.length > 0) schedule();
+		};
+		schedule();
+		return () => clearTimeout(timer);
+	}, [empty, idsToKeep]);
 
 	const onNotchHide = options?.onNotchHide;
 	useEffect(() => {
@@ -210,7 +219,6 @@ export function useNotchLifecycle(options?: {
 		};
 	}, [closeReply, collapse, collapseAfter, open, setPointer, onNotchHide]);
 
-	const empty = history.length === 0;
 	useEffect(() => {
 		if (!empty || historyRef.current.length > 0) return;
 		setPointer(false);
@@ -237,7 +245,6 @@ export function useNotchLifecycle(options?: {
 		pointerInside,
 		replyOpen,
 		replyingTo,
-		unread,
 		openReply,
 		closeReply,
 		onNotchMessage,

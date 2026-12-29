@@ -7,11 +7,18 @@
 	--munkel-control-hover: rgba(255, 255, 255, 0.16);
 	--munkel-border: rgba(255, 255, 255, 0.12);
 	--munkel-hairline: rgba(255, 255, 255, 0.09);
-	--munkel-green: #34c759;
+	--munkel-green: #30d158;
 	--munkel-orange: #ff9f0a;
 	--munkel-red: #ff453a;
 	--munkel-accent: #0a84ff;
 	--munkel-accent-soft: rgba(10, 132, 255, 0.25);
+	--munkel-field: rgba(255, 255, 255, 0.08);
+	--munkel-field-focused: rgba(255, 255, 255, 0.12);
+	--munkel-placeholder: rgba(255, 255, 255, 0.6);
+	--munkel-focus-ring: rgba(10, 132, 255, 0.5);
+	--munkel-spinner-track: rgba(255, 255, 255, 0.2);
+	--munkel-scroll-thumb: rgba(255, 255, 255, 0.2);
+	--munkel-scroll-thumb-hover: rgba(255, 255, 255, 0.34);
 	--munkel-text: #ffffff;
 	--munkel-text-primary: rgba(255, 255, 255, 0.96);
 	--munkel-text-secondary: rgba(255, 255, 255, 0.65);
@@ -27,6 +34,67 @@
 	--munkel-radius-lg: 16px;
 	--munkel-radius-xl: 20px;
 	--notch-gutter: 80px;
+}
+
+/* The menu and quick send follow the system appearance like the Mac app. The
+   notch is always dark, so the values live on their stages, never on :root. */
+.menu-stage,
+.palette-stage {
+	--munkel-surface: #2a2a2c;
+	--munkel-surface-raised: rgba(255, 255, 255, 0.055);
+	--munkel-control: rgba(255, 255, 255, 0.11);
+	--munkel-control-hover: rgba(255, 255, 255, 0.15);
+	--munkel-control-pressed: rgba(255, 255, 255, 0.2);
+	--munkel-chip: rgba(255, 255, 255, 0.06);
+	--munkel-edge: rgba(255, 255, 255, 0.1);
+	--munkel-outline: rgba(0, 0, 0, 0.55);
+	--munkel-hairline: rgba(255, 255, 255, 0.1);
+	--munkel-popup: #323234;
+	--munkel-recorder: rgba(255, 255, 255, 0.09);
+	--munkel-knockout: #2a2a2c;
+	--munkel-text: rgba(255, 255, 255, 0.85);
+	--munkel-text-primary: rgba(255, 255, 255, 0.85);
+	--munkel-text-secondary: rgba(255, 255, 255, 0.55);
+	--munkel-text-tertiary: rgba(255, 255, 255, 0.3);
+	--munkel-field-focused: var(--munkel-field);
+	--munkel-placeholder: rgba(255, 255, 255, 0.42);
+	--avatar-ring: var(--munkel-surface);
+	color: var(--munkel-text-primary);
+	caret-color: var(--munkel-accent);
+}
+
+@media (prefers-color-scheme: light) {
+	.menu-stage,
+	.palette-stage {
+		color-scheme: light;
+		--munkel-surface: #ececec;
+		--munkel-surface-raised: rgba(0, 0, 0, 0.045);
+		--munkel-control: rgba(0, 0, 0, 0.075);
+		--munkel-control-hover: rgba(0, 0, 0, 0.11);
+		--munkel-control-pressed: rgba(0, 0, 0, 0.16);
+		--munkel-chip: rgba(0, 0, 0, 0.06);
+		--munkel-edge: rgba(255, 255, 255, 0.5);
+		--munkel-outline: rgba(0, 0, 0, 0.18);
+		--munkel-hairline: rgba(0, 0, 0, 0.1);
+		--munkel-popup: #f3f3f3;
+		--munkel-recorder: #ffffff;
+		--munkel-knockout: #ffffff;
+		--munkel-green: #28cd41;
+		--munkel-orange: #ff9500;
+		--munkel-red: #ff3b30;
+		--munkel-accent: #007aff;
+		--munkel-accent-soft: rgba(0, 122, 255, 0.25);
+		--munkel-focus-ring: rgba(0, 122, 255, 0.5);
+		--munkel-text: rgba(0, 0, 0, 0.85);
+		--munkel-text-primary: rgba(0, 0, 0, 0.85);
+		--munkel-text-secondary: rgba(0, 0, 0, 0.55);
+		--munkel-text-tertiary: rgba(0, 0, 0, 0.28);
+		--munkel-field: rgba(255, 255, 255, 0.55);
+		--munkel-placeholder: rgba(0, 0, 0, 0.42);
+		--munkel-spinner-track: rgba(0, 0, 0, 0.15);
+		--munkel-scroll-thumb: rgba(0, 0, 0, 0.22);
+		--munkel-scroll-thumb-hover: rgba(0, 0, 0, 0.36);
+	}
 }
 
 * {
@@ -58,16 +126,9 @@ select {
 	font: inherit;
 }
 
-.glass {
-	background: var(--munkel-surface);
-	backdrop-filter: blur(20px) saturate(180%);
-	-webkit-backdrop-filter: blur(20px) saturate(180%);
-	border: 1px solid var(--munkel-border);
-}
-
 .frosted-field {
-	background: rgba(255, 255, 255, 0.08);
-	border: 1px solid rgba(255, 255, 255, 0.1);
+	background: var(--munkel-field);
+	border: 1px solid var(--munkel-hairline);
 	border-radius: var(--munkel-radius-sm);
 	color: var(--munkel-text);
 	padding: 6px 10px;
@@ -77,12 +138,12 @@ select {
 }
 
 .frosted-field::placeholder {
-	color: rgba(255, 255, 255, 0.6);
+	color: var(--munkel-placeholder);
 }
 
 .frosted-field:focus {
-	background: rgba(255, 255, 255, 0.12);
-	box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.5);
+	background: var(--munkel-field-focused);
+	box-shadow: 0 0 0 3px var(--munkel-focus-ring);
 }
 
 .icon-button {
@@ -108,47 +169,6 @@ select {
 .icon-button:disabled {
 	opacity: 0.35;
 	cursor: not-allowed;
-}
-
-.button-primary {
-	appearance: none;
-	background: var(--munkel-accent);
-	border: none;
-	border-radius: var(--munkel-radius-sm);
-	color: white;
-	padding: 6px 12px;
-	font-weight: 500;
-	cursor: pointer;
-	transition: opacity 0.15s ease-out, transform 0.1s ease-out;
-}
-
-.button-primary:hover:not(:disabled) {
-	opacity: 0.9;
-}
-
-.button-primary:active:not(:disabled) {
-	transform: scale(0.97);
-}
-
-.button-primary:disabled {
-	opacity: 0.4;
-	cursor: not-allowed;
-}
-
-.button-small {
-	appearance: none;
-	background: rgba(255, 255, 255, 0.1);
-	border: 1px solid rgba(255, 255, 255, 0.1);
-	border-radius: var(--munkel-radius-sm);
-	color: var(--munkel-text-secondary);
-	padding: 4px 8px;
-	font-size: 11px;
-	cursor: pointer;
-}
-
-.button-small:hover {
-	background: rgba(255, 255, 255, 0.15);
-	color: var(--munkel-text);
 }
 
 .avatar {
@@ -235,28 +255,21 @@ select {
 	font-size: 11px;
 }
 
+.menu-stage .caption {
+	font-size: 10px;
+	line-height: 13px;
+}
+
 .hint {
 	font-size: 12px;
 	line-height: 1.4;
-}
-
-.divider {
-	height: 1px;
-	background: rgba(255, 255, 255, 0.08);
-	margin: 8px 0;
-}
-
-.popover-divider {
-	height: 1px;
-	background: rgba(255, 255, 255, 0.08);
-	margin: 4px 0;
 }
 
 .spinner {
 	display: inline-block;
 	width: 12px;
 	height: 12px;
-	border: 2px solid rgba(255, 255, 255, 0.2);
+	border: 2px solid var(--munkel-spinner-track);
 	border-top-color: var(--munkel-text-secondary);
 	border-radius: 50%;
 	animation: spin 0.8s linear infinite;
@@ -268,48 +281,15 @@ select {
 	}
 }
 
-/* Image attachments in palette */
-.image-attachments {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-	padding: 0 20px 12px;
-}
-
-.image-attachment-chip {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	background: rgba(255, 255, 255, 0.08);
-	border: 1px solid rgba(255, 255, 255, 0.1);
-	border-radius: 999px;
-	padding: 3px 3px 3px 10px;
-	font-size: 11px;
-	color: var(--munkel-text-secondary);
-	max-width: 180px;
-}
-
-.image-attachment-chip > span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.image-attachment-chip .icon-button {
-	width: 18px;
-	height: 18px;
-	font-size: 14px;
-}
-
 .icon,
 .brand-glyph {
 	display: block;
 	flex-shrink: 0;
 }
 
-/* Check mark inside the filled `check-circle` icon. */
+/* The mark inside a filled round icon shows the surface behind it. */
 .icon-knockout {
-	stroke: #0b0b0d;
+	stroke: var(--munkel-knockout, #0b0b0d);
 	stroke-width: 2.2;
 }
 
@@ -330,14 +310,14 @@ select {
 }
 
 ::-webkit-scrollbar-thumb {
-	background: rgba(255, 255, 255, 0.2);
+	background: var(--munkel-scroll-thumb);
 	background-clip: content-box;
 	border: 2px solid transparent;
 	border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-	background: rgba(255, 255, 255, 0.34);
+	background: var(--munkel-scroll-thumb-hover);
 	background-clip: content-box;
 }
 

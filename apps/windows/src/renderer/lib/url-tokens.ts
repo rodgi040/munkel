@@ -87,3 +87,8 @@ export function tokenizeUrls(text: string): UrlToken[] {
 	pushText(tokens, text.slice(lastIndex));
 	return tokens;
 }
+
+export function firstUrl(text: string): string | null {
+	for (const token of tokenizeUrls(text)) if (token.type === 'url') return token.url;
+	return null;
+}

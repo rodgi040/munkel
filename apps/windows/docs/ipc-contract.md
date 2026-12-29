@@ -22,15 +22,15 @@ the calling `BrowserWindow` against its allowed window scope.
 | `join-circle` | `(code: string, relayUrl?: string) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Join or create a channel (`relayUrl` validated: `wss://` in packaged builds, `ws://` loopback-only in dev). |
 | `leave-circle` | `(code: string) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Leave a channel (serialized via `withCircleLock`). |
 | `send-chat` | `(code: string, text: string, to?: string) => Promise<SendResult>` | `session-handlers.ts` | **Menu, palette, or notch.** Encrypt and send a chat message. Distinguishes `notchWindow` (`source: 'notch-reply'`, silent own-history append) from `menuWindow`/`paletteWindow` (`source: 'gui'`, wakes notch when `showOwnNotchMessages` is `true`). |
-| `send-images` | `(code: string, paths: string[], caption: string, to?: string) => Promise<SendResult>` | `session-handlers.ts` | **Menu or palette only** (`isImagePasteSender`). Read, AVIF-transcode, seal, and upload up to 8 images; send the album payload. On success, deletes owned clipboard temp files inside `clipboardTempDir.dirs()`; on failure, retains them for retry. `skipped?` reports per-image skips. |
+| `send-images` | `(code: string, paths: string[], caption: string, to?: string) => Promise<SendResult>` | `session-handlers.ts` | **Menu, palette, or notch** (from the notch: `source: 'notch-reply'`). Read, AVIF-transcode, seal, and upload up to 8 images; send the album payload. On success, deletes owned clipboard temp files inside `clipboardTempDir.dirs()`; on failure, retains them for retry. `skipped?` reports per-image skips. |
 | `update-profile` | `(displayName: string, avatar?: string) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Clamps `displayName` (`clampMessageText`) and caps `avatar` (`256 KiB`), persists, and broadcasts profile. |
 | `set-presence-status` | `(status: PresenceStatus) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Validates `'online' \| 'dnd' \| 'away'` and updates `PresenceMonitor`. |
 | `set-relay-url` | `(code: string, relayUrl: string) => Promise<void>` | `session-handlers.ts` | **Menu-only.** Validates URL, constructs/connects new `GroupSession` before persisting, then replaces the old session under `withCircleLock`. |
 | `get-state` | `() => Promise<StateUpdate>` | `session-handlers.ts` | **Menu, palette, or notch.** Returns current identity and channels. |
-| `select-images` | `() => Promise<string[] \| undefined>` | `session-handlers.ts` | **Menu or palette only.** Opens the system file picker as a child of the calling window. Menu and palette stay open while it is up. Returns `undefined` when cancelled. |
-| `get-image-preview` | `(filePath: string) => Promise<string \| null>` | `session-handlers.ts` (`image-preview.ts`) | **Menu or palette only.** Returns a small thumbnail as a data URL for an attachment. Only paths that `select-images` or `save-clipboard-image` handed out in this session are read; everything else returns `null`. |
-| `save-clipboard-image` | `() => Promise<string \| null>` | `session-handlers.ts` (`clipboard-image-save.ts`) | **Menu or palette only.** Reads OS clipboard image via Electron `clipboard`, checks `MAX_CLIPBOARD_PIXELS` (`8 × 2048²`), writes `munkel-clipboard-*.png` in a private per-instance directory (`munkel-clipboard-dir-XXXXXX`), tracks the path in `ownedClipboardTempPaths` (FIFO cap `200`) and `clipboardTempDir.dirs()`. |
-| `discard-clipboard-image` | `(filePath: string) => Promise<boolean>` | `session-handlers.ts` (`clipboard-image-save.ts`) | **Menu or palette only.** Immediately unlinks a clipboard temp attachment when the user clicks `×`, strictly gated on `ownedClipboardTempPaths` membership, naming check, and `clipboardTempDir.dirs()` containment. |
+| `select-images` | `() => Promise<string[] \| undefined>` | `session-handlers.ts` | **Menu, palette, or notch.** Opens the system file picker as a child of the calling window, which stays open while it is up. Returns `undefined` when cancelled. |
+| `get-image-preview` | `(filePath: string) => Promise<string \| null>` | `session-handlers.ts` (`image-preview.ts`) | **Menu, palette, or notch.** Returns a small thumbnail as a data URL for an attachment. Only paths that `select-images` or `save-clipboard-image` handed out in this session are read; everything else returns `null`. |
+| `save-clipboard-image` | `() => Promise<string \| null>` | `session-handlers.ts` (`clipboard-image-save.ts`) | **Menu, palette, or notch.** Reads OS clipboard image via Electron `clipboard`, checks `MAX_CLIPBOARD_PIXELS` (`8 × 2048²`), writes `munkel-clipboard-*.png` in a private per-instance directory (`munkel-clipboard-dir-XXXXXX`), tracks the path in `ownedClipboardTempPaths` (FIFO cap `200`) and `clipboardTempDir.dirs()`. |
+| `discard-clipboard-image` | `(filePath: string) => Promise<boolean>` | `session-handlers.ts` (`clipboard-image-save.ts`) | **Menu, palette, or notch.** Immediately unlinks a clipboard temp attachment when the user clicks `×`, strictly gated on `ownedClipboardTempPaths` membership, naming check, and `clipboardTempDir.dirs()` containment. |
 | `github-logout` | `() => Promise<void>` | `session-handlers.ts` | **Menu-only.** Clears persisted `githubLogin` + avatar, keeps `displayName`, and broadcasts profile. |
 | `start-github-login` | `() => Promise<void>` | `main.ts` | **Menu-only.** Starts the GitHub OAuth device flow. Access tokens stay in main-process RAM only. |
 | `cancel-github-login` | `() => Promise<void>` | `main.ts` | **Menu-only.** Cancels any in-flight GitHub device-flow attempt and resets state to `idle`. |
@@ -40,7 +40,7 @@ the calling `BrowserWindow` against its allowed window scope.
 | `cancel-install-update` | `() => Promise<{ ok: boolean }>` | `main.ts` | **Menu-only.** Cancels the `confirm` prompt and returns to `downloaded`. |
 | `get-launch-at-login` | `() => Promise<boolean>` | `main.ts` | **Menu-only.** Returns persisted opt-in autostart preference (`default false`). |
 | `set-launch-at-login` | `(enabled: boolean) => Promise<boolean>` | `main.ts` (`login-item.ts`) | **Menu-only.** Applies `app.setLoginItemSettings` (skipped in dev) and persists on success. |
-| `renderer-ready` | `() => Promise<void>` | `main.ts` | **Menu and notch.** The renderer is listening. The first `menu-show` and all notch messages are held back until then (`createRendererReadyGate`). |
+| `renderer-ready` | `() => Promise<void>` | `main.ts` | **Menu and notch.** The renderer is listening. The first `menu-show` and all notch messages are held back until then (`createRendererReadyGate`). A menu created later than an update, login or relay event gets the current state replayed. |
 | `notch-begin-reply` | `() => Promise<void>` | `main.ts` | **Notch-only.** Makes the notch window focusable (without a taskbar entry) and focuses it for the reply field. |
 | `notch-end-reply` | `() => Promise<void>` | `main.ts` | **Notch-only.** Gives the focus back and restores `focusable: false`, unless the lightbox is open. |
 | `notch-set-interactive` | `(interactive: boolean) => Promise<void>` | `main.ts` | **Notch-only.** Updates `notchInteractive` via `syncNotchMouseInteractiveState`; `false` force-disarms hover-"C" copy. |
@@ -51,6 +51,7 @@ the calling `BrowserWindow` against its allowed window scope.
 | `notch-set-preview-mode` | `(mode: 'off' \| 'hover' \| 'lightbox') => Promise<void>` | `main.ts` | **Notch-only.** Enlarges the window around the same center for a preview. Only `lightbox` takes focus and clicks. |
 | `fetch-full-image` | `(code: string, r2Key: string) => Promise<{ ok: true; data: string; mime: string } \| { ok: false; error: string }>` | `session-handlers.ts` | **Menu, palette, or notch** (`isAppWindowSender`). Validates `BLOB_KEY_REGEX.test(r2Key)`, downloads & decrypts the blob, and returns base64 data + preserved `mime` (`'image/gif'` or `'image/avif'`). |
 | `open-external-url` | `(url: string) => Promise<boolean>` | `main.ts` | **Notch or menu only.** Parses `url` strictly (`http:`/`https:` only, no credentials, no control/whitespace chars, no UNC paths) and opens via `shell.openExternal`. |
+| `fetch-link-preview` | `(url: string) => Promise<LinkPreview \| null>` | `window-handlers.ts` (`link-preview.ts`) | **Notch-only.** Loads title, site name and picture of a public `http(s)` page. Refuses local and private hosts, also after a redirect (max 5). No cookies, no disk cache, 8 s timeout, 512 KB of HTML, 8 MB image that is re-encoded as a small AVIF. |
 | `get-auto-update-check` | `() => Promise<boolean>` | `main.ts` | **Menu-only.** Returns persisted "Check for updates automatically" preference (default `true`). |
 | `set-auto-update-check` | `(enabled: boolean) => Promise<boolean>` | `main.ts` | **Menu-only.** Persists preference and toggles the 24h update check loop without dropping listeners. |
 | `get-palette-hotkey` | `() => Promise<string \| null>` | `main.ts` | **Menu-only.** Returns the currently confirmed `globalShortcut` accelerator or `null` if unbound. |
@@ -83,8 +84,8 @@ renderer registers listeners through `window.electronAPI`.
 | `notch-copy-hovered` | *none* | Fired when the hover-"C" `globalShortcut` triggers while armed; `NotchWidget` copies the lightbox image, the hovered image, the hovered row, or the newest message. |
 | `notch-pointer-check` | `{ x, y }` | Cursor position inside the notch window, every 400 ms while the notch is hovered. The card closes if that point is not on the shape. |
 | `relay-error` | `string` | Relay or session error message pushed to menu and palette windows. `MenuWindow` shows a plain offline notice instead of the raw text; `app-store.tsx` clears it once every channel is connected again. |
-| `menu-show` | `MenuAnchor` | Pushed to `menuWindow` before it is shown. Names the taskbar corner the panel hangs from and resets the menu to its main view. |
-| `displays-changed` | *none* | Pushed to `menuWindow` when a display is added, removed, or changed, so an open settings view reloads its list. |
+| `menu-show` | `MenuAnchor` | Pushed to `menuWindow` before it is shown. Names the taskbar corner the panel hangs from and closes the settings menu. |
+| `displays-changed` | *none* | Pushed to `menuWindow` when a display is added, removed, or changed, so an open settings menu reloads its list. |
 | `palette-show` | *none* | Pushed to `paletteWindow` each time it is shown so it re-resolves the remembered target and focuses the field. |
 | `palette-hide` | *none* | Pushed to `paletteWindow` before hiding so it clears any active compose draft, attachments, and error (`clearCompose()`). |
 
@@ -182,6 +183,13 @@ interface IncomingImage {
   mime?: string;    // original MIME type (e.g. 'image/gif' for animation parity)
 }
 
+interface LinkPreview {
+  url: string;
+  title: string;
+  siteName?: string;
+  image?: string;   // data URL, small AVIF
+}
+
 interface NotchMessage {
   sender: string;
   senderMemberId?: string;
@@ -249,5 +257,5 @@ interface ControlGroupInfo {
 - GitHub OAuth access tokens stay in main-process RAM only and are never sent over IPC.
 - All three `BrowserWindow`s enforce `setWindowOpenHandler(() => ({ action: 'deny' }))` and `will-navigate` origin/file-path lockdown (`window-security.ts`).
 - `preload.ts` exposes a typed allowlist (`window.electronAPI`) and never exposes `ipcRenderer`.
-- `notchWindow` cannot invoke `select-images`, `send-images`, `save-clipboard-image`, `discard-clipboard-image`, or any settings/channel mutation channel.
+- `notchWindow` cannot invoke any settings/channel mutation channel. It can attach images to a reply, under the same path checks as menu and palette.
 - `r2Key` inputs are validated against `BLOB_KEY_REGEX` in `GroupSession`, `downloadBlob`, and `uploadBlob`.

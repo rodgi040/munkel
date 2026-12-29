@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useRef, useState } from 'react';
 import { Icon } from '../Icon';
+import { PopupMenu } from './PopupMenu';
 import type { IdentityState, PresenceStatus } from '../../../shared/types';
 
 const STATUS_OPTIONS: { value: PresenceStatus; label: string }[] = [
@@ -11,29 +11,16 @@ const STATUS_OPTIONS: { value: PresenceStatus; label: string }[] = [
 
 interface StatusPickerProps {
 	identity: IdentityState | null;
-	placement: 'above' | 'below';
 	onSelect: (status: PresenceStatus) => Promise<void>;
 }
 
-export function StatusPicker({ identity, placement, onSelect }: StatusPickerProps) {
+export function StatusPicker({ identity, onSelect }: StatusPickerProps) {
 	const [open, setOpen] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const buttonRef = useRef<HTMLButtonElement>(null);
-	const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
-	const current = identity?.presenceStatus ?? 'online';
-	const currentIndex = Math.max(0, STATUS_OPTIONS.findIndex((option) => option.value === current));
-
-	useEffect(() => {
-		if (open) itemRefs.current[currentIndex]?.focus();
-	}, [open]);
-
-	function close() {
-		setOpen(false);
-		buttonRef.current?.focus();
-	}
+	const current = STATUS_OPTIONS.find((option) => option.value === identity?.presenceStatus) ?? STATUS_OPTIONS[0];
 
 	async function choose(status: PresenceStatus) {
-		close();
 		setFailed(false);
 		try {
 			await onSelect(status);
@@ -42,21 +29,13 @@ export function StatusPicker({ identity, placement, onSelect }: StatusPickerProp
 		}
 	}
 
-	function handleMenuKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
-		if (e.key === 'Escape' || e.key === 'Tab') {
-			e.preventDefault();
-			e.stopPropagation();
-			close();
-			return;
-		}
-		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-		e.preventDefault();
-		const delta = e.key === 'ArrowDown' ? 1 : -1;
-		itemRefs.current[(index + delta + STATUS_OPTIONS.length) % STATUS_OPTIONS.length]?.focus();
-	}
-
 	return (
 		<div className="status-picker">
+			{failed && (
+				<p className="field-error" role="alert" data-testid="status-error">
+					Couldn&apos;t change your status.
+				</p>
+			)}
 			<button
 				ref={buttonRef}
 				type="button"
@@ -64,45 +43,44 @@ export function StatusPicker({ identity, placement, onSelect }: StatusPickerProp
 				data-testid="status-picker"
 				aria-haspopup="menu"
 				aria-expanded={open}
-				aria-label={`Status: ${STATUS_OPTIONS[currentIndex].label}`}
+				aria-label={`Status: ${current.label}`}
 				onClick={() => setOpen((wasOpen) => !wasOpen)}
 			>
-				<span className={`status-dot status-dot-${current}`} />
-				{STATUS_OPTIONS[currentIndex].label}
-				<Icon name="chevron-up-down" size={12} weight={2.2} />
+				<StatusSymbol status={current.value} />
+				{current.label}
+				<Icon name="chevron-up-down" size={11} weight={2.4} />
 			</button>
 			{open && (
-				<>
-					<div className="status-scrim" role="presentation" onClick={close} />
-					<div className={`status-menu status-menu-${placement}`} role="menu" aria-label="Status">
-						{STATUS_OPTIONS.map((option, i) => (
-							<button
-								key={option.value}
-								ref={(node) => {
-									itemRefs.current[i] = node;
-								}}
-								type="button"
-								role="menuitemradio"
-								aria-checked={option.value === current}
-								className="status-menu-item"
-								data-testid={`status-option-${option.value}`}
-								tabIndex={-1}
-								onClick={() => void choose(option.value)}
-								onKeyDown={(e) => handleMenuKeyDown(e, i)}
-							>
-								<span className={`status-dot status-dot-${option.value}`} />
-								<span className="status-menu-label">{option.label}</span>
-								{option.value === current && <Icon name="check" size={13} weight={2.4} />}
-							</button>
-						))}
-					</div>
-				</>
-			)}
-			{failed && (
-				<p className="field-error status-error" role="alert" data-testid="status-error">
-					Couldn&apos;t change your status.
-				</p>
+				<PopupMenu
+					label="Status"
+					entries={STATUS_OPTIONS.map((option) => ({
+						id: `status-option-${option.value}`,
+						label: option.label,
+						icon: <StatusSymbol status={option.value} />,
+						choice: 'radio' as const,
+						checked: option.value === current.value,
+						onSelect: () => void choose(option.value),
+					}))}
+					anchorRef={buttonRef}
+					placement="checked-row-over-anchor"
+					onClose={() => {
+						setOpen(false);
+						buttonRef.current?.focus();
+					}}
+				/>
 			)}
 		</div>
+	);
+}
+
+function StatusSymbol({ status }: { status: PresenceStatus }) {
+	return (
+		<span className={`status-symbol status-symbol-${status}`}>
+			{status === 'online' ? (
+				<Icon name="circle-fill" size={10} />
+			) : (
+				<Icon name={status === 'dnd' ? 'moon' : 'clock'} size={12} />
+			)}
+		</span>
 	);
 }

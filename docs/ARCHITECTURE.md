@@ -183,7 +183,10 @@ the UI spec is in [`apps/windows/docs/ui-spec.md`](../apps/windows/docs/ui-spec.
 ### Processes
 
 - **Main process** — [`main.ts`](../apps/windows/src/main/main.ts) creates the
-  menu, notch, and palette windows, the tray icon
+  menu, notch, and palette windows when they are first needed and frees them again
+  once they have been hidden for a while
+  ([`idle-window-disposer.ts`](../apps/windows/src/main/idle-window-disposer.ts)),
+  so an idle app has no renderer process. It also owns the tray icon
   ([`tray.ts`](../apps/windows/src/main/tray.ts)), the palette hotkey
   ([`palette-hotkey.ts`](../apps/windows/src/main/palette-hotkey.ts)), the update
   service ([`update-service.ts`](../apps/windows/src/main/update-service.ts)),
@@ -195,7 +198,8 @@ the UI spec is in [`apps/windows/docs/ui-spec.md`](../apps/windows/docs/ui-spec.
   in packaged builds, loopback `ws:` in dev). A session seals and opens payloads
   and holds one [`RelayClient`](../apps/windows/src/main/relay-client.ts) (a
   reconnecting WebSocket client enforcing a 64 KiB inbound frame cap and 60 s
-  pong deadline).
+  pong deadline). All channels ping on the same 30 s clock tick, so the computer
+  wakes up once instead of once per channel.
 - **Preload & Window Lockdown** — [`preload.ts`](../apps/windows/src/main/preload.ts)
   exposes a typed allowlist as `window.electronAPI`; renderers never receive
   `ipcRenderer`. [`window-security.ts`](../apps/windows/src/main/window-security.ts)
@@ -223,9 +227,7 @@ the UI spec is in [`apps/windows/docs/ui-spec.md`](../apps/windows/docs/ui-spec.
   `isNotchSender`, `isImagePasteSender`, `isAppWindowSender`, `isPaletteSender`),
   and its payload are listed in
   [`ipc-contract.md`](../apps/windows/docs/ipc-contract.md).
-- `notchWindow` cannot invoke `select-images`, `send-images`,
-  `save-clipboard-image`, `discard-clipboard-image`, or any channel/settings
-  mutation. `open-external-url` validates `http:`/`https:` URLs in the main
+- `notchWindow` cannot invoke any channel/settings mutation. `open-external-url` validates `http:`/`https:` URLs in the main
   process before calling `shell.openExternal`.
 - Raw `messageKey` values and the GitHub access token never cross IPC (see the
   security notes in the IPC contract).
@@ -248,13 +250,12 @@ the UI spec is in [`apps/windows/docs/ui-spec.md`](../apps/windows/docs/ui-spec.
   messages (DND/Away, CLI sends, inline notch replies, or GUI sends when
   `showOwnNotchMessages === false`) append to history without calling `showNotch`.
 - Messages are flagged `silent` while the local user is not Online (Do Not
-  Disturb or Away). A silent incoming message does not open the card; only the
-  small tab with its unread dot appears
+  Disturb or Away). A silent incoming message shows no teaser, only the narrow
+  strip with the countdown ring
   ([`useNotchLifecycle.ts`](../apps/windows/src/renderer/lib/useNotchLifecycle.ts)).
-- Otherwise the card opens for 4–8 s depending on the text length, 6 s with
+- Otherwise a one-line teaser shows for 4–8 s depending on the text length, 6 s with
   images ([`notch-phase.ts`](../apps/windows/src/renderer/lib/notch-phase.ts)),
-  then shrinks to the tab, which shows the time left and `.notch-unread-dot`
-  until the message was hovered or answered.
+  then shrinks to the strip. Hovering opens the full card.
 - History is kept in renderer memory by
   [`useNotchLifecycle.ts`](../apps/windows/src/renderer/lib/useNotchLifecycle.ts).
   Entries older than 60 s (`NOTCH_HISTORY_MS`, measured from `receivedAt`) are
@@ -271,6 +272,10 @@ the UI spec is in [`apps/windows/docs/ui-spec.md`](../apps/windows/docs/ui-spec.
   `fetch-full-image` + [`full-image-cache.ts`](../apps/windows/src/renderer/lib/full-image-cache.ts)
   cache `{ data, mime }` for both hover Quick-Look (`ImagePreviewOverlay`) and
   click lightbox, supporting animated `image/gif` playback.
+- Link previews: when the card opens, the main process loads title and picture of the
+  first link from the linked site itself
+  ([`link-preview.ts`](../apps/windows/src/main/link-preview.ts)), like the macOS
+  `LinkPreviewFetcher`. The relay is not involved.
 - Copying text or images goes through the main process
   ([`notch-clipboard.ts`](../apps/windows/src/main/notch-clipboard.ts)), because
   Chromium rejects clipboard access from a window without focus.

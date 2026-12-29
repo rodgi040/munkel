@@ -9,7 +9,7 @@ function makeMessage(overrides: Partial<NotchMessage> = {}): NotchMessage {
 		text: 'hello',
 		isDirect: false,
 		group: 'blue-table-42',
-		groupColor: '#3b82f6',
+		groupColor: '#0a84ff',
 		receivedAt: '2026-01-01T00:00:00.000Z',
 		...overrides,
 	};

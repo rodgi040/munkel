@@ -6,7 +6,7 @@ export interface MenuDisplay {
 	workArea: Rectangle;
 }
 
-export const MENU_WINDOW_WIDTH = 360;
+export const MENU_WINDOW_WIDTH = 480;
 export const MENU_WINDOW_HEIGHT = 760;
 
 export function getMenuAnchor({ bounds, workArea }: MenuDisplay): MenuAnchor {

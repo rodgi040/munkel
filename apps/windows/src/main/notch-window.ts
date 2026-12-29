@@ -39,7 +39,7 @@ type ScreenDeps = Pick<NotchWindowDeps, 'screen'>;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export const NOTCH_WINDOW_WIDTH = 420;
+export const NOTCH_WINDOW_WIDTH = 360;
 export const NOTCH_WINDOW_HEIGHT = 540;
 const NOTCH_HIDE_DELAY_MS = 250;
 
@@ -179,6 +179,7 @@ export function showNotch(win: BrowserWindow | null): void {
 	if (!win || win.isDestroyed?.()) return;
 	clearPendingHide();
 	win.showInactive();
+	syncNotchMouseInteractiveState(win);
 }
 
 export function requestNotchHide(win: BrowserWindow | null): void {
@@ -190,7 +191,9 @@ export function requestNotchHide(win: BrowserWindow | null): void {
 	clearPendingHide();
 	pendingHide = setTimeout(() => {
 		pendingHide = null;
-		if (!win.isDestroyed?.()) win.hide();
+		if (win.isDestroyed?.()) return;
+		win.hide();
+		syncNotchMouseInteractiveState(win);
 	}, NOTCH_HIDE_DELAY_MS);
 }
 

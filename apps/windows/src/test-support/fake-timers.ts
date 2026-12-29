@@ -37,6 +37,10 @@ export class FakeTimers {
 		this.now = targetNow;
 	}
 
+	pendingCount(): number {
+		return this.timers.size;
+	}
+
 	private add(fn: () => void, delay: number, repeat: boolean): number {
 		const id = this.nextId++;
 		this.timers.set(id, { fn, time: this.now + delay, delay, repeat });

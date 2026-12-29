@@ -13,7 +13,7 @@ const palettes: [string, string][] = [
 	['#57d6dc', '#2980b8'],
 ];
 
-function getAvatarPalette(name: string): [string, string] {
+export function getAvatarPalette(name: string): [string, string] {
 	let hash = 0xcbf29ce484222325n;
 	for (const byte of new TextEncoder().encode(name)) {
 		hash ^= BigInt(byte);
@@ -46,11 +46,11 @@ interface AvatarProps {
 function statusColor(status: PresenceStatus): string {
 	switch (status) {
 		case 'online':
-			return '#34c759';
+			return 'var(--munkel-green)';
 		case 'dnd':
-			return '#ff9f0a';
+			return 'var(--munkel-orange)';
 		case 'away':
-			return '#ff453a';
+			return 'var(--munkel-red)';
 	}
 }
 
@@ -65,7 +65,7 @@ export function Avatar({
 	pulseDurationMs = AVATAR_PULSE_DURATION_MS,
 }: AvatarProps) {
 	const [from, to] = getAvatarPalette(name);
-	const dotSize = Math.max(7, Math.round(size * 0.34));
+	const dotSize = Math.max(7, size * 0.34);
 	const [urlFailed, setUrlFailed] = useState(false);
 	const [base64Failed, setBase64Failed] = useState(false);
 	const [pulsing, setPulsing] = useState(pulse);
@@ -98,7 +98,7 @@ export function Avatar({
 				width: size,
 				height: size,
 				fontSize: size * 0.38,
-				background: isEveryone ? 'rgba(255,255,255,0.12)' : `linear-gradient(135deg, ${from}, ${to})`,
+				background: isEveryone ? 'var(--munkel-control)' : `linear-gradient(135deg, ${from}, ${to})`,
 				position: 'relative',
 			}}
 		>
@@ -130,7 +130,7 @@ export function Avatar({
 						width: dotSize,
 						height: dotSize,
 						background: statusColor(status),
-						borderWidth: Math.max(1.5, dotSize * 0.2),
+						borderWidth: dotSize * 0.2,
 					}}
 				/>
 			)}

@@ -16,7 +16,7 @@ export interface UseFullImagesReturn {
 	retry: (group: string, image: IncomingImage) => void;
 }
 
-export function useFullImages(history: NotchHistoryEntry[]): UseFullImagesReturn {
+export function useFullImages(history: NotchHistoryEntry[], visible: boolean): UseFullImagesReturn {
 	const [fullImages, setFullImages] = useState<FullImages>(new Map());
 	const requested = useRef(new Set<string>());
 	const mounted = useRef(true);
@@ -61,12 +61,16 @@ export function useFullImages(history: NotchHistoryEntry[]): UseFullImagesReturn
 			const kept = [...current].filter(([id]) => liveIds.has(id));
 			return kept.length === current.size ? current : new Map(kept);
 		});
+	}, [history]);
+
+	useEffect(() => {
+		if (!visible) return;
 		for (const entry of history) {
 			for (const image of entry.images ?? []) {
 				if (!requested.current.has(image.id)) load(entry.group, image);
 			}
 		}
-	}, [history, load]);
+	}, [history, visible, load]);
 
 	const retry = useCallback(
 		(group: string, image: IncomingImage) => {

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { MAX_MESSAGE_CHARS } from '@munkel/shared-wire/message-limits';
-import { MAX_IMAGES_PER_MESSAGE } from '@munkel/shared-wire/wire-constants';
 import { AttachmentStrip } from '../AttachmentStrip';
 import { Icon } from '../Icon';
 import { RecipientChips } from './RecipientChips';
@@ -65,7 +64,7 @@ export function ChannelCard({ circle, selfMemberId, composer, onLeave }: Channel
 					data-testid="leave-circle-button"
 					onClick={onLeave}
 				>
-					<Icon name="leave" size={15} />
+					<Icon name="leave" size={14} />
 				</button>
 			</div>
 
@@ -96,17 +95,7 @@ export function ChannelCard({ circle, selfMemberId, composer, onLeave }: Channel
 				/>
 				<button
 					type="button"
-					className="icon-button"
-					data-testid="attach-images-button"
-					aria-label="Attach images"
-					disabled={imagePaths.length >= MAX_IMAGES_PER_MESSAGE}
-					onClick={() => void composer.attachImages()}
-				>
-					<Icon name="paperclip" size={16} />
-				</button>
-				<button
-					type="button"
-					className="control-button send-button"
+					className="control-button icon-control"
 					data-testid="send-button"
 					aria-label={justSent ? 'Sent' : `Send to ${targetName}`}
 					disabled={!canSend && !justSent}
@@ -114,7 +103,7 @@ export function ChannelCard({ circle, selfMemberId, composer, onLeave }: Channel
 						if (canSend) void composer.send();
 					}}
 				>
-					<Icon name={justSent ? 'check' : 'send'} size={15} weight={justSent ? 2.4 : undefined} />
+					<Icon name={justSent ? 'check' : 'send'} size={14} weight={justSent ? 2.6 : undefined} />
 				</button>
 			</div>
 

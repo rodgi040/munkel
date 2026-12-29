@@ -112,7 +112,7 @@ export function RecipientChips({ members, recipient, cardRef, onRecipientChange,
 								/>
 							) : (
 								<span className="recipient-chip-globe">
-									<Icon name="globe" size={15} weight={1.7} />
+									<Icon name="globe" size={15} weight={1.5} />
 								</span>
 							)}
 						</button>

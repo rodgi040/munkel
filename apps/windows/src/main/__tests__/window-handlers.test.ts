@@ -80,6 +80,10 @@ function createHarness(options: { isDev?: boolean; nullWindows?: boolean; openEx
 			if (options.openExternalError) throw new Error('open failed');
 			openedUrls.push(url);
 		},
+		fetchLinkPreview: async (url) => {
+			bump(IPC_CHANNELS.FETCH_LINK_PREVIEW);
+			return { url, title: 'Munkel' };
+		},
 		startGitHubLogin: () => bump(IPC_CHANNELS.START_GITHUB_LOGIN),
 		cancelGitHubLogin: () => bump(IPC_CHANNELS.CANCEL_GITHUB_LOGIN),
 		checkForUpdates: () => {
@@ -229,6 +233,13 @@ const CHANNEL_MATRIX: ChannelCase[] = [
 		allowedRoles: ['menu', 'notch'],
 		expectedAllowedResult: true,
 		expectedRejectedResult: false,
+	},
+	{
+		channel: IPC_CHANNELS.FETCH_LINK_PREVIEW,
+		args: ['https://munkel.app/'],
+		allowedRoles: ['notch'],
+		expectedAllowedResult: { url: 'https://munkel.app/', title: 'Munkel' },
+		expectedRejectedResult: null,
 	},
 	{ channel: IPC_CHANNELS.NOTCH_SET_PREVIEW_MODE, args: ['lightbox'], allowedRoles: ['notch'] },
 	{ channel: IPC_CHANNELS.START_GITHUB_LOGIN, args: [], allowedRoles: ['menu'] },
@@ -399,9 +410,9 @@ describe('parseSafeExternalUrl', () => {
 describe('window-handlers sender matrix', () => {
 	const roles: SenderRole[] = ['menu', 'palette', 'notch', 'foreign', 'null'];
 
-	it('registers all 36 window-scoped IPC channels', () => {
+	it('registers all 37 window-scoped IPC channels', () => {
 		const h = createHarness();
-		expect(h.handlers.size).toBe(36);
+		expect(h.handlers.size).toBe(37);
 	});
 
 	it.each(CHANNEL_MATRIX)(

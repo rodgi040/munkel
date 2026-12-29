@@ -6,6 +6,7 @@ import MenuWindow, { CODE_COPY_FEEDBACK_MS } from '../MenuWindow';
 import type { MenuAnchor, StateUpdate, UpdateState } from '../../../shared/types';
 import { FakeTimers } from '../../../test-support/fake-timers';
 import { SENT_FEEDBACK_MS } from '../menu/useChannelComposers';
+import { UP_TO_DATE_NOTICE_MS } from '../menu/useUpdateCheck';
 
 type TestNode = ReturnType<typeof create>['root'];
 
@@ -150,6 +151,40 @@ function pressKey(key: string) {
 	for (const listener of [...keydownListeners]) listener({ key });
 }
 
+type MenuRoot = ReturnType<typeof create>;
+
+async function openSettings(root: MenuRoot) {
+	if (root.root.findAllByProps({ 'data-testid': 'settings-menu' }).length > 0) return;
+	await act(async () => {
+		root.root.findByProps({ 'data-testid': 'settings-button' }).props.onClick();
+		await Promise.resolve();
+	});
+}
+
+async function settingsRow(root: MenuRoot, testId: string) {
+	await openSettings(root);
+	return root.root.findByProps({ 'data-testid': testId });
+}
+
+async function chooseSetting(root: MenuRoot, testId: string) {
+	const row = await settingsRow(root, testId);
+	await act(async () => {
+		row.props.onClick();
+		await Promise.resolve();
+	});
+}
+
+async function pasteImage(root: MenuRoot) {
+	await act(async () => {
+		root.root.findByProps({ 'data-testid': 'message-input' }).props.onPaste({
+			clipboardData: { types: ['image/png', 'Files'], getData: () => '' },
+			preventDefault: () => {},
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+}
+
 const mountedRoots = new Set<ReturnType<typeof create>>();
 
 function mountTree(element: React.ReactElement) {
@@ -286,7 +321,7 @@ describe('MenuWindow circle leave confirmation', () => {
 			root.root.findByProps({ 'data-testid': 'settings-button' }).props.onClick();
 		});
 		await act(async () => pressKey('Escape'));
-		expect(root.root.findAllByProps({ 'data-testid': 'settings-back-button' })).toHaveLength(0);
+		expect(root.root.findAllByProps({ 'data-testid': 'settings-menu' })).toHaveLength(0);
 		expect(hideSpy).not.toHaveBeenCalled();
 		await act(async () => pressKey('Escape'));
 		expect(hideSpy).toHaveBeenCalledTimes(1);
@@ -303,24 +338,24 @@ describe('MenuWindow circle leave confirmation', () => {
 		expect(hideSpy).not.toHaveBeenCalled();
 	});
 
-	it('drops pictures picked for a channel that was left while the file dialog was open', async () => {
-		let pick: ((paths: string[]) => void) | undefined;
-		electronApi.selectImages = () => new Promise((resolve) => (pick = resolve));
+	it('drops a pasted picture whose channel was left while the clipboard was being read', async () => {
+		let save: ((path: string) => void) | undefined;
+		electronApi.saveClipboardImage = () => new Promise((resolve) => (save = resolve));
+		const discardSpy = spyOn(electronApi, 'discardClipboardImage');
 		const joined = makeState([
 			{ code: 'blue-table-42', groupId: 'group-1', isConnected: true, members: [], relayUrl: 'wss://relay.example' },
 		]);
 		const root = await renderMenu();
-		await act(async () => {
-			root.root.findByProps({ 'data-testid': 'attach-images-button' }).props.onClick();
-		});
+		await pasteImage(root);
 		await act(async () => electronApi.simulateStateUpdate(makeState([])));
 		await act(async () => {
-			pick?.(['C:\\temp\\late.png']);
+			save?.('C:\\temp\\late.png');
 			await Promise.resolve();
 			await Promise.resolve();
 		});
 		await act(async () => electronApi.simulateStateUpdate(joined));
 		expect(root.root.findAllByProps({ className: 'image-attachment-chip' })).toHaveLength(0);
+		expect(discardSpy).toHaveBeenCalledWith('C:\\temp\\late.png');
 	});
 
 	it('clicking the backdrop closes the dialog without calling leaveCircle', async () => {
@@ -470,7 +505,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 		delete (globalThis as unknown as { window?: unknown }).window;
 	});
 
-	async function renderMenuWithSettingsOpen() {
+	async function renderMenuWithNameField() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
 			root = mountTree(
@@ -482,17 +517,14 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 			await Promise.resolve();
 		});
 
-		const settingsButton = root!.root.findByProps({ 'data-testid': 'settings-button' });
-		await act(async () => {
-			settingsButton.props.onClick({ stopPropagation: () => {} });
-		});
+		await chooseSetting(root!, 'change-name-button');
 
 		return root!;
 	}
 
 	it('pressing Enter in the display-name field commits the new name exactly once', async () => {
 		const updateProfileSpy = spyOn(electronApi, 'updateProfile');
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
 
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
@@ -501,30 +533,24 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 		});
 
 		let prevented = false;
-		let blurred = false;
 		await act(async () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {
 					prevented = true;
 				},
-				currentTarget: {
-					blur: () => {
-						blurred = true;
-					},
-				},
+				stopPropagation: () => {},
 			});
 		});
 
 		expect(prevented).toBe(true);
-		expect(blurred).toBe(true);
 		expect(updateProfileSpy).toHaveBeenCalledTimes(1);
 		expect(updateProfileSpy).toHaveBeenCalledWith('New Name', undefined);
 	});
 
 	it('a blur that follows the Enter commit does not re-submit the same name', async () => {
 		const updateProfileSpy = spyOn(electronApi, 'updateProfile');
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
 
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
@@ -536,14 +562,14 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 		});
 
-		// Blur fires as a natural consequence of the Enter-triggered blur() call
-		// (or of clicking elsewhere afterward); it must not double-submit.
+		expect(root.root.findAllByProps({ 'data-testid': 'display-name-input' })).toHaveLength(0);
+		await chooseSetting(root, 'change-name-button');
 		await act(async () => {
-			input.props.onBlur();
+			root.root.findByProps({ 'data-testid': 'display-name-input' }).props.onBlur();
 		});
 
 		expect(updateProfileSpy).toHaveBeenCalledTimes(1);
@@ -552,7 +578,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 
 	it('does not call updateProfile when Enter is pressed without changing the name', async () => {
 		const updateProfileSpy = spyOn(electronApi, 'updateProfile');
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
 
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
@@ -560,7 +586,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 		});
 
@@ -569,7 +595,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 
 	it('does not call updateProfile when Enter is pressed with a whitespace-only name', async () => {
 		const updateProfileSpy = spyOn(electronApi, 'updateProfile');
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
 
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
@@ -578,32 +604,42 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 		});
 
 		let prevented = false;
-		let blurred = false;
 		await act(async () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {
 					prevented = true;
 				},
-				currentTarget: {
-					blur: () => {
-						blurred = true;
-					},
-				},
+				stopPropagation: () => {},
 			});
 		});
 
-		// The keydown handler still prevents default and blurs (matching
-		// macOS Enter behavior) even though the trimmed name is empty and
-		// therefore never reaches updateProfile.
 		expect(prevented).toBe(true);
-		expect(blurred).toBe(true);
+		expect(root.root.findAllByProps({ 'data-testid': 'display-name-input' })).toHaveLength(0);
 		expect(updateProfileSpy).toHaveBeenCalledTimes(0);
 	});
 
-	it('ignores non-Enter keys in the display-name field', async () => {
+	it('Escape drops the typed name and closes only the field', async () => {
 		const updateProfileSpy = spyOn(electronApi, 'updateProfile');
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
+		const input = () => root.root.findByProps({ 'data-testid': 'display-name-input' });
+		await act(async () => {
+			input().props.onChange({ target: { value: 'Half a na' } });
+		});
+		let stopped = false;
+		await act(async () => {
+			input().props.onKeyDown({ key: 'Escape', preventDefault: () => {}, stopPropagation: () => (stopped = true) });
+		});
+		expect(stopped).toBe(true);
+		expect(root.root.findAllByProps({ 'data-testid': 'display-name-input' })).toHaveLength(0);
+		await chooseSetting(root, 'change-name-button');
+		expect(input().props.value).toBe('Test User');
+		expect(updateProfileSpy).not.toHaveBeenCalled();
+	});
+
+	it('ignores other keys in the display-name field', async () => {
+		const updateProfileSpy = spyOn(electronApi, 'updateProfile');
+		const root = await renderMenuWithNameField();
 
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
@@ -618,7 +654,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 				preventDefault: () => {
 					prevented = true;
 				},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 		});
 
@@ -638,7 +674,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 			rejectNext ? Promise.reject(new Error('relay offline')) : Promise.resolve();
 		electronApi.updateProfile = failingUpdateProfile;
 		const updateProfileSpy = spyOn(electronApi, 'updateProfile');
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
 
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
@@ -651,7 +687,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 			await Promise.resolve().catch(() => {});
 		});
@@ -665,7 +701,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 		});
 
@@ -693,7 +729,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 				resolveB = resolve;
 			});
 		};
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
 		// Submit A ("Name A") via Enter, then submit B ("Name B") via Enter
@@ -705,7 +741,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 		});
 		await act(async () => {
@@ -715,7 +751,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 		});
 
@@ -736,14 +772,16 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 		// Retyping "Name A" and pressing Enter again must be treated as a real
 		// change (i.e. lastSavedNameRef points at "Name B", not "Name A"),
 		// proving the late A-resolve never overwrote it.
+		await chooseSetting(root, 'change-name-button');
+		const reopened = root.root.findByProps({ 'data-testid': 'display-name-input' });
 		await act(async () => {
-			input.props.onChange({ target: { value: 'Name A' } });
+			reopened.props.onChange({ target: { value: 'Name A' } });
 		});
 		await act(async () => {
-			input.props.onKeyDown({
+			root.root.findByProps({ 'data-testid': 'display-name-input' }).props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 		});
 
@@ -767,7 +805,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 				resolveSave = resolve;
 			});
 		};
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
 		await act(async () => {
@@ -781,21 +819,22 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => input.props.onBlur() },
+				stopPropagation: () => {},
 			});
 		});
 
 		expect(calls).toEqual(['New Name']);
 
-		// After the save resolves, a further blur is still a no-op because the
-		// name is now recorded as successfully saved.
+		await act(async () => {
+			input.props.onBlur();
+		});
+		expect(calls).toEqual(['New Name']);
+
 		await act(async () => {
 			resolveSave?.();
 			await Promise.resolve();
 		});
-		await act(async () => {
-			input.props.onBlur();
-		});
+		expect(root.root.findAllByProps({ 'data-testid': 'display-name-input' })).toHaveLength(0);
 
 		expect(calls).toEqual(['New Name']);
 	});
@@ -812,7 +851,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 				rejectSave = reject;
 			});
 		};
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
 		await act(async () => {
@@ -822,7 +861,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => input.props.onBlur() },
+				stopPropagation: () => {},
 			});
 		});
 		expect(calls).toEqual(['New Name']);
@@ -837,7 +876,7 @@ describe('MenuWindow settings display-name Enter save (P1.2)', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => input.props.onBlur() },
+				stopPropagation: () => {},
 			});
 		});
 
@@ -867,7 +906,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 		delete (globalThis as unknown as { window?: unknown }).window;
 	});
 
-	async function renderMenuWithSettingsOpen() {
+	async function renderMenuWithNameField() {
 		let root: ReturnType<typeof create>;
 		await act(async () => {
 			root = mountTree(
@@ -879,10 +918,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 			await Promise.resolve();
 		});
 
-		const settingsButton = root!.root.findByProps({ 'data-testid': 'settings-button' });
-		await act(async () => {
-			settingsButton.props.onClick({ stopPropagation: () => {} });
-		});
+		await chooseSetting(root!, 'change-name-button');
 
 		return root!;
 	}
@@ -891,7 +927,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 		let reject = true;
 		electronApi.updateProfile = (_name: string) =>
 			reject ? Promise.reject(new Error('relay offline')) : Promise.resolve();
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
 		await act(async () => {
@@ -904,7 +940,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 			await Promise.resolve().catch(() => {});
 		});
@@ -923,7 +959,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 			await Promise.resolve();
 		});
@@ -949,7 +985,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 				resolveB = resolve;
 			});
 		};
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
 		// Submit A, then B while A is still pending.
@@ -960,7 +996,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 		});
 		await act(async () => {
@@ -970,7 +1006,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 		});
 		expect(calls).toEqual(['Name A', 'Name B']);
@@ -994,7 +1030,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 	// (cleanup effect clears it on unmount).
 	it('unmounting while the error-hint timer is pending does not throw or update state', async () => {
 		electronApi.updateProfile = (_name: string) => Promise.reject(new Error('relay offline'));
-		const root = await renderMenuWithSettingsOpen();
+		const root = await renderMenuWithNameField();
 		const input = root.root.findByProps({ 'data-testid': 'display-name-input' });
 
 		await act(async () => {
@@ -1004,7 +1040,7 @@ describe('MenuWindow settings display-name save error feedback', () => {
 			input.props.onKeyDown({
 				key: 'Enter',
 				preventDefault: () => {},
-				currentTarget: { blur: () => {} },
+				stopPropagation: () => {},
 			});
 			await Promise.resolve().catch(() => {});
 		});
@@ -1063,14 +1099,14 @@ describe('MenuWindow launch-at-login toggle (P2.1)', () => {
 
 	it('defaults to unchecked when no launch-at-login preference is persisted', async () => {
 		const root = await renderMenuWithSettingsOpen();
-		const checkbox = root.root.findByProps({ 'data-testid': 'launch-at-login-checkbox' });
+		const checkbox = await settingsRow(root, 'launch-at-login-checkbox');
 		expect(checkbox.props['aria-checked']).toBe(false);
 	});
 
 	it('reflects a persisted true preference fetched on mount', async () => {
 		electronApi.getLaunchAtLogin = () => Promise.resolve(true);
 		const root = await renderMenuWithSettingsOpen();
-		const checkbox = root.root.findByProps({ 'data-testid': 'launch-at-login-checkbox' });
+		const checkbox = await settingsRow(root, 'launch-at-login-checkbox');
 		expect(checkbox.props['aria-checked']).toBe(true);
 	});
 
@@ -1078,14 +1114,11 @@ describe('MenuWindow launch-at-login toggle (P2.1)', () => {
 		const setSpy = spyOn(electronApi, 'setLaunchAtLogin');
 		const root = await renderMenuWithSettingsOpen();
 
-		await act(async () => {
-			root.root.findByProps({ 'data-testid': 'launch-at-login-checkbox' }).props.onClick();
-			await Promise.resolve();
-		});
+		await chooseSetting(root, 'launch-at-login-checkbox');
 
 		expect(setSpy).toHaveBeenCalledTimes(1);
 		expect(setSpy).toHaveBeenCalledWith(true);
-		const checkbox = root.root.findByProps({ 'data-testid': 'launch-at-login-checkbox' });
+		const checkbox = await settingsRow(root, 'launch-at-login-checkbox');
 		expect(checkbox.props['aria-checked']).toBe(true);
 	});
 
@@ -1094,10 +1127,7 @@ describe('MenuWindow launch-at-login toggle (P2.1)', () => {
 		const setSpy = spyOn(electronApi, 'setLaunchAtLogin');
 		const root = await renderMenuWithSettingsOpen();
 
-		await act(async () => {
-			root.root.findByProps({ 'data-testid': 'launch-at-login-checkbox' }).props.onClick();
-			await Promise.resolve();
-		});
+		await chooseSetting(root, 'launch-at-login-checkbox');
 
 		expect(setSpy).toHaveBeenCalledWith(false);
 	});
@@ -1106,13 +1136,9 @@ describe('MenuWindow launch-at-login toggle (P2.1)', () => {
 		electronApi.setLaunchAtLogin = (_enabled: boolean) => Promise.resolve(false);
 		const root = await renderMenuWithSettingsOpen();
 
-		await act(async () => {
-			root.root.findByProps({ 'data-testid': 'launch-at-login-checkbox' }).props.onClick();
-			await Promise.resolve();
-			await Promise.resolve();
-		});
+		await chooseSetting(root, 'launch-at-login-checkbox');
 
-		const checkbox = root.root.findByProps({ 'data-testid': 'launch-at-login-checkbox' });
+		const checkbox = await settingsRow(root, 'launch-at-login-checkbox');
 		expect(checkbox.props['aria-checked']).toBe(false);
 	});
 
@@ -1130,16 +1156,11 @@ describe('MenuWindow launch-at-login toggle (P2.1)', () => {
 			});
 		};
 		const root = await renderMenuWithSettingsOpen();
-		const checkbox = () => root.root.findByProps({ 'data-testid': 'launch-at-login-checkbox' });
 
 		// Two clicks in the same interaction burst; the first promise is
 		// still pending when the second click lands.
-		await act(async () => {
-			checkbox().props.onClick();
-		});
-		await act(async () => {
-			checkbox().props.onClick();
-		});
+		await chooseSetting(root, 'launch-at-login-checkbox');
+		await chooseSetting(root, 'launch-at-login-checkbox');
 
 		expect(calls).toEqual([true]);
 
@@ -1148,9 +1169,7 @@ describe('MenuWindow launch-at-login toggle (P2.1)', () => {
 			resolveFirst?.(true);
 			await Promise.resolve();
 		});
-		await act(async () => {
-			checkbox().props.onClick();
-		});
+		await chooseSetting(root, 'launch-at-login-checkbox');
 
 		expect(calls).toEqual([true, false]);
 	});
@@ -1241,14 +1260,12 @@ describe('MenuWindow M3 parity and hardening', () => {
 		);
 	});
 
-	it('hides the custom relay behind a disclosure and passes it on when joining', async () => {
+	it('shows the custom relay field from the settings menu and passes it on when joining', async () => {
 		const joinSpy = spyOn(electronApi, 'joinCircle');
 		const menu = await renderMenu();
 		expect(menu.root.findAllByProps({ 'data-testid': 'relay-url-input' })).toHaveLength(0);
 
-		await act(async () => {
-			menu.root.findByProps({ 'data-testid': 'custom-relay-toggle' }).props.onClick();
-		});
+		await chooseSetting(menu, 'custom-relay-button');
 		await act(async () => {
 			menu.root.findByProps({ 'data-testid': 'relay-url-input' }).props.onChange({ target: { value: 'wss://my.relay' } });
 			menu.root.findByProps({ 'data-testid': 'join-code-input' }).props.onChange({ target: { value: 'my-room' } });
@@ -1258,6 +1275,26 @@ describe('MenuWindow M3 parity and hardening', () => {
 			await Promise.resolve();
 		});
 		expect(joinSpy).toHaveBeenCalledWith('my-room', 'wss://my.relay');
+		expect(menu.root.findAllByProps({ 'data-testid': 'relay-url-input' })).toHaveLength(0);
+	});
+
+	it('forgets a typed relay when the field is hidden again', async () => {
+		const joinSpy = spyOn(electronApi, 'joinCircle');
+		const menu = await renderMenu();
+		await chooseSetting(menu, 'custom-relay-button');
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'relay-url-input' }).props.onChange({ target: { value: 'wss://my.relay' } });
+		});
+		expect((await settingsRow(menu, 'custom-relay-button')).props['aria-checked']).toBe(true);
+		await chooseSetting(menu, 'custom-relay-button');
+		await act(async () => {
+			menu.root.findByProps({ 'data-testid': 'join-code-input' }).props.onChange({ target: { value: 'my-room' } });
+		});
+		await act(async () => {
+			menu.root.findByProps({ className: 'join-area' }).props.onSubmit({ preventDefault: () => {} });
+			await Promise.resolve();
+		});
+		expect(joinSpy).toHaveBeenCalledWith('my-room', undefined);
 	});
 
 	it('closes the menu on a click in the empty rest of the window, but not on the panel', async () => {
@@ -1279,12 +1316,12 @@ describe('MenuWindow M3 parity and hardening', () => {
 		await act(async () => {
 			menu.root.findByProps({ 'data-testid': 'settings-button' }).props.onClick();
 		});
-		expect(menu.root.findAllByProps({ 'data-testid': 'settings-view' })).toHaveLength(1);
+		expect(menu.root.findAllByProps({ 'data-testid': 'settings-menu' })).toHaveLength(1);
 
 		await act(async () => {
 			electronApi.simulateMenuShow({ vertical: 'top', horizontal: 'left' });
 		});
-		expect(menu.root.findAllByProps({ 'data-testid': 'settings-view' })).toHaveLength(0);
+		expect(menu.root.findAllByProps({ 'data-testid': 'settings-menu' })).toHaveLength(0);
 		expect(menu.root.findByProps({ 'data-testid': 'menu-stage' }).props.className).toBe(
 			'menu-stage menu-stage-top menu-stage-left',
 		);
@@ -1298,6 +1335,8 @@ describe('MenuWindow M3 parity and hardening', () => {
 			menu.root.findByProps({ 'data-testid': 'settings-button' }).props.onClick();
 			await Promise.resolve();
 		});
+		await chooseSetting(menu, 'preferred-display-button');
+		expect(menu.root.findAllByProps({ 'data-testid': 'preferred-display-1' })).toHaveLength(1);
 		expect(menu.root.findAllByProps({ 'data-testid': 'preferred-display-2' })).toHaveLength(0);
 
 		displays = [...displays, { id: 2, label: 'DELL', isPrimary: false }];
@@ -1398,11 +1437,7 @@ describe('MenuWindow M3 parity and hardening', () => {
 
 	it('L1: protects focused displayName input from external state updates and syncs when unfocused', async () => {
 		const menu = await renderMenu();
-		await act(async () => {
-			menu.root.findByProps({ 'data-testid': 'settings-button' }).props.onClick({ stopPropagation: () => {} });
-			await Promise.resolve();
-			await Promise.resolve();
-		});
+		await chooseSetting(menu, 'change-name-button');
 
 		const input = () => menu.root.findByProps({ 'data-testid': 'display-name-input' });
 		await act(async () => {
@@ -1427,6 +1462,7 @@ describe('MenuWindow M3 parity and hardening', () => {
 				circles: [],
 			});
 		});
+		await chooseSetting(menu, 'change-name-button');
 		expect(input().props.value).toBe('Synced Name');
 	});
 
@@ -1440,7 +1476,7 @@ describe('MenuWindow M3 parity and hardening', () => {
 		expect(joinInput.props.value).toMatch(/^[a-z]+-[a-z]+-[a-z]+-[a-z]+-[1-9][0-9]$/);
 	});
 
-	it('renders Preferred display options, updates preferred display, and triggers About Munkel', async () => {
+	it('lists the displays in a submenu, updates the preferred one, and triggers About Munkel', async () => {
 		electronApi.getDisplays = () =>
 			Promise.resolve([
 				{ id: 1, label: 'Display 1 (Primary)', isPrimary: true },
@@ -1450,25 +1486,99 @@ describe('MenuWindow M3 parity and hardening', () => {
 		const showAboutSpy = spyOn(electronApi, 'showAbout');
 		const menu = await renderMenu();
 
-		await act(async () => {
-			menu.root.findByProps({ 'data-testid': 'settings-button' }).props.onClick({ stopPropagation: () => {} });
-			await Promise.resolve();
-			await Promise.resolve();
-		});
-
+		await chooseSetting(menu, 'preferred-display-button');
 		expect(menu.root.findByProps({ 'data-testid': 'preferred-display-auto' }).props['aria-checked']).toBe(true);
-		const displayTwo = menu.root.findByProps({ 'data-testid': 'preferred-display-2' });
-		await act(async () => {
-			displayTwo.props.onClick();
-			await Promise.resolve();
-		});
+		await chooseSetting(menu, 'preferred-display-2');
 		expect(setPreferredSpy).toHaveBeenCalledWith(2);
+		expect(menu.root.findAllByProps({ role: 'menu' })).toHaveLength(0);
+
+		await chooseSetting(menu, 'preferred-display-button');
 		expect(menu.root.findByProps({ 'data-testid': 'preferred-display-2' }).props['aria-checked']).toBe(true);
 
-		await act(async () => {
-			menu.root.findByProps({ 'data-testid': 'about-munkel-button' }).props.onClick();
-		});
+		await chooseSetting(menu, 'about-munkel-button');
 		expect(showAboutSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it('drives the settings menu with the keyboard', async () => {
+		electronApi.getDisplays = () => Promise.resolve([{ id: 7, label: 'DELL', isPrimary: true }]);
+		const setPreferredSpy = spyOn(electronApi, 'setPreferredDisplay');
+		const hideSpy = spyOn(electronApi, 'hideWindow');
+		const menu = await renderMenu();
+		await openSettings(menu);
+		const menus = () => menu.root.findAllByProps({ role: 'menu' });
+		const press = async (key: string) => {
+			let handled = false;
+			await act(async () => {
+				menus()[menus().length - 1].props.onKeyDown({
+					key,
+					preventDefault: () => {},
+					stopPropagation: () => {
+						handled = true;
+					},
+				});
+				await Promise.resolve();
+			});
+			return handled;
+		};
+		const highlighted = () =>
+			menu.root.findAllByProps({ className: 'popup-row active' }).map((row) => row.props['data-testid']);
+
+		expect(highlighted()).toEqual([]);
+		await press('ArrowDown');
+		expect(highlighted()).toEqual(['about-munkel-button']);
+		await press('ArrowUp');
+		expect(highlighted()).toEqual(['quit-button']);
+
+		await press('Home');
+		for (let i = 0; i < 5; i += 1) await press('ArrowDown');
+		expect(highlighted()).toEqual(['preferred-display-button']);
+		await press('ArrowRight');
+		expect(highlighted()).toEqual(['preferred-display-button', 'preferred-display-auto']);
+		await press('ArrowLeft');
+		expect(highlighted()).toEqual(['preferred-display-button']);
+		await press('Enter');
+		await press('ArrowDown');
+		await press('Enter');
+		expect(setPreferredSpy).toHaveBeenCalledWith(7);
+		expect(menus()).toHaveLength(0);
+
+		await openSettings(menu);
+		expect(await press('Escape')).toBe(true);
+		expect(menus()).toHaveLength(0);
+		expect(hideSpy).not.toHaveBeenCalled();
+	});
+
+	it('opens the display submenu on hover and closes it when another row is hovered', async () => {
+		const menu = await renderMenu();
+		const hover = async (testId: string) => {
+			const row = await settingsRow(menu, testId);
+			await act(async () => row.props.onMouseEnter());
+		};
+		await hover('preferred-display-button');
+		expect(menu.root.findAllByProps({ role: 'menu' })).toHaveLength(2);
+		await hover('quit-button');
+		expect(menu.root.findAllByProps({ role: 'menu' })).toHaveLength(1);
+	});
+
+	it('offers signing out only to a signed-in user', async () => {
+		const logoutSpy = spyOn(electronApi, 'githubLogout');
+		const menu = await renderMenu();
+		await openSettings(menu);
+		expect(menu.root.findAllByProps({ 'data-testid': 'sign-out-button' })).toHaveLength(0);
+		await act(async () => {
+			electronApi.simulateStateUpdate({
+				identity: {
+					memberId: 'test-member',
+					displayName: 'Test User',
+					githubLogin: 'test',
+					presenceStatus: 'online',
+					effectiveStatus: 'online',
+				},
+				circles: [],
+			});
+		});
+		await chooseSetting(menu, 'sign-out-button');
+		expect(logoutSpy).toHaveBeenCalledTimes(1);
 	});
 
 	it('copies GitHub device user code via the Copy button and shows Copied feedback', async () => {
@@ -1502,14 +1612,12 @@ describe('MenuWindow M3 parity and hardening', () => {
 	});
 
 	it('calls discardClipboardImage when removing an attached image', async () => {
-		electronApi.selectImages = () => Promise.resolve(['C:\\temp\\clip-1.png']);
+		electronApi.saveClipboardImage = () => Promise.resolve('C:\\temp\\clip-1.png');
 		const discardSpy = spyOn(electronApi, 'discardClipboardImage');
 		const menu = await renderMenu();
 
-		await act(async () => {
-			menu.root.findByProps({ 'data-testid': 'attach-images-button' }).props.onClick();
-			await Promise.resolve();
-		});
+		expect(menu.root.findAllByProps({ 'data-testid': 'attach-images-button' })).toHaveLength(0);
+		await pasteImage(menu);
 		const removeBtn = menu.root.findByProps({ 'aria-label': 'Remove clip-1.png' });
 		await act(async () => {
 			removeBtn.props.onClick();
@@ -1566,14 +1674,14 @@ describe('MenuWindow auto-update "Check Automatically" toggle (P3.7)', () => {
 		// initial `true` default is what renders.
 		electronApi.getAutoUpdateCheck = () => new Promise(() => {});
 		const root = await renderMenuWithSettingsOpen();
-		const checkbox = root.root.findByProps({ 'data-testid': 'auto-update-check-checkbox' });
+		const checkbox = await settingsRow(root, 'auto-update-check-checkbox');
 		expect(checkbox.props['aria-checked']).toBe(true);
 	});
 
 	it('reflects a persisted false preference fetched on mount', async () => {
 		electronApi.getAutoUpdateCheck = () => Promise.resolve(false);
 		const root = await renderMenuWithSettingsOpen();
-		const checkbox = root.root.findByProps({ 'data-testid': 'auto-update-check-checkbox' });
+		const checkbox = await settingsRow(root, 'auto-update-check-checkbox');
 		expect(checkbox.props['aria-checked']).toBe(false);
 	});
 
@@ -1581,14 +1689,11 @@ describe('MenuWindow auto-update "Check Automatically" toggle (P3.7)', () => {
 		const setSpy = spyOn(electronApi, 'setAutoUpdateCheck');
 		const root = await renderMenuWithSettingsOpen();
 
-		await act(async () => {
-			root.root.findByProps({ 'data-testid': 'auto-update-check-checkbox' }).props.onClick();
-			await Promise.resolve();
-		});
+		await chooseSetting(root, 'auto-update-check-checkbox');
 
 		expect(setSpy).toHaveBeenCalledTimes(1);
 		expect(setSpy).toHaveBeenCalledWith(false);
-		const checkbox = root.root.findByProps({ 'data-testid': 'auto-update-check-checkbox' });
+		const checkbox = await settingsRow(root, 'auto-update-check-checkbox');
 		expect(checkbox.props['aria-checked']).toBe(false);
 	});
 
@@ -1597,10 +1702,7 @@ describe('MenuWindow auto-update "Check Automatically" toggle (P3.7)', () => {
 		const setSpy = spyOn(electronApi, 'setAutoUpdateCheck');
 		const root = await renderMenuWithSettingsOpen();
 
-		await act(async () => {
-			root.root.findByProps({ 'data-testid': 'auto-update-check-checkbox' }).props.onClick();
-			await Promise.resolve();
-		});
+		await chooseSetting(root, 'auto-update-check-checkbox');
 
 		expect(setSpy).toHaveBeenCalledWith(true);
 	});
@@ -1609,13 +1711,9 @@ describe('MenuWindow auto-update "Check Automatically" toggle (P3.7)', () => {
 		electronApi.setAutoUpdateCheck = (_enabled: boolean) => Promise.resolve(false);
 		const root = await renderMenuWithSettingsOpen();
 
-		await act(async () => {
-			root.root.findByProps({ 'data-testid': 'auto-update-check-checkbox' }).props.onClick();
-			await Promise.resolve();
-			await Promise.resolve();
-		});
+		await chooseSetting(root, 'auto-update-check-checkbox');
 
-		const checkbox = root.root.findByProps({ 'data-testid': 'auto-update-check-checkbox' });
+		const checkbox = await settingsRow(root, 'auto-update-check-checkbox');
 		expect(checkbox.props['aria-checked']).toBe(true);
 	});
 
@@ -1632,14 +1730,9 @@ describe('MenuWindow auto-update "Check Automatically" toggle (P3.7)', () => {
 			});
 		};
 		const root = await renderMenuWithSettingsOpen();
-		const checkbox = () => root.root.findByProps({ 'data-testid': 'auto-update-check-checkbox' });
 
-		await act(async () => {
-			checkbox().props.onClick();
-		});
-		await act(async () => {
-			checkbox().props.onClick();
-		});
+		await chooseSetting(root, 'auto-update-check-checkbox');
+		await chooseSetting(root, 'auto-update-check-checkbox');
 
 		expect(calls).toEqual([false]);
 
@@ -1647,9 +1740,7 @@ describe('MenuWindow auto-update "Check Automatically" toggle (P3.7)', () => {
 			resolveFirst?.(true);
 			await Promise.resolve();
 		});
-		await act(async () => {
-			checkbox().props.onClick();
-		});
+		await chooseSetting(root, 'auto-update-check-checkbox');
 
 		expect(calls).toEqual([false, true]);
 	});
@@ -1734,7 +1825,7 @@ describe('MenuWindow rebindable palette hotkey recorder (P3.1)', () => {
 		await act(async () => {
 			recorder(root).props.onFocus();
 		});
-		expect(recorder(root).props.children).toBe('Type shortcut…');
+		expect(recorder(root).props.children).toBe('Press Shortcut');
 	});
 
 	it('commits a captured combo via setPaletteHotkey and displays the confirmed value', async () => {
@@ -1767,7 +1858,7 @@ describe('MenuWindow rebindable palette hotkey recorder (P3.1)', () => {
 		});
 
 		expect(setSpy).not.toHaveBeenCalled();
-		expect(recorder(root).props.children).toBe('Type shortcut…');
+		expect(recorder(root).props.children).toBe('Press Shortcut');
 	});
 
 	it('Escape cancels recording without committing a change', async () => {
@@ -1920,7 +2011,7 @@ describe('MenuWindow rebindable palette hotkey recorder (P3.1)', () => {
 			await Promise.resolve();
 		});
 
-		expect(recorder(root).props.children).toBe('Set shortcut');
+		expect(recorder(root).props.children).toBe('Record Shortcut');
 		const error = root.root.findByProps({ 'data-testid': 'palette-hotkey-error' });
 		expect(error.props.children).toContain("Couldn't set the shortcut");
 
@@ -1972,7 +2063,7 @@ describe('MenuWindow rebindable palette hotkey recorder (P3.1)', () => {
 			await Promise.resolve();
 			await Promise.resolve();
 		});
-		expect(recorder(root).props.children).toBe('Set shortcut');
+		expect(recorder(root).props.children).toBe('Record Shortcut');
 
 		// Retry with a fresh combo — the null state must not block the commit
 		// (no early-out, no leftover in-flight lock) and the success must both
@@ -2645,23 +2736,42 @@ describe('MenuWindow update status', () => {
 		expect(root.root.findAllByProps({ 'data-testid': 'update-status' }).length).toBe(0);
 	});
 
-	it('reports a requested check next to the settings item, not as a notice in the menu', async () => {
-		const root = await renderMenu();
-		await act(async () => {
-			root.root.findByProps({ 'data-testid': 'settings-button' }).props.onClick();
-		});
-		const item = () => root.root.findByProps({ 'data-testid': 'check-for-updates-button', type: 'button' });
-		await act(async () => {
-			item().props.onClick();
-			electronApi.simulateUpdateState({ phase: 'checking' });
-		});
-		expect(textOf(item())).toBe('Check for updatesChecking…');
-		expect(root.root.findAllByProps({ 'data-testid': 'update-status' })).toHaveLength(0);
+	it('reports a requested check as a short notice that goes away by itself', async () => {
+		const timers = new FakeTimers();
+		timers.install();
+		try {
+			const root = await renderMenu();
+			const notices = () => root.root.findAllByProps({ 'data-testid': 'update-status' }).map(textOf);
+			await chooseSetting(root, 'check-for-updates-button');
+			await act(async () => electronApi.simulateUpdateState({ phase: 'checking' }));
+			expect(notices()).toEqual(['Checking for updates…']);
+			await act(async () => electronApi.simulateUpdateState({ phase: 'idle' }));
+			expect(notices()).toEqual(['Munkel is up to date.']);
+			await act(async () => timers.advance(UP_TO_DATE_NOTICE_MS));
+			expect(notices()).toEqual([]);
+		} finally {
+			timers.restore();
+		}
+	});
 
-		await act(async () => {
-			electronApi.simulateUpdateState({ phase: 'idle' });
-		});
-		expect(textOf(item())).toBe('Check for updatesUp to date');
+	it('stays silent about a background check', async () => {
+		const root = await renderMenu();
+		await act(async () => electronApi.simulateUpdateState({ phase: 'checking' }));
+		expect(root.root.findAllByProps({ 'data-testid': 'update-status' })).toHaveLength(0);
+		await act(async () => electronApi.simulateUpdateState({ phase: 'idle' }));
+		expect(root.root.findAllByProps({ 'data-testid': 'update-status' })).toHaveLength(0);
+	});
+
+	it('offers a downloaded update in the settings menu instead of another check', async () => {
+		const installSpy = spyOn(electronApi, 'installUpdate');
+		const checkSpy = spyOn(electronApi, 'checkForUpdates');
+		const root = await renderMenu();
+		await act(async () => electronApi.simulateUpdateState({ phase: 'downloaded', version: '0.2.0' }));
+		await chooseSetting(root, 'check-for-updates-button');
+		expect(checkSpy).not.toHaveBeenCalled();
+		expect(textOf(await settingsRow(root, 'update-to-button'))).toBe('Update to 0.2.0…');
+		await chooseSetting(root, 'update-to-button');
+		expect(installSpy).toHaveBeenCalledTimes(1);
 	});
 
 	it('renders downloaded state with an Install button', async () => {
@@ -2936,8 +3046,8 @@ describe('MenuWindow dev-only settings toggles (Plan 13 items 5–6)', () => {
 		electronApi.getShowOwnMessages = () => Promise.resolve(false);
 		const menu = await renderMenuWithSettingsOpen();
 
-		const showOwnCheckbox = menu.root.findByProps({ 'data-testid': 'show-own-messages-checkbox' });
-		const screenshotsCheckbox = menu.root.findByProps({ 'data-testid': 'allow-in-screenshots-checkbox' });
+		const showOwnCheckbox = await settingsRow(menu, 'show-own-messages-checkbox');
+		const screenshotsCheckbox = await settingsRow(menu, 'allow-in-screenshots-checkbox');
 		expect(showOwnCheckbox.props['aria-checked']).toBe(false);
 		expect(screenshotsCheckbox.props['aria-checked']).toBe(true);
 	});
@@ -2947,14 +3057,11 @@ describe('MenuWindow dev-only settings toggles (Plan 13 items 5–6)', () => {
 		const setSpy = spyOn(electronApi, 'setAllowInScreenshots');
 		const menu = await renderMenuWithSettingsOpen();
 
-		await act(async () => {
-			menu.root.findByProps({ 'data-testid': 'allow-in-screenshots-checkbox' }).props.onClick();
-			await Promise.resolve();
-		});
+		await chooseSetting(menu, 'allow-in-screenshots-checkbox');
 
 		expect(setSpy).toHaveBeenCalledTimes(1);
 		expect(setSpy).toHaveBeenCalledWith(true);
-		expect(menu.root.findByProps({ 'data-testid': 'allow-in-screenshots-checkbox' }).props['aria-checked']).toBe(true);
+		expect((await settingsRow(menu, 'allow-in-screenshots-checkbox')).props['aria-checked']).toBe(true);
 	});
 
 	it('snaps "Allow in screenshots" back to its previous state when setAllowInScreenshots fails', async () => {
@@ -2962,42 +3069,31 @@ describe('MenuWindow dev-only settings toggles (Plan 13 items 5–6)', () => {
 		electronApi.setAllowInScreenshots = (_enabled: boolean) => Promise.resolve(false);
 		const menu = await renderMenuWithSettingsOpen();
 
-		await act(async () => {
-			menu.root.findByProps({ 'data-testid': 'allow-in-screenshots-checkbox' }).props.onClick();
-			await Promise.resolve();
-			await Promise.resolve();
-		});
+		await chooseSetting(menu, 'allow-in-screenshots-checkbox');
 
-		expect(menu.root.findByProps({ 'data-testid': 'allow-in-screenshots-checkbox' }).props['aria-checked']).toBe(false);
+		expect((await settingsRow(menu, 'allow-in-screenshots-checkbox')).props['aria-checked']).toBe(false);
 	});
 
-	it('toggling "Show sent messages in notch" calls setShowOwnMessages(false) and reflects the new checked state', async () => {
+	it('toggling "Show Sent Messages in Notch" calls setShowOwnMessages(false) and reflects the new checked state', async () => {
 		electronApi.getShowOwnMessages = () => Promise.resolve(true);
 		const setSpy = spyOn(electronApi, 'setShowOwnMessages');
 		const menu = await renderMenuWithSettingsOpen();
 
-		await act(async () => {
-			menu.root.findByProps({ 'data-testid': 'show-own-messages-checkbox' }).props.onClick();
-			await Promise.resolve();
-		});
+		await chooseSetting(menu, 'show-own-messages-checkbox');
 
 		expect(setSpy).toHaveBeenCalledTimes(1);
 		expect(setSpy).toHaveBeenCalledWith(false);
-		expect(menu.root.findByProps({ 'data-testid': 'show-own-messages-checkbox' }).props['aria-checked']).toBe(false);
+		expect((await settingsRow(menu, 'show-own-messages-checkbox')).props['aria-checked']).toBe(false);
 	});
 
-	it('snaps "Show sent messages in notch" back to its previous state when setShowOwnMessages fails', async () => {
+	it('snaps "Show Sent Messages in Notch" back to its previous state when setShowOwnMessages fails', async () => {
 		electronApi.getShowOwnMessages = () => Promise.resolve(true);
 		electronApi.setShowOwnMessages = (_enabled: boolean) => Promise.resolve(false);
 		const menu = await renderMenuWithSettingsOpen();
 
-		await act(async () => {
-			menu.root.findByProps({ 'data-testid': 'show-own-messages-checkbox' }).props.onClick();
-			await Promise.resolve();
-			await Promise.resolve();
-		});
+		await chooseSetting(menu, 'show-own-messages-checkbox');
 
-		expect(menu.root.findByProps({ 'data-testid': 'show-own-messages-checkbox' }).props['aria-checked']).toBe(true);
+		expect((await settingsRow(menu, 'show-own-messages-checkbox')).props['aria-checked']).toBe(true);
 	});
 
 	it('ignores a second toggle of "Allow in screenshots" while the first call is still in flight', async () => {
@@ -3011,14 +3107,9 @@ describe('MenuWindow dev-only settings toggles (Plan 13 items 5–6)', () => {
 			});
 		};
 		const menu = await renderMenuWithSettingsOpen();
-		const checkbox = () => menu.root.findByProps({ 'data-testid': 'allow-in-screenshots-checkbox' });
 
-		await act(async () => {
-			checkbox().props.onClick();
-		});
-		await act(async () => {
-			checkbox().props.onClick();
-		});
+		await chooseSetting(menu, 'allow-in-screenshots-checkbox');
+		await chooseSetting(menu, 'allow-in-screenshots-checkbox');
 
 		expect(calls).toEqual([true]);
 
@@ -3026,9 +3117,7 @@ describe('MenuWindow dev-only settings toggles (Plan 13 items 5–6)', () => {
 			resolveFirst?.(true);
 			await Promise.resolve();
 		});
-		await act(async () => {
-			checkbox().props.onClick();
-		});
+		await chooseSetting(menu, 'allow-in-screenshots-checkbox');
 
 		expect(calls).toEqual([true, false]);
 	});

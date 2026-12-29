@@ -541,16 +541,16 @@ describe('useNotchLifecycle', () => {
 		expect(result.current.phase).toBe('full');
 	});
 
-	it('clears timers on unmount', async () => {
-		const clearTimeoutSpy = spyOn(globalThis, 'clearTimeout');
-		const clearIntervalSpy = spyOn(globalThis, 'clearInterval');
+	it('runs timers only while there is history, and none after unmount', async () => {
 		const { result, unmount } = renderHook(useNotchLifecycle);
+		await run(() => {});
+		expect(timers.pendingCount()).toBe(1);
+		await advance(350);
+		expect(timers.pendingCount()).toBe(0);
 		await receive(result);
-		const timeoutsBefore = clearTimeoutSpy.mock.calls.length;
-		const intervalsBefore = clearIntervalSpy.mock.calls.length;
+		expect(timers.pendingCount()).toBeGreaterThan(0);
 		await run(unmount);
-		expect(clearTimeoutSpy.mock.calls.length).toBeGreaterThan(timeoutsBefore);
-		expect(clearIntervalSpy.mock.calls.length).toBeGreaterThan(intervalsBefore);
+		expect(timers.pendingCount()).toBe(0);
 	});
 
 	it('cancels the empty signal when a message arrives during the 350ms window', async () => {
@@ -572,7 +572,6 @@ describe('useNotchLifecycle', () => {
 		await receive(result, { silent: true });
 		expect(result.current.history).toHaveLength(1);
 		expect(result.current.phase).toBe('rest');
-		expect(result.current.unread).toBe(true);
 	});
 
 	it('StrictMode double-invoke neither duplicates timers nor opens a silent message', async () => {
@@ -612,57 +611,5 @@ describe('useNotchLifecycle', () => {
 		await advance(40_000);
 		expect(result.current.newest?.text).toBe('behind');
 		expect(result.current.phase).toBe('rest');
-	});
-
-	describe('unread dot', () => {
-		it('appears once the card has closed without interaction', async () => {
-			const { result } = renderHook(useNotchLifecycle);
-			await receive(result);
-			expect(result.current.unread).toBe(false);
-			await advance(SHOWN_MS);
-			expect(result.current.unread).toBe(true);
-		});
-
-		it('never appears after a hover, and disappears with one', async () => {
-			const { result } = renderHook(useNotchLifecycle);
-			await receive(result);
-			await run(() => result.current.pointerEntered());
-			await run(() => result.current.pointerLeft());
-			await advance(NOTCH_AFTER_READ_MS);
-			expect(result.current.unread).toBe(false);
-
-			await receive(result, { text: 'second' });
-			await advance(SHOWN_MS);
-			expect(result.current.unread).toBe(true);
-			await run(() => result.current.pointerEntered());
-			expect(result.current.unread).toBe(false);
-		});
-
-		it('never appears after a reply', async () => {
-			const { result } = renderHook(useNotchLifecycle);
-			await receive(result);
-			await run(() => result.current.openReply(result.current.newest!));
-			await run(() => result.current.closeReply());
-			await advance(SHOWN_MS);
-			expect(result.current.unread).toBe(false);
-		});
-
-		it('stays away for a message that arrived under the pointer', async () => {
-			const { result } = renderHook(useNotchLifecycle);
-			await receive(result);
-			await run(() => result.current.pointerEntered());
-			await receive(result, { text: 'seen live' });
-			await run(() => result.current.pointerLeft());
-			await advance(NOTCH_AFTER_READ_MS);
-			expect(result.current.unread).toBe(false);
-		});
-
-		it('stays away for our own messages', async () => {
-			const { result } = renderHook(useNotchLifecycle);
-			await receive(result, { isOwn: true, silent: false });
-			await advance(SHOWN_MS);
-			expect(result.current.phase).toBe('rest');
-			expect(result.current.unread).toBe(false);
-		});
 	});
 });

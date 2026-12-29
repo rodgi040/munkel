@@ -7,10 +7,11 @@ import {
 	syncNotchMouseInteractiveState,
 } from '../notch-interactive-state';
 
-function mockNotchWindow(options: { destroyed?: boolean } = {}) {
+function mockNotchWindow(options: { destroyed?: boolean; visible?: boolean } = {}) {
 	const calls: unknown[][] = [];
 	const win = {
 		isDestroyed: () => options.destroyed ?? false,
+		isVisible: () => options.visible ?? true,
 		setIgnoreMouseEvents: (...args: unknown[]) => calls.push(args),
 	} as unknown as Electron.BrowserWindow;
 	return { win, calls };
@@ -33,7 +34,13 @@ describe('notch-interactive-state', () => {
 		setPreviewMode(entry.mode);
 		setNotchInteractive(entry.interactive);
 		syncNotchMouseInteractiveState(win);
-		expect(calls).toEqual([[entry.ignore, { forward: true }]]);
+		expect(calls).toEqual([[entry.ignore, { forward: entry.ignore }]]);
+	});
+
+	it('installs no system-wide mouse hook while the notch is hidden', () => {
+		const { win, calls } = mockNotchWindow({ visible: false });
+		syncNotchMouseInteractiveState(win);
+		expect(calls).toEqual([[true, { forward: false }]]);
 	});
 
 	it('returns to click-through after the lightbox closes and the pointer is gone', () => {

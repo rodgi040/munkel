@@ -1,4 +1,4 @@
-/* Quick send: a 420px panel hanging from the top of a transparent window. */
+/* Quick send: a 380px panel hanging from the top of a transparent window. */
 .palette-stage {
 	position: fixed;
 	inset: 0;
@@ -9,16 +9,15 @@
 }
 
 .palette {
-	--avatar-ring: #2a2a2d;
-	width: 420px;
+	width: 380px;
 	max-width: 100%;
 	max-height: 100%;
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
-	border-radius: var(--munkel-radius-lg);
-	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
-	color: var(--munkel-text-primary);
+	border-radius: 16px;
+	background: var(--munkel-surface);
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 0 0.5px var(--munkel-outline), 0 12px 30px rgba(0, 0, 0, 0.32);
 	user-select: none;
 	transition: opacity 0.12s ease-out;
 	animation: palette-enter 0.18s var(--munkel-ease-out);
@@ -43,7 +42,8 @@
 	margin: 0;
 	padding: 28px 16px;
 	color: var(--munkel-text-secondary);
-	font-size: 13px;
+	font-size: 12px;
+	line-height: 15px;
 	text-align: center;
 }
 
@@ -52,11 +52,11 @@
 	flex-direction: column;
 	gap: 12px;
 	min-height: 0;
-	max-height: 332px;
+	max-height: 360px;
 	padding: 12px 4px 12px 12px;
 	overflow-y: auto;
 	scrollbar-gutter: stable;
-	scroll-padding: 34px 0 12px;
+	scroll-padding: 31px 0 12px;
 }
 
 .palette-channel {
@@ -70,7 +70,6 @@
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	padding-left: 1px;
 }
 
 .palette-channel-header .status-dot {
@@ -82,9 +81,9 @@
 	overflow: hidden;
 	color: var(--munkel-text-secondary);
 	font-family: var(--munkel-font-mono);
-	font-size: 11.5px;
+	font-size: 10px;
 	font-weight: 600;
-	line-height: 16px;
+	line-height: 13px;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -99,26 +98,20 @@
 	appearance: none;
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: 5px;
 	max-width: 100%;
 	height: 26px;
-	padding: 0 10px 0 4px;
+	padding: 4px 9px 4px 4px;
 	border: none;
 	border-radius: 999px;
-	background: rgba(255, 255, 255, 0.07);
+	background: var(--munkel-chip);
 	color: var(--munkel-text-primary);
 	font-size: 12px;
 	font-weight: 500;
-	cursor: pointer;
-	transition: background 0.15s ease-out, box-shadow 0.15s ease-out;
-}
-
-.palette-target:hover {
-	background: rgba(255, 255, 255, 0.12);
+	cursor: default;
 }
 
 .palette-target.selected {
-	--avatar-ring: #1a3250;
 	background: var(--munkel-accent-soft);
 	box-shadow: inset 0 0 0 1.5px var(--munkel-accent);
 }
@@ -150,6 +143,7 @@
 
 .palette-composer .image-attachment-chip {
 	height: 38px;
+	border-radius: 6px;
 }
 
 .palette-composer .image-attachment-chip[data-has-preview='true'] {
@@ -159,16 +153,9 @@
 .palette-compose-row {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 10px;
 	height: 48px;
-	padding: 0 10px;
-}
-
-.palette-compose-row .icon-button {
-	flex-shrink: 0;
-	width: 28px;
-	height: 28px;
-	padding: 0;
+	padding: 0 12px;
 }
 
 .palette-compose-row .palette-send:not(:disabled) {
@@ -189,11 +176,11 @@
 }
 
 .palette-input::placeholder {
-	color: var(--munkel-text-tertiary);
+	color: var(--munkel-placeholder);
 }
 
 .palette-composer .field-error {
-	padding: 0 14px 12px;
+	padding: 0 12px 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {

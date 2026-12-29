@@ -6,12 +6,13 @@ import { ChannelCard } from './menu/ChannelCard';
 import { JoinForm } from './menu/JoinForm';
 import { LeaveDialog } from './menu/LeaveDialog';
 import { QuickSendRow } from './menu/QuickSendRow';
-import { SettingsView } from './menu/SettingsView';
+import { SettingsMenu } from './menu/SettingsMenu';
 import { UpdateStatus } from './menu/UpdateStatus';
 import { useChannelComposers } from './menu/useChannelComposers';
 import { useDisplayNameField } from './menu/useDisplayNameField';
 import { useDisplayPreference } from './menu/useDisplayPreference';
 import { useHotkeyRecorder } from './menu/useHotkeyRecorder';
+import { useUpdateCheck } from './menu/useUpdateCheck';
 import { usePreferenceToggle } from '../lib/usePreferenceToggle';
 import { formatIpcError } from '../lib/ipc-error';
 import { useAppStore } from '../store/app-store';
@@ -26,6 +27,7 @@ export default function MenuWindow() {
 
 	const [anchor, setAnchor] = useState<MenuAnchor>({ vertical: 'bottom', horizontal: 'right' });
 	const [settingsOpen, setSettingsOpen] = useState(false);
+	const [relayFieldOpen, setRelayFieldOpen] = useState(false);
 	const [confirmingLeave, setConfirmingLeave] = useState<string | null>(null);
 	const [leaveError, setLeaveError] = useState<string | null>(null);
 	const [isDevBuild, setIsDevBuild] = useState(false);
@@ -33,6 +35,7 @@ export default function MenuWindow() {
 	const composers = useChannelComposers();
 	const hotkey = useHotkeyRecorder();
 	const displayName = useDisplayNameField();
+	const updateCheck = useUpdateCheck();
 	const display = useDisplayPreference(settingsOpen);
 	const launchAtLogin = usePreferenceToggle(store.getLaunchAtLogin, store.setLaunchAtLogin, false);
 	const autoUpdateCheck = usePreferenceToggle(store.getAutoUpdateCheck, store.setAutoUpdateCheck, true);
@@ -97,27 +100,31 @@ export default function MenuWindow() {
 				if (e.target === e.currentTarget) void window.electronAPI.hideWindow();
 			}}
 		>
-			<div className="menu-window glass">
-				<div className="menu-view" hidden={settingsOpen}>
+			<div className="menu-window">
+				<div className="menu-view">
 					<header className="menu-header">
-						<BrandGlyph size={18} />
+						<BrandGlyph size={16} />
 						<h1 className="menu-title">Munkel</h1>
-						<button
-							type="button"
-							className="icon-button menu-settings"
-							data-testid="settings-button"
-							aria-label="Settings"
-							onClick={() => setSettingsOpen(true)}
-						>
-							<Icon name="gear" size={16} weight={1.6} />
-						</button>
+						<SettingsMenu
+							open={settingsOpen}
+							onOpenChange={setSettingsOpen}
+							display={display}
+							updateCheck={updateCheck}
+							autoUpdateCheck={autoUpdateCheck}
+							launchAtLogin={launchAtLogin}
+							showOwnMessages={showOwnMessages}
+							allowInScreenshots={isDevBuild ? allowInScreenshots : null}
+							relayFieldOpen={relayFieldOpen}
+							onToggleRelayField={() => setRelayFieldOpen((wasOpen) => !wasOpen)}
+							onChangeName={displayName.edit}
+						/>
 					</header>
 
 					<RelayNotice />
-					<UpdateStatus />
+					<UpdateStatus updateCheck={updateCheck} />
 
 					{circles.length === 0 ? (
-						<p className="hint">No channels yet. Create one or join with a code.</p>
+						<p className="hint menu-empty">No channels yet. Create one or join with a code.</p>
 					) : (
 						<div className="channel-list">
 							{circles.map((circle) => (
@@ -140,35 +147,10 @@ export default function MenuWindow() {
 						</p>
 					)}
 
-					<JoinForm />
-					<QuickSendRow hotkey={hotkey} onOpen={() => void window.electronAPI.showPalette()} />
-					<AccountFooter />
+					<JoinForm relayFieldOpen={relayFieldOpen} onRelayFieldClose={() => setRelayFieldOpen(false)} />
+					<QuickSendRow hotkey={hotkey} />
+					<AccountFooter displayName={displayName} />
 				</div>
-
-				{settingsOpen && (
-					<div className="menu-view">
-						<header className="menu-header">
-							<button
-								type="button"
-								className="icon-button menu-back"
-								data-testid="settings-back-button"
-								aria-label="Back"
-								onClick={() => setSettingsOpen(false)}
-							>
-								<Icon name="chevron-left" size={16} weight={2.2} />
-							</button>
-							<h1 className="menu-title">Settings</h1>
-						</header>
-						<SettingsView
-							displayName={displayName}
-							display={display}
-							showOwnMessages={showOwnMessages}
-							launchAtLogin={launchAtLogin}
-							autoUpdateCheck={autoUpdateCheck}
-							allowInScreenshots={isDevBuild ? allowInScreenshots : null}
-						/>
-					</div>
-				)}
 
 				{confirmingLeave && (
 					<LeaveDialog
@@ -199,7 +181,7 @@ function RelayNotice() {
 
 	return (
 		<div className="relay-error-banner" data-testid="relay-error-banner" role="status">
-			<Icon name="warning" size={14} />
+			<Icon name="warning" size={12} />
 			<span className="menu-notice-text">{subject} Reconnecting…</span>
 			<button
 				type="button"
@@ -208,7 +190,7 @@ function RelayNotice() {
 				aria-label="Dismiss"
 				onClick={clearRelayError}
 			>
-				<Icon name="close" size={11} weight={2.4} />
+				<Icon name="close" size={10} weight={2.6} />
 			</button>
 		</div>
 	);

@@ -279,6 +279,24 @@ describe('RelayClient', () => {
 		expect(sockets).toHaveLength(2);
 	});
 
+	test('channels opened at different moments ping together, so the computer wakes up once', () => {
+		const factory = createFactory();
+		const options = { createWebSocket: factory };
+		client = new RelayClient('wss://relay.example.com', 'one', 'member', options);
+		const second = new RelayClient('wss://relay.example.com', 'two', 'member', options);
+		client.connect();
+		sockets[0].open();
+		timers.advance(12_000);
+		second.connect();
+		sockets[1].open();
+
+		timers.advance(17_999);
+		expect(sockets.map((socket) => socket.sent.length)).toEqual([0, 0]);
+		timers.advance(1);
+		expect(sockets.map((socket) => socket.sent.length)).toEqual([1, 1]);
+		second.disconnect();
+	});
+
 	test('timely pongs do not trigger a false disconnect', async () => {
 		const factory = createFactory();
 		client = new RelayClient('wss://relay.example.com', 'group', 'member', {

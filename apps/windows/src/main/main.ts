@@ -24,6 +24,8 @@ import { createNotchPointerWatch } from './notch-pointer-watch';
 import { copyNotchImage, copyNotchText, type NotchClipboard } from './notch-clipboard';
 import { createPaletteWindow, showPalette, hidePalette, positionPaletteWindow } from './palette-window';
 import { createTray, setTrayUpdateBadge } from './tray';
+import { disposeWhenIdle } from './idle-window-disposer';
+import { createLinkPreviews } from './link-preview';
 import { createFakeNotchInjector } from './fake-notch-injector';
 import {
 	createHoverCopyController,
@@ -53,7 +55,7 @@ import { isDismissSuppressed, isGitHubLoginActive } from './menu-dismiss';
 import { initUpdateService } from './update-service';
 import { createRendererReadyGate, whenWindowReady } from './window-ready';
 import { showNotchMessage, type NotchDispatchDeps } from './notch-dispatch';
-import type { NotchMessage, UpdateState } from '../shared/types';
+import type { GitHubLoginState, NotchMessage, UpdateState } from '../shared/types';
 import { PUSH_CHANNELS } from '../shared/ipc-channels';
 
 const startupT0 = Date.now();
@@ -103,6 +105,10 @@ let fileDialogOpen = false;
 const isDev = !app.isPackaged;
 const allowFakeInjector = process.env.NODE_ENV === 'development' && !app.isPackaged;
 
+const NOTCH_IDLE_MS = 2 * 60_000;
+const PALETTE_IDLE_MS = 5 * 60_000;
+const MENU_IDLE_MS = 10 * 60_000;
+
 const notchWindowDeps = {
 	screen,
 	createWindow: (options: Electron.BrowserWindowConstructorOptions) => new BrowserWindow(options),
@@ -127,8 +133,12 @@ const trayDeps = {
 
 let reapplyPersistedContentProtection: () => void = () => {};
 
+let updateState: UpdateState | null = null;
+let githubLoginState: GitHubLoginState | null = null;
+let lastRelayError: string | null = null;
+
 function makeMenuWindow(): BrowserWindow {
-	return createMenuWindow({
+	const win = createMenuWindow({
 		isDismissSuppressed: () =>
 			isDismissSuppressed({
 				githubLoginActive,
@@ -137,6 +147,22 @@ function makeMenuWindow(): BrowserWindow {
 				isDev,
 			}),
 	});
+	disposeWhenIdle(win, {
+		idleMs: MENU_IDLE_MS,
+		canDispose: () => !githubLoginActive && !fileDialogOpen,
+		onClosed: () => {
+			if (menuWindow === win) menuWindow = null;
+		},
+	});
+	return win;
+}
+
+function catchUpMenu(win: BrowserWindow | null): void {
+	if (!win || win !== menuWindow) return;
+	if (updateState) sendToWindow(win, PUSH_CHANNELS.UPDATE_STATE, updateState);
+	if (githubLoginState) sendToWindow(win, PUSH_CHANNELS.GITHUB_LOGIN_STATE, githubLoginState);
+	const offline = activeAppState?.getState().circles.some((circle) => !circle.isConnected);
+	if (lastRelayError && offline) sendToWindow(win, PUSH_CHANNELS.RELAY_ERROR, lastRelayError);
 }
 
 function ensureMenuWindow(): BrowserWindow {
@@ -156,9 +182,11 @@ function ensureNotchWindow(): BrowserWindow {
 		disposeHoverCopyDisarm = hoverCopyController
 			? wireHoverCopyDisarm(hoverCopyController, win as unknown as HoverCopyWindowLike)
 			: null;
-		onNotchRendererGone(win, () => {
+		const forget = () => {
 			if (notchWindow === win) notchWindow = null;
-		});
+		};
+		onNotchRendererGone(win, forget);
+		disposeWhenIdle(win, { idleMs: NOTCH_IDLE_MS, onClosed: forget });
 		startupMark('window.notch.created');
 		reapplyPersistedContentProtection();
 	}
@@ -169,6 +197,14 @@ function ensurePaletteWindow(): BrowserWindow {
 	if (!paletteWindow || paletteWindow.isDestroyed()) {
 		paletteWindow = createPaletteWindow(() => activeAppState?.getPreferredDisplayId() ?? null, paletteWindowDeps, {
 			isDismissSuppressed: () => fileDialogOpen,
+		});
+		const win = paletteWindow;
+		disposeWhenIdle(win, {
+			idleMs: PALETTE_IDLE_MS,
+			canDispose: () => !fileDialogOpen,
+			onClosed: () => {
+				if (paletteWindow === win) paletteWindow = null;
+			},
 		});
 		startupMark('window.palette.created');
 		reapplyPersistedContentProtection();
@@ -225,16 +261,19 @@ function dispatchNotchMessage(message: NotchMessage, opts?: { silent?: boolean }
 }
 
 function relayError(message: string): void {
+	lastRelayError = message;
 	sendToWindow(menuWindow, PUSH_CHANNELS.RELAY_ERROR, message);
 	sendToWindow(paletteWindow, PUSH_CHANNELS.RELAY_ERROR, message);
 }
 
-function pushGitHubLoginState(state: import('../shared/types').GitHubLoginState): void {
+function pushGitHubLoginState(state: GitHubLoginState): void {
+	githubLoginState = state;
 	githubLoginActive = isGitHubLoginActive(state.phase);
 	sendToWindow(menuWindow, PUSH_CHANNELS.GITHUB_LOGIN_STATE, state);
 }
 
 function pushUpdateState(state: UpdateState): void {
+	updateState = state;
 	setTrayUpdateBadge(tray, state.phase, trayDeps);
 	sendToWindow(menuWindow, PUSH_CHANNELS.UPDATE_STATE, state);
 	sendToWindow(paletteWindow, PUSH_CHANNELS.UPDATE_STATE, state);
@@ -278,9 +317,6 @@ app.whenReady().then(async () => {
 		console.error('[munkel] failed to create tray icon:', err);
 	}
 
-	menuWindow = makeMenuWindow();
-	startupMark('window.menu');
-
 	hoverCopyController = createHoverCopyController(
 		() => sendToWindow(notchWindow, PUSH_CHANNELS.NOTCH_COPY_HOVERED),
 		globalShortcut,
@@ -288,7 +324,6 @@ app.whenReady().then(async () => {
 			canArm: () => !!notchWindow?.isVisible() && getNotchInteractive(),
 		},
 	);
-	ensureNotchWindow();
 
 	console.error('[munkel] userData path:', app.getPath('userData'));
 	const identityStore = new IdentityStore(app.getPath('userData'), createSafeStorageCodec(safeStorage));
@@ -411,7 +446,10 @@ app.whenReady().then(async () => {
 		},
 		hidePalette: () => hidePalette(paletteWindow),
 		quitApp: () => app.quit(),
-		rendererReady: (win) => rendererReadyGate.markReady(win),
+		rendererReady: (win) => {
+			catchUpMenu(win);
+			rendererReadyGate.markReady(win);
+		},
 		beginNotchReply: () => {
 			setNotchReplying(true);
 			focusNotch(notchWindow);
@@ -434,6 +472,7 @@ app.whenReady().then(async () => {
 		copyNotchText: (text) => copyNotchText(text, notchClipboard),
 		copyNotchImage: (png) => copyNotchImage(png, notchClipboard),
 		openExternal: (url) => shell.openExternal(url),
+		fetchLinkPreview: createLinkPreviews({ fetch: (url, init) => fetch(url, init) }),
 		startGitHubLogin: () => githubLoginService.startGitHubLogin(),
 		cancelGitHubLogin: () => githubLoginService.cancelGitHubLogin(),
 		checkForUpdates: () => updateService?.check() ?? { ok: false },

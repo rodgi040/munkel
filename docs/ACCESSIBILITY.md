@@ -123,9 +123,10 @@ UI surfaces are the **tray menu** (`MenuWindow`), the **notch widget**
 What exists today:
 
 - **ARIA roles & keyboard patterns.** The menu recipient picker
-  (`RecipientChipRow`) and **Preferred display** picker use WAI-ARIA
+  (`RecipientChipRow`) uses WAI-ARIA
   `role="radiogroup"` / `role="radio"` with roving `tabIndex` and arrow-key
-  navigation. `LeaveConfirmationDialog` uses `role="dialog"`, `aria-modal="true"`,
+  navigation. The settings menu uses `role="menu"` with checkbox and radio items,
+  arrow keys, submenus and `Escape`. `LeaveConfirmationDialog` uses `role="dialog"`, `aria-modal="true"`,
   `aria-labelledby`, `Escape` dismissal, and a `Tab`/`Shift+Tab` focus trap.
   Error banners use `role="alert"` (`relay-error-banner`), and inline reply
   confirmations use `role="status"` with `aria-live="polite"`.
@@ -139,8 +140,8 @@ What exists today:
 - **`prefers-reduced-motion`.** The stylesheets
   disable notch, spinner and avatar animations under
   `@media (prefers-reduced-motion: reduce)`.
-- **Always-dark high-contrast theme.** `:root { color-scheme: dark; }` keeps
-  surfaces dark across Windows Light/Dark personalization modes.
+- **Light and dark.** The menu and the palette follow the Windows setting; the
+  notch is always white on black.
 
 **Honest current status / known gaps (tracked):**
 

@@ -2,37 +2,38 @@ import { Icon } from '../Icon';
 import { DEFAULT_PALETTE_HOTKEY, formatAcceleratorLabel } from '../../../shared/accelerator';
 import type { HotkeyRecorder } from './useHotkeyRecorder';
 
-export function QuickSendRow({ hotkey, onOpen }: { hotkey: HotkeyRecorder; onOpen: () => void }) {
+export function QuickSendRow({ hotkey }: { hotkey: HotkeyRecorder }) {
 	const { accelerator, recording, error } = hotkey;
-	const label = accelerator ? formatAcceleratorLabel(accelerator) : 'Set shortcut';
+	const label = accelerator ? formatAcceleratorLabel(accelerator) : 'Record Shortcut';
+	const resettable = accelerator !== DEFAULT_PALETTE_HOTKEY && !recording;
 
 	return (
-		<div className="quick-send">
+		<div className="quick-send menu-section">
 			<div className="quick-send-row">
-				<button type="button" className="quick-send-open" data-testid="quick-send-button" onClick={onOpen}>
-					<Icon name="send" size={14} />
-					Quick send
-				</button>
-				{accelerator !== DEFAULT_PALETTE_HOTKEY && (
+				<Icon name="send-outline" size={15} weight={1.5} />
+				<span className="quick-send-label">Quick send</span>
+				<div className={`hotkey-field${recording ? ' recording' : ''}`}>
 					<button
 						type="button"
-						className="icon-button"
-						data-testid="palette-hotkey-reset"
-						aria-label="Reset shortcut to default"
-						onClick={hotkey.reset}
+						className={`hotkey-recorder${recording || !accelerator ? ' hotkey-placeholder' : ''}`}
+						data-testid="palette-hotkey-recorder"
+						aria-label={`Quick send shortcut: ${label}. Press a key combination to change it.`}
+						{...hotkey.recorderProps}
 					>
-						<Icon name="reset" size={13} weight={2} />
+						{recording ? 'Press Shortcut' : label}
 					</button>
-				)}
-				<button
-					type="button"
-					className={`hotkey-recorder${recording ? ' recording' : ''}`}
-					data-testid="palette-hotkey-recorder"
-					aria-label={`Quick send shortcut: ${label}. Press a key combination to change it.`}
-					{...hotkey.recorderProps}
-				>
-					{recording ? 'Type shortcut…' : label}
-				</button>
+					{resettable && (
+						<button
+							type="button"
+							className="hotkey-reset"
+							data-testid="palette-hotkey-reset"
+							aria-label="Reset shortcut to default"
+							onClick={hotkey.reset}
+						>
+							<Icon name="close-circle" size={14} />
+						</button>
+					)}
+				</div>
 			</div>
 			{error && (
 				<p className="field-error" role="alert" data-testid="palette-hotkey-error">

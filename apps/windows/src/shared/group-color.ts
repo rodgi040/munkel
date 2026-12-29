@@ -1,12 +1,12 @@
 const groupPalette = [
-	'#3b82f6',
-	'#a855f7',
-	'#ec4899',
-	'#14b8a6',
-	'#eab308',
-	'#6366f1',
-	'#10b981',
-	'#92400e',
+	'#0a84ff',
+	'#bf5af2',
+	'#ff375f',
+	'#40c8e0',
+	'#ffd60a',
+	'#5e5ce6',
+	'#63e6e2',
+	'#ac8e68',
 ] as const;
 
 export function getCircleColor(index: number): string {

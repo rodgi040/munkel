@@ -113,14 +113,14 @@ describe('App hash routing', () => {
 
 	it('renders MenuWindow for #/menu and fallback routes', async () => {
 		const menuTree = await renderRoute('#/menu');
-		expect(menuTree.root.findAllByProps({ className: 'menu-window glass' })).toHaveLength(1);
+		expect(menuTree.root.findAllByProps({ className: 'menu-window' })).toHaveLength(1);
 		await act(async () => {
 			tree!.unmount();
 		});
 		tree = null;
 
 		const defaultTree = await renderRoute('#/unknown');
-		expect(defaultTree.root.findAllByProps({ className: 'menu-window glass' })).toHaveLength(1);
+		expect(defaultTree.root.findAllByProps({ className: 'menu-window' })).toHaveLength(1);
 	});
 
 	it('renders NotchWidget for #/notch', async () => {
@@ -130,6 +130,6 @@ describe('App hash routing', () => {
 
 	it('renders PaletteWindow for #/palette', async () => {
 		const paletteTree = await renderRoute('#/palette');
-		expect(paletteTree.root.findAllByProps({ className: 'palette glass' })).toHaveLength(1);
+		expect(paletteTree.root.findAllByProps({ className: 'palette' })).toHaveLength(1);
 	});
 });

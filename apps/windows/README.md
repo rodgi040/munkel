@@ -42,7 +42,7 @@ The Windows app uses `electron-updater` with a dedicated HTTPS generic feed
 (`https://github.com/limehq/munkel/releases/download/windows-latest`, separate from macOS `latest` releases).
 
 - Packaged builds automatically check for updates on launch and every 24 hours
-  by default. The "Check for updates automatically" switch in Settings turns
+  by default. The "Check Automatically" entry in the settings menu turns
   this off; **Check for updates** always works regardless of the switch.
 - When an update finishes downloading, the menu shows an **Install** button.
 - The app never installs an update without user consent.
@@ -68,27 +68,29 @@ Phase 1 + `v0.18.3` elaboration milestones (`M1`–`M4`) are complete for day-to
 
 - Join/create **channels** with spoken-friendly 4-word+2-digit codes (`w1-w2-w3-w4-NN`, ≥ 48 bits via `crypto.getRandomValues`, join-compatible with macOS `word-word-NN` codes), with channel codes (`codeEnc`) and `localSalt` (`localSaltEnc`) encrypted at rest in `state.json` v4 via DPAPI (`safeStorage`) when available (falling back to plaintext `code` / `localSalt` with a logged `[identity] encryption unavailable` warning if `safeStorage` is unavailable) + locally salted `codeTag`.
 - Send/receive text chats and image albums (up to 8 images per message), plus incoming animated `image/gif` playback and PNG clipboard copy.
-- System-tray menu (with update badge dot when an update is available/ready), one-step quick-send palette, and a black notch tab at the top center that grows into a `340px` card (**Preferred Display** selector; Automatic follows the mouse pointer).
+- System-tray menu (with update badge dot when an update is available/ready), one-step quick-send palette, and a notch at the top center with the shape, sizes and motion of the macOS app (**Preferred Display** selector; Automatic follows the mouse pointer).
+- Idle: no window and no renderer process exists while nothing is on screen.
 - Inline notch replies (direct or broadcast), preserving open drafts and manual 🔒/🌐 toggles across incoming updates.
 - Clickable `https?://` URLs in all notch messages (guarded against drag-to-select and unsafe schemes).
 - `munkel` CLI integration (`munkel channels`, `munkel dm`, `munkel image`) over a randomized per-launch Windows named pipe discovered via `control.pipe`.
 - Cross-platform crypto interop with the macOS app and server reference.
 - Menu: leaving a channel shows a confirmation dialog to prevent accidental exits; errors surface inline, and a dismissible offline notice clears itself on reconnect.
 - Menu: recipient picker uses avatar chips (globe = everyone, one self-filtered chip per member with avatar URL + presence status), matching the macOS `TargetChip` design.
-- Menu: opt-in "Launch at login" toggle in Settings (default off; never auto-registers, unlike the macOS release).
-- Menu: "Check for updates automatically" toggle in Settings (default on), plus **About Munkel** dialog.
-- Menu: **"Show sent messages in notch"** toggle in Settings (default **on**). GUI sends from Menu or Quick-Send Palette wake the notch (`Me → <counterpart>` for DMs); CLI sends and inline notch replies append silently to 60s history.
+- Menu: opt-in "Launch at Login" in the settings menu (default off; never auto-registers, unlike the macOS release).
+- Menu: "Check Automatically" in the settings menu (default on), plus **About Munkel** dialog.
+- Menu: **"Show Sent Messages in Notch"** in the settings menu (default **on**). GUI sends from Menu or Quick-Send Palette wake the notch (`Me → <counterpart>` for DMs); CLI sends and inline notch replies append silently to 60s history.
 - Notch: hover-"C" keyboard shortcut copies the hovered image (if hovering an album thumbnail), hovered history row, or newest message while the notch is hovered; each thumbnail also has a per-image copy button.
-- Notch: a blue unread-indicator dot appears in the small tab for a message the user hasn't hovered or replied to.
+- Notch: a new message shows as a one-line teaser (long text scrolls), then shrinks to a strip with a countdown ring.
+- Notch: replies can carry images (paperclip or `Ctrl+V`), and links show a preview card.
 - Palette and menu: `Ctrl+V` attaches a clipboard image (PNG/JPEG/Bitmap) when present (falling through to normal text paste otherwise), and removing an attachment with `×` deletes owned clipboard temp files immediately.
 - Avatars slide/fade in on mount, with a one-time pulse-ring for the notch's newest message on arrival.
-- Notch: hovering opens the last 60 seconds, the newest message in full and older ones as single lines that expand on click, with copy and reply buttons on hover.
+- Notch: hovering opens the newest message in full and the last 60 seconds as single lines; a click unfolds them.
 - Menu: the quick-send hotkey is rebindable right in the quick-send row via a key-combo recorder (default `Ctrl+Shift+M`), with a reset-to-default button and rollback if the new combo can't be registered.
 - Menu: each channel card has a "Copy code" button that copies the channel's code to the clipboard, with a brief checkmark confirmation.
 - Menu, palette, and notch: messages are capped at 2048 characters (matching the macOS app and the CLI), enforced on typed/pasted text and applied to incoming text as well.
 - Notch: sending an inline reply shows a brief "Sent to …" confirmation chip before the reply field closes.
 - Notch: message text wraps and is shown in full; very long messages scroll inside the card.
-- Dev builds only: Settings includes "Allow in screenshots" (default off) — never shown or persisted in a packaged build.
+- Dev builds only: the settings menu includes "Allow in screenshots" (default off) — never shown or persisted in a packaged build.
 
 GitHub login is optional. The app still works with a manual display name and
 joined circles even when no GitHub account is connected. A real
@@ -139,8 +141,8 @@ use 5173.
 ## Window types
 
 - **Menu** (`/menu`) — tray popover at the taskbar corner, as tall as its
-  content: channel cards, join area, quick send, account, and a settings view
-- **Notch** (`/notch`) — top-center floating pill for incoming messages and
+  content: channel cards, join area, quick send, account, and a settings dropdown
+- **Notch** (`/notch`) — top-center notch for incoming messages and
   inline replies; image albums render as inline AVIF thumbnails
 - **Palette** (`/palette`) — one-step quick send: target chips per channel and
   the message field in one panel, with image attachment (up to 8 images + caption)

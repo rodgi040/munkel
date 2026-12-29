@@ -41,7 +41,7 @@ export function syncNotchMouseInteractiveState(notchWindow: BrowserWindow | null
 	if (!notchWindow || notchWindow.isDestroyed()) return;
 	const ignore = state.previewMode !== 'lightbox' && !state.notchInteractive;
 	try {
-		notchWindow.setIgnoreMouseEvents(ignore, { forward: true });
+		notchWindow.setIgnoreMouseEvents(ignore, { forward: ignore && notchWindow.isVisible() });
 	} catch (err) {
 		console.error('[munkel] setIgnoreMouseEvents failed:', err);
 	}

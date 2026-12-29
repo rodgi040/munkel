@@ -4,6 +4,7 @@ import type { ClientMessage, ServerMessage } from '../core';
 import { sanitizeForLog } from './logger';
 
 const PING_INTERVAL_MS = 30_000;
+const MIN_PING_GAP_MS = 1_000;
 const PONG_TIMEOUT_MS = PING_INTERVAL_MS * 2;
 export const MAX_INBOUND_FRAME_BYTES = 64 * 1024;
 
@@ -25,7 +26,7 @@ export class RelayClient extends EventEmitter {
 	private running = false;
 	private backoffMs = 1000;
 	private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-	private pingTimer: ReturnType<typeof setInterval> | null = null;
+	private pingTimer: ReturnType<typeof setTimeout> | null = null;
 	private lastPongAt = 0;
 
 	constructor(
@@ -159,10 +160,16 @@ export class RelayClient extends EventEmitter {
 	private startPing(): void {
 		this.stopPing();
 		this.lastPongAt = Date.now();
-		this.pingTimer = setInterval(() => {
+		this.scheduleSharedPing();
+	}
+
+	private scheduleSharedPing(): void {
+		const untilTick = PING_INTERVAL_MS - (Date.now() % PING_INTERVAL_MS);
+		this.pingTimer = setTimeout(() => {
+			this.scheduleSharedPing();
 			this.send({ type: 'ping' });
 			this.checkPongTimeout();
-		}, PING_INTERVAL_MS);
+		}, untilTick < MIN_PING_GAP_MS ? untilTick + PING_INTERVAL_MS : untilTick);
 	}
 
 	private checkPongTimeout(): void {
@@ -178,7 +185,7 @@ export class RelayClient extends EventEmitter {
 
 	private stopPing(): void {
 		if (this.pingTimer) {
-			clearInterval(this.pingTimer);
+			clearTimeout(this.pingTimer);
 			this.pingTimer = null;
 		}
 	}

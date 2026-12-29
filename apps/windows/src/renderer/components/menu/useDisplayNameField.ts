@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, KeyboardEvent } from 'react';
+import type { ChangeEvent, KeyboardEvent, RefObject } from 'react';
 import { useAppStore } from '../../store/app-store';
 
 const SAVE_ERROR_MS = 4_000;
 
 export interface DisplayNameField {
+	editing: boolean;
+	edit: () => void;
 	saveFailed: boolean;
 	inputProps: {
+		ref: RefObject<HTMLInputElement>;
 		value: string;
 		onFocus: () => void;
 		onChange: (e: ChangeEvent<HTMLInputElement>) => void;
@@ -19,7 +22,9 @@ export function useDisplayNameField(): DisplayNameField {
 	const { state, updateProfile } = useAppStore();
 	const storedName = state.identity?.displayName;
 	const [value, setValue] = useState(storedName ?? '');
+	const [editing, setEditing] = useState(false);
 	const [saveFailed, setSaveFailed] = useState(false);
+	const inputRef = useRef<HTMLInputElement>(null);
 	const valueRef = useRef(value);
 	const focusedRef = useRef(false);
 	const lastSavedRef = useRef(storedName ?? '');
@@ -44,6 +49,28 @@ export function useDisplayNameField(): DisplayNameField {
 		};
 	}, []);
 
+	useEffect(() => {
+		if (editing) focusInput();
+	}, [editing]);
+
+	function focusInput() {
+		inputRef.current?.focus();
+		inputRef.current?.select();
+	}
+
+	function edit() {
+		if (editing) focusInput();
+		else setEditing(true);
+	}
+
+	function finish() {
+		clearSaveError();
+		focusedRef.current = false;
+		valueRef.current = lastSavedRef.current;
+		setValue(lastSavedRef.current);
+		setEditing(false);
+	}
+
 	function clearSaveError() {
 		if (errorTimeoutRef.current) {
 			clearTimeout(errorTimeoutRef.current);
@@ -54,7 +81,11 @@ export function useDisplayNameField(): DisplayNameField {
 
 	function commit() {
 		const name = value.trim();
-		if (!name || name === lastSavedRef.current || name === inFlightRef.current) return;
+		if (name === inFlightRef.current) return;
+		if (!name || name === lastSavedRef.current) {
+			finish();
+			return;
+		}
 
 		const generation = ++generationRef.current;
 		inFlightRef.current = name;
@@ -65,7 +96,7 @@ export function useDisplayNameField(): DisplayNameField {
 				if (generationRef.current !== generation) return;
 				lastSavedRef.current = name;
 				inFlightRef.current = null;
-				clearSaveError();
+				finish();
 			},
 			() => {
 				if (generationRef.current !== generation) return;
@@ -80,8 +111,11 @@ export function useDisplayNameField(): DisplayNameField {
 	}
 
 	return {
+		editing,
+		edit,
 		saveFailed,
 		inputProps: {
+			ref: inputRef,
 			value,
 			onFocus: () => {
 				focusedRef.current = true;
@@ -95,10 +129,11 @@ export function useDisplayNameField(): DisplayNameField {
 				commit();
 			},
 			onKeyDown: (e) => {
-				if (e.key !== 'Enter') return;
+				if (e.key !== 'Enter' && e.key !== 'Escape') return;
 				e.preventDefault();
-				commit();
-				e.currentTarget.blur();
+				e.stopPropagation();
+				if (e.key === 'Enter') commit();
+				else finish();
 			},
 		},
 	};

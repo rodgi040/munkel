@@ -50,14 +50,14 @@ describe('getCircleColor (palette parity with macOS)', () => {
 			getCircleColor(6),
 			getCircleColor(7),
 		]).toEqual([
-			'#3b82f6', // blue
-			'#a855f7', // purple
-			'#ec4899', // pink
-			'#14b8a6', // teal
-			'#eab308', // yellow
-			'#6366f1', // indigo
-			'#10b981', // mint
-			'#92400e', // brown
+			'#0a84ff', // blue
+			'#bf5af2', // purple
+			'#ff375f', // pink
+			'#40c8e0', // teal
+			'#ffd60a', // yellow
+			'#5e5ce6', // indigo
+			'#63e6e2', // mint
+			'#ac8e68', // brown
 		]);
 	});
 

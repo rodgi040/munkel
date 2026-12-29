@@ -92,10 +92,11 @@ with anything sensitive.
   Electron `BrowserWindow`s enforce `setWindowOpenHandler(() => ({ action: 'deny' }))`
   and `will-navigate` origin/file-path checks
   (`apps/windows/src/main/window-security.ts`). Privileged IPC handlers validate
-  calling window identity (`notchWindow` cannot access file pickers, clipboard
-  image temp files, or channel/settings mutations), `r2Key` inputs match
+  calling window identity (`notchWindow` cannot change channels or settings), `r2Key` inputs match
   `BLOB_KEY_REGEX`, `open-external-url` permits `http:`/`https:` URLs only
-  (rejecting credentials, control characters, and UNC paths), and the local
+  (rejecting credentials, control characters, and UNC paths), link previews are
+  fetched from public hosts only, with size, time and redirect limits
+  (`apps/windows/src/main/link-preview.ts`), and the local
   CLI control pipe (pipe name published in `%LOCALAPPDATA%\Munkel\control.pipe`)
   uses a fail-closed per-launch randomized pipe name with a 64 KiB line cap.
 - **Ephemerality by design.** With no message history, no message persistence

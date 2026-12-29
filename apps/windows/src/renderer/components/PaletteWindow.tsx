@@ -266,7 +266,7 @@ export default function PaletteWindow() {
 		>
 			<div
 				key={openToken}
-				className={`palette glass${closing ? ' palette-closing' : ''}`}
+				className={`palette${closing ? ' palette-closing' : ''}`}
 				data-testid="palette"
 				onKeyDown={handlePanelKeyDown}
 				onMouseDown={(e) => {
@@ -274,7 +274,7 @@ export default function PaletteWindow() {
 				}}
 			>
 				{recipients.length === 0 ? (
-					<p className="palette-empty">Join a channel in the Munkel menu to send.</p>
+					<p className="palette-empty">Join a channel to send.</p>
 				) : (
 					<div className="palette-list" role="radiogroup" aria-label="Recipient">
 						{state.circles.map((circle) => (
@@ -325,7 +325,7 @@ export default function PaletteWindow() {
 							disabled={imagePaths.length >= MAX_IMAGES_PER_MESSAGE || sending || target === null}
 							onClick={() => void handleAttachImages()}
 						>
-							<Icon name="paperclip" size={17} />
+							<Icon name="paperclip" size={16} weight={1.6} />
 						</button>
 						<input
 							ref={inputRef}
@@ -352,7 +352,7 @@ export default function PaletteWindow() {
 							disabled={!canSend}
 							onClick={() => void handleSend()}
 						>
-							<Icon name="send" size={18} />
+							<Icon name="send" size={17} />
 						</button>
 					</div>
 					{targetLeft && (
@@ -400,7 +400,7 @@ function TargetChip({ recipient, selected, chipRef, onSelect }: TargetChipProps)
 				/>
 			) : (
 				<span className="palette-target-globe">
-					<Icon name="globe" size={14} weight={1.8} />
+					<Icon name="globe" size={14} weight={1.5} />
 				</span>
 			)}
 			<span className="palette-target-label">{recipient.label}</span>

@@ -40,17 +40,16 @@ function Attachment({ path, disabled, onRemove }: { path: string; disabled: bool
 	}, [path]);
 
 	return (
-		<span className="image-attachment-chip" data-has-preview={preview !== null}>
-			{preview ? <img src={preview} alt={name} draggable={false} /> : <span>{name}</span>}
-			<button
-				type="button"
-				className="attachment-remove"
-				aria-label={`Remove ${name}`}
-				disabled={disabled}
-				onClick={onRemove}
-			>
-				<Icon name="close" size={9} weight={3.2} />
-			</button>
-		</span>
+		<button
+			type="button"
+			className="image-attachment-chip"
+			data-has-preview={preview !== null}
+			aria-label={`Remove ${name}`}
+			disabled={disabled}
+			onClick={onRemove}
+		>
+			{preview ? <img src={preview} alt="" draggable={false} /> : <span>{name}</span>}
+			<Icon name="close-circle" size={12} className="attachment-remove" />
+		</button>
 	);
 }

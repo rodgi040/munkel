@@ -116,9 +116,9 @@ describe('palette-window', () => {
 	});
 
 	it('keeps the whole window inside a small work area', () => {
-		const workArea = { x: 0, y: 40, width: 460, height: 640 };
-		expect(getPaletteBounds({ id: 1, workArea })).toEqual({ x: 0, y: 80, width: 460, height: 600 });
-		const tiny = { x: 0, y: 40, width: 460, height: 500 };
+		const workArea = { x: 0, y: 40, width: 420, height: 640 };
+		expect(getPaletteBounds({ id: 1, workArea })).toEqual({ x: 0, y: 80, width: 420, height: 600 });
+		const tiny = { x: 0, y: 40, width: 420, height: 500 };
 		expect(getPaletteBounds({ id: 1, workArea: tiny })).toEqual(tiny);
 	});
 

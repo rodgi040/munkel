@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { useAppStore } from '../store/app-store';
-import { NOTCH_HISTORY_MS } from '../lib/notch-phase';
+import { pasteClipboardImage } from '../lib/clipboard-image';
 import { findHistoryImage, resolveNotchPreviewMode } from '../lib/resolve-notch-preview-owner';
 import { resolveNotchAvatar, resolveNotchRecipient, resolveNotchSender } from '../lib/resolve-notch-sender';
 import { useFullImages } from '../lib/useFullImages';
@@ -9,40 +9,25 @@ import { useNotchCopy } from '../lib/useNotchCopy';
 import { useNotchLifecycle, type NotchHistoryEntry } from '../lib/useNotchLifecycle';
 import { useNotchReply } from '../lib/useNotchReply';
 import type { IncomingImage } from '../../shared/types';
+import { CountdownRing } from './CountdownRing';
 import ImagePreviewOverlay from './ImagePreviewOverlay';
-import { NotchEntry } from './NotchEntry';
-import { NotchReply } from './NotchReply';
+import { NotchHistory } from './NotchHistory';
+import { NotchMessage } from './NotchMessage';
+import { NotchReply, SentConfirmation } from './NotchReply';
+import { NotchTeaser } from './NotchTeaser';
 
-const TAB = { width: 64, height: 26 };
-const CARD_WIDTH = 340;
+type NotchView = 'hidden' | 'strip' | 'teaser' | 'card';
+
+export const NOTCH_HEIGHT = { hidden: -24, strip: 33, teaser: 58 } as const;
 export const NOTCH_COLLAPSE_MS = 320;
 
 const HOVER_COPY_PING_THROTTLE_MS = 1_000;
 const REPLY_FOCUS_DELAY_MS = 80;
 const STILL_POINTER_PX = 2;
 
-const RING_SIZE = 11;
-const RING_STROKE = 2.5;
-const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
-
-function CountdownRing({ receivedAt }: { receivedAt: string }) {
-	const [elapsedMs] = useState(() => Math.max(0, Date.now() - Date.parse(receivedAt)));
-	const circle = { cx: RING_SIZE / 2, cy: RING_SIZE / 2, r: RING_RADIUS, strokeWidth: RING_STROKE };
-	const drain: CSSProperties = {
-		animationDuration: `${NOTCH_HISTORY_MS}ms`,
-		animationDelay: `${-elapsedMs}ms`,
-	};
-	return (
-		<svg className="notch-ring" width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}>
-			<circle className="track" {...circle} />
-			<circle className="progress" pathLength={1} style={drain} {...circle} />
-		</svg>
-	);
-}
-
 function useMeasuredHeight(mounted: boolean) {
 	const ref = useRef<HTMLDivElement>(null);
-	const [height, setHeight] = useState<number>(TAB.height);
+	const [height, setHeight] = useState<number>(NOTCH_HEIGHT.teaser);
 	useLayoutEffect(() => {
 		const element = ref.current;
 		if (!mounted || !element) return;
@@ -56,19 +41,35 @@ function useMeasuredHeight(mounted: boolean) {
 	return { ref, height };
 }
 
+function useViewTransition(view: NotchView): { from: NotchView; leaving: NotchView | null } {
+	const [transition, setTransition] = useState<{ view: NotchView; from: NotchView; leaving: NotchView | null }>({
+		view,
+		from: 'hidden',
+		leaving: null,
+	});
+	if (transition.view !== view) setTransition({ view, from: transition.view, leaving: transition.view });
+	const { leaving } = transition;
+	useEffect(() => {
+		if (leaving === null) return;
+		const timer = setTimeout(() => setTransition((current) => ({ ...current, leaving: null })), NOTCH_COLLAPSE_MS);
+		return () => clearTimeout(timer);
+	}, [view, leaving]);
+	return transition.view === view ? transition : { from: transition.view, leaving: transition.view };
+}
+
 export default function NotchWidget() {
-	const { sendChat, state } = useAppStore();
+	const { sendChat, sendImages, selectImages, state } = useAppStore();
 	const widgetRef = useRef<HTMLDivElement>(null);
 	const replyInputRef = useRef<HTMLInputElement>(null);
 
-	const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(new Set());
+	const [historyExpanded, setHistoryExpanded] = useState(false);
 	const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
 	const [lightboxId, setLightboxId] = useState<string | null>(null);
 	const { previewImageID, hoveredImageID, requestPreview, endPreview, clearPreview } = useImagePreview();
 	const { copiedId, copyText, copyImage } = useNotchCopy();
 
 	const reset = useCallback(() => {
-		setExpandedIds(new Set());
+		setHistoryExpanded(false);
 		setHoveredEntryId(null);
 		setLightboxId(null);
 		clearPreview();
@@ -80,25 +81,34 @@ export default function NotchWidget() {
 		held: lightboxId !== null,
 		hasDraft: (entryId) => hasDraft.current(entryId),
 	});
-	const { history, newest, featured, phase, ui, pointerInside, replyOpen, replyingTo, unread } = lifecycle;
+	const { history, newest, featured, phase, ui, pointerInside, replyOpen, replyingTo } = lifecycle;
 	const { openReply: beginReply, closeReply, onNotchMessage, pointerEntered, pointerLeft } = lifecycle;
-	const { fullImages, retry } = useFullImages(history);
+	const cardOpen = newest !== null && (ui === 'open' || replyOpen);
+	const { fullImages, retry } = useFullImages(history, cardOpen);
 
 	const nameFor = (entry: NotchHistoryEntry) => resolveNotchSender(entry, state.circles, state.identity);
+	const recipientFor = (entry: NotchHistoryEntry) =>
+		entry.isOwn ? (resolveNotchRecipient(entry, state.circles) ?? null) : null;
 	const counterpartFor = (entry: NotchHistoryEntry) => resolveNotchRecipient(entry, state.circles) ?? nameFor(entry);
+	const labelFor = (entry: NotchHistoryEntry) => {
+		const recipient = recipientFor(entry);
+		return recipient ? `${nameFor(entry)} → ${recipient}` : nameFor(entry);
+	};
 
 	const replyingToRef = useRef(replyingTo);
 	replyingToRef.current = replyingTo;
 	const reply = useNotchReply({
 		history,
 		sendChat,
+		sendImages,
 		counterpartFor,
+		inMultipleChannels: state.circles.length > 1,
 		onDone: (entryId) => {
 			if (replyingToRef.current === entryId) closeReply();
 		},
 	});
 	const { sent, clearSent } = reply;
-	hasDraft.current = reply.hasText;
+	hasDraft.current = reply.hasDraft;
 
 	const lightbox = findHistoryImage(history, lightboxId);
 	const hoveredPreview = findHistoryImage(history, previewImageID);
@@ -110,39 +120,21 @@ export default function NotchWidget() {
 		if (lightboxId && !lightbox) setLightboxId(null);
 	}, [lightboxId, lightbox]);
 
-	const cardOpen = newest !== null && (phase === 'full' || ui === 'open' || replyOpen);
-	const [cardMounted, setCardMounted] = useState(false);
-	useEffect(() => {
-		if (cardOpen) {
-			setCardMounted(true);
-			return;
-		}
-		const timer = setTimeout(() => setCardMounted(false), NOTCH_COLLAPSE_MS);
-		return () => clearTimeout(timer);
-	}, [cardOpen]);
+	const view: NotchView = cardOpen ? 'card' : newest === null ? 'hidden' : phase === 'full' ? 'teaser' : 'strip';
+	const { from, leaving } = useViewTransition(view);
+	const cardMounted = view === 'card' || leaving === 'card';
+	const teaserMounted = view === 'teaser' || leaving === 'teaser';
 
-	const entries = useMemo(() => {
-		if (!featured) return [];
-		if (ui !== 'open' && !replyOpen) return [featured];
-		return [featured, ...history.filter((entry) => entry.id !== featured.id)];
-	}, [featured, history, ui, replyOpen]);
-	const shownEntries = useRef(entries);
-	if (cardOpen) shownEntries.current = entries;
-
-	const { ref: cardRef, height: cardHeight } = useMeasuredHeight(cardOpen || cardMounted);
+	const shown = useRef<{ featured: NotchHistoryEntry; older: NotchHistoryEntry[] } | null>(null);
+	const older = useMemo(() => history.filter((entry) => entry.id !== featured?.id), [featured, history]);
+	if (featured && view !== 'hidden') shown.current = { featured, older };
+	const { ref: cardRef, height: cardHeight } = useMeasuredHeight(cardMounted);
 
 	useEffect(() => {
-		setExpandedIds((current) => {
-			const live = [...current].filter((id) => history.some((entry) => entry.id === id));
-			return live.length === current.size ? current : new Set(live);
-		});
-	}, [history]);
-	useEffect(() => {
-		if (!cardOpen) {
-			setExpandedIds(new Set());
-			setHoveredEntryId(null);
-			clearPreview();
-		}
+		if (cardOpen) return;
+		setHistoryExpanded(false);
+		setHoveredEntryId(null);
+		clearPreview();
 	}, [cardOpen, clearPreview]);
 
 	useEffect(() => {
@@ -199,11 +191,14 @@ export default function NotchWidget() {
 
 	const checkPointer = useRef<Parameters<typeof window.electronAPI.onNotchPointerCheck>[0]>(() => {});
 	checkPointer.current = ({ x, y }) => {
-		if (pointerInside && !widgetRef.current?.contains(document.elementFromPoint(x, y))) leaveNotch();
+		const inside = !!widgetRef.current?.contains(document.elementFromPoint(x, y));
+		if (pointerInside && !inside) leaveNotch();
 	};
 
+	const pickingImages = useRef(false);
 	const closeOnBlur = useRef(() => {});
 	closeOnBlur.current = () => {
+		if (pickingImages.current) return;
 		closeReply();
 		setLightboxId(null);
 	};
@@ -281,12 +276,22 @@ export default function NotchWidget() {
 		beginReply(entry);
 	}
 
-	function toggleExpanded(id: string) {
-		setExpandedIds((current) => {
-			const next = new Set(current);
-			if (!next.delete(id)) next.add(id);
-			return next;
-		});
+	async function pickImages(entry: NotchHistoryEntry) {
+		pickingImages.current = true;
+		try {
+			const paths = await selectImages();
+			if (paths?.length) reply.addImages(entry, paths);
+		} catch (err) {
+			console.error('[notch] select images failed', err);
+		} finally {
+			pickingImages.current = false;
+			replyInputRef.current?.focus();
+		}
+	}
+
+	async function pasteImage(entry: NotchHistoryEntry) {
+		const path = await pasteClipboardImage();
+		if (path) reply.addImages(entry, [path]);
 	}
 
 	const imageHandlers = {
@@ -299,19 +304,19 @@ export default function NotchWidget() {
 		onCopy: copyFullImage,
 	};
 
-	const view = cardOpen ? 'card' : newest ? 'rest' : 'hidden';
-	const size =
-		view === 'card'
-			? { width: CARD_WIDTH, height: cardHeight }
-			: { width: TAB.width, height: view === 'rest' ? TAB.height : 0 };
+	const height = view === 'card' ? cardHeight : NOTCH_HEIGHT[view];
+	const content = shown.current;
+	const replyTarget = content && replyingTo === content.featured.id ? content.featured : null;
 
 	return (
 		<div className="notch-root" onMouseMove={trackPointer}>
+			<span className={`notch-ear notch-ear-left is-${view}`} aria-hidden="true" />
+			<span className={`notch-ear notch-ear-right is-${view}`} aria-hidden="true" />
 			<div
 				ref={widgetRef}
 				data-testid="notch-widget"
-				className={`notch-widget is-${view}`}
-				style={size}
+				className={`notch-widget is-${view} from-${from}`}
+				style={{ '--notch-height': `${height}px` } as CSSProperties}
 				role="region"
 				aria-label="Messages"
 				onMouseEnter={pointerEntered}
@@ -320,55 +325,74 @@ export default function NotchWidget() {
 					leaveNotch();
 				}}
 			>
-				<div className="notch-shape" aria-hidden="true" />
 				<div className="notch-clip">
-					<div className="notch-indicator" aria-hidden="true">
-						{newest && <CountdownRing key={newest.id} receivedAt={newest.receivedAt} />}
-						{unread && <span className="notch-unread-dot" data-testid="notch-unread-dot" />}
-					</div>
-					{(cardOpen || cardMounted) && (
-						<div ref={cardRef} className="notch-card">
-							{shownEntries.current.map((entry, index) => {
-								const replying = replyingTo === entry.id;
-								const sender = nameFor(entry);
-								return (
-									<NotchEntry
-										key={entry.id}
-										entry={entry}
-										variant={index === 0 ? 'featured' : 'row'}
-										name={entry.isOwn && entry.recipientMemberId ? `Me → ${counterpartFor(entry)}` : sender}
-										avatar={resolveNotchAvatar(entry, state.circles, state.identity)}
-										pulse={phase === 'full' && ui !== 'open' && !replyOpen}
-										expanded={expandedIds.has(entry.id) || replying}
+					<div className="notch-content">
+						{view === 'strip' && newest && <CountdownRing key={newest.id} receivedAt={newest.receivedAt} />}
+						{teaserMounted && content && (
+							<NotchTeaser
+								key={`teaser-${content.featured.id}`}
+								entry={content.featured}
+								name={nameFor(content.featured)}
+								avatar={resolveNotchAvatar(content.featured, state.circles, state.identity)}
+								opening={from === 'hidden' && leaving !== null}
+								copied={copiedId === content.featured.id}
+								onCopy={() => copyEntry(content.featured)}
+								onOpen={() => openReply(content.featured)}
+							/>
+						)}
+						{cardMounted && content && (
+							<div ref={cardRef} className="notch-card">
+								<NotchMessage
+									key={content.featured.id}
+									entry={content.featured}
+									name={nameFor(content.featured)}
+									recipient={recipientFor(content.featured)}
+									avatar={resolveNotchAvatar(content.featured, state.circles, state.identity)}
+									copiedId={copiedId}
+									images={imageHandlers}
+									unfolding={leaving !== null}
+									replying={replyTarget !== null}
+									onCopy={() => copyEntry(content.featured)}
+									onReply={() => openReply(content.featured)}
+								>
+									{replyTarget && sent?.entryId === replyTarget.id && (
+										<SentConfirmation entryId={replyTarget.id} label={sent.label} />
+									)}
+									{replyTarget && sent?.entryId !== replyTarget.id && (
+										<NotchReply
+											draft={reply.draftFor(replyTarget)}
+											counterpart={counterpartFor(replyTarget)}
+											canBePrivate={!replyTarget.isOwn || !!replyTarget.recipientMemberId}
+											inputRef={replyInputRef}
+											onText={(text) => reply.setText(replyTarget, text)}
+											onTogglePrivate={() => reply.togglePrivate(replyTarget)}
+											onPickImages={() => void pickImages(replyTarget)}
+											onPasteImage={() => void pasteImage(replyTarget)}
+											onRemoveImage={(path) => reply.removeImage(replyTarget, path)}
+											onSend={() => void reply.send(replyTarget)}
+											onCancel={closeReply}
+										/>
+									)}
+								</NotchMessage>
+								{content.older.length > 0 && (
+									<NotchHistory
+										entries={content.older}
+										expanded={historyExpanded}
 										copiedId={copiedId}
 										images={imageHandlers}
-										onToggle={() => toggleExpanded(entry.id)}
-										onCopy={() => copyEntry(entry)}
-										onReply={() => openReply(entry)}
-										onHoverChange={(hovered) =>
+										labelFor={labelFor}
+										hasDraft={(entry) => reply.hasDraft(entry.id)}
+										onResume={openReply}
+										onToggle={() => setHistoryExpanded((expanded) => !expanded)}
+										onCopy={copyEntry}
+										onHoverChange={(entry, hovered) =>
 											setHoveredEntryId((current) => (hovered ? entry.id : current === entry.id ? null : current))
 										}
-									>
-										{replying && (
-											<NotchReply
-												key="reply"
-												entryId={entry.id}
-												draft={reply.draftFor(entry)}
-												counterpart={counterpartFor(entry)}
-												canBePrivate={!entry.isOwn || !!entry.recipientMemberId}
-												sentLabel={sent?.entryId === entry.id ? sent.label : null}
-												inputRef={replyInputRef}
-												onText={(text) => reply.setText(entry, text)}
-												onTogglePrivate={() => reply.togglePrivate(entry)}
-												onSend={() => void reply.send(entry)}
-												onCancel={closeReply}
-											/>
-										)}
-									</NotchEntry>
-								);
-							})}
-						</div>
-					)}
+									/>
+								)}
+							</div>
+						)}
+					</div>
 				</div>
 			</div>
 			{lightbox ? (

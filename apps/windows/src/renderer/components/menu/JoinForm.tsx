@@ -1,17 +1,27 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Icon } from '../Icon';
 import { useAppStore } from '../../store/app-store';
 import { formatIpcError } from '../../lib/ipc-error';
 import { generateWordCode } from '../../lib/word-codes';
 
-export function JoinForm() {
+interface JoinFormProps {
+	relayFieldOpen: boolean;
+	onRelayFieldClose: () => void;
+}
+
+export function JoinForm({ relayFieldOpen, onRelayFieldClose }: JoinFormProps) {
 	const { joinCircle } = useAppStore();
 	const [code, setCode] = useState('');
 	const [relayUrl, setRelayUrl] = useState('');
-	const [relayOpen, setRelayOpen] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [joining, setJoining] = useState(false);
+	const relayInputRef = useRef<HTMLInputElement>(null);
+
+	useEffect(() => {
+		if (relayFieldOpen) relayInputRef.current?.focus();
+		else setRelayUrl('');
+	}, [relayFieldOpen]);
 
 	async function handleJoin(e?: FormEvent) {
 		e?.preventDefault();
@@ -22,8 +32,7 @@ export function JoinForm() {
 		try {
 			await joinCircle(trimmed, relayUrl.trim() || undefined);
 			setCode('');
-			setRelayUrl('');
-			setRelayOpen(false);
+			onRelayFieldClose();
 		} catch (err) {
 			setError(formatIpcError(err, "Couldn't join the channel."));
 		} finally {
@@ -48,7 +57,7 @@ export function JoinForm() {
 				/>
 				<button
 					type="button"
-					className="control-button dice-button"
+					className="control-button icon-control"
 					data-testid="roll-code-button"
 					aria-label="Roll a random code"
 					onClick={() => {
@@ -56,31 +65,16 @@ export function JoinForm() {
 						setError(null);
 					}}
 				>
-					<Icon name="dice" size={16} />
+					<Icon name="dice" size={15} weight={1.7} />
 				</button>
-				<button type="submit" className="control-button join-button" disabled={!code.trim() || joining}>
+				<button type="submit" className="control-button" disabled={!code.trim() || joining}>
 					Join
 				</button>
 			</div>
-			{error && (
-				<p className="field-error" role="alert" data-testid="join-error">
-					{error}
-				</p>
-			)}
-			<p className="caption">If the channel doesn&apos;t exist yet, it&apos;s created.</p>
-			<button
-				type="button"
-				className="disclosure"
-				data-testid="custom-relay-toggle"
-				aria-expanded={relayOpen}
-				onClick={() => setRelayOpen((open) => !open)}
-			>
-				<Icon name="chevron-right" size={10} weight={2.6} />
-				Custom relay
-			</button>
-			{relayOpen && (
-				<div className="relay-field">
+			{relayFieldOpen && (
+				<>
 					<input
+						ref={relayInputRef}
 						className="frosted-field"
 						data-testid="relay-url-input"
 						aria-label="Relay URL"
@@ -93,8 +87,14 @@ export function JoinForm() {
 						}}
 					/>
 					<p className="caption">Leave empty for the default. Everyone in the channel needs the same relay.</p>
-				</div>
+				</>
 			)}
+			{error && (
+				<p className="field-error" role="alert" data-testid="join-error">
+					{error}
+				</p>
+			)}
+			<p className="caption">If the channel doesn&apos;t exist yet, it&apos;s created.</p>
 		</form>
 	);
 }

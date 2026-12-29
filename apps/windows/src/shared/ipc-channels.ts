@@ -40,6 +40,7 @@ export const IPC_CHANNELS = {
 
   FETCH_FULL_IMAGE: 'fetch-full-image',
   OPEN_EXTERNAL_URL: 'open-external-url',
+  FETCH_LINK_PREVIEW: 'fetch-link-preview',
 
   GET_AUTO_UPDATE_CHECK: 'get-auto-update-check',
   SET_AUTO_UPDATE_CHECK: 'set-auto-update-check',

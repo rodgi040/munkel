@@ -2,7 +2,7 @@ import type { BrowserWindow, IpcMain, IpcMainInvokeEvent, WebContents } from 'el
 import { createSessionSenderGuards, isMainFrameSender, type SessionWindowGetters } from './session-handlers';
 import { DEFAULT_PALETTE_HOTKEY } from '../shared/accelerator';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
-import type { DisplayInfo, NotchPreviewMode } from '../shared/types';
+import type { DisplayInfo, LinkPreview, NotchPreviewMode } from '../shared/types';
 import type { PaletteHotkeyResult } from './palette-hotkey';
 
 export function parseSafeExternalUrl(raw: unknown): string | null {
@@ -43,6 +43,7 @@ export interface WindowHandlersDeps {
 	copyNotchText: (text: unknown) => Promise<boolean>;
 	copyNotchImage: (png: unknown) => Promise<boolean>;
 	openExternal: (url: string) => Promise<void>;
+	fetchLinkPreview: (url: string) => Promise<LinkPreview | null>;
 	startGitHubLogin: () => void;
 	cancelGitHubLogin: () => void;
 	checkForUpdates: () => { ok: boolean } | Promise<{ ok: boolean }>;
@@ -157,6 +158,10 @@ export function registerWindowHandlers(deps: WindowHandlersDeps): void {
 			console.error('[munkel] shell.openExternal failed:', err);
 			return false;
 		}
+	});
+	ipcMain.handle(IPC_CHANNELS.FETCH_LINK_PREVIEW, async (event: IpcMainInvokeEvent, rawUrl: unknown) => {
+		const url = isNotch(event) ? parseSafeExternalUrl(rawUrl) : null;
+		return url ? deps.fetchLinkPreview(url) : null;
 	});
 	ipcMain.handle(IPC_CHANNELS.NOTCH_SET_PREVIEW_MODE, (event, mode: unknown) => {
 		if (!isNotch(event) || !isPreviewMode(mode)) return;
